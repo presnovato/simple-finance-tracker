@@ -6,6 +6,8 @@
 
 from datetime import date
 
+from finance_bot.core.credit_cards import normalize_card_tag
+
 from ._common import (
     ValidationError,
     _nullable_date,
@@ -25,8 +27,24 @@ def debt_create(payload: object) -> dict:
         "creditor", "loan_name", "contract_ref", "principal", "rate",
         "min_payment", "next_payment_amount", "opened_at",
         "next_payment_date", "priority", "due_date",
-        "maturity_date",
+        "maturity_date", "kind", "card_tag",
     }, require_values=False)
+    kind = data.get("kind") or "loan"
+    if kind not in {"loan", "credit_card"}:
+        raise ValidationError("неизвестный вид долга")
+    if kind == "credit_card":
+        try:
+            card_tag = normalize_card_tag(str(data.get("card_tag") or ""))
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        return {
+            "creditor": _required_text(data.get("creditor"), "creditor", 120),
+            "loan_name": None, "contract_ref": None,
+            "principal": nonnegative_money(data.get("principal"), "principal"),
+            "rate": None, "min_payment": None, "next_payment_amount": None,
+            "opened_at": None, "next_payment_date": None, "priority": None,
+            "due_date": None, "kind": kind, "card_tag": card_tag,
+        }
     maturity_value = data.get("maturity_date", data.get("due_date"))
     if "maturity_date" in data and "due_date" in data:
         if _nullable_date(data.get("maturity_date"), "maturity_date") != \
@@ -52,6 +70,7 @@ def debt_create(payload: object) -> dict:
         "next_payment_date": next_payment_date,
         "priority": _priority(data.get("priority")),
         "due_date": _nullable_date(maturity_value, "maturity_date"),
+        "kind": "loan", "card_tag": None,
     }
 
 

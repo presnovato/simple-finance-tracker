@@ -48,6 +48,9 @@ export interface Operation {
   tg_message_id: number | null
   deleted_at: string | null
   subscription_id: number | null
+  card_effect?: 'purchase' | 'repayment'
+  card_tag?: string | null
+  card_label?: string | null
 }
 
 export interface SummaryDay {
@@ -153,6 +156,8 @@ export interface HistoryPreset {
 
 export interface Debt {
   id: number
+  kind: 'loan' | 'credit_card'
+  card_tag: string | null
   creditor: string
   loan_name: string | null
   contract_ref: string | null
@@ -183,6 +188,7 @@ export interface DebtPage {
 export interface DebtSummary {
   total_principal: string
   total_balance: string
+  card_balance: string
   total_paid: string
   progress: string
   active_count: number
@@ -216,8 +222,9 @@ export interface DebtHistoryEntry {
   amount: string
   principal_amount?: string | null
   interest_amount?: string | null
-  kind: 'payment' | 'adjustment'
+  kind: 'payment' | 'adjustment' | 'card_movement'
   payment_type?: 'regular' | 'early'
+  card_effect?: 'purchase' | 'repayment' | null
   cash_effect?: DebtCashEffect
   reason?: string | null
 }

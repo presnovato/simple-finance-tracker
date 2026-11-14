@@ -95,16 +95,20 @@ async def on_correction(message: Message) -> None:
         if corrected["type"] == "перевод"
         else None
     )
-    await queries.update_operation(op["id"], {
-        "op_date": corrected["date"],
-        "type": corrected["type"],
-        "amount": corrected["amount"],
-        "category": corrected["category"],
-        "comment": corrected["comment"],
-        "account": corrected["account"],
-        "transfer_direction": transfer_direction,
-        "needs_review": False,  # раз пользователь поправил — запись выверена
-    })
+    try:
+        await queries.update_operation(op["id"], {
+            "op_date": corrected["date"],
+            "type": corrected["type"],
+            "amount": corrected["amount"],
+            "category": corrected["category"],
+            "comment": corrected["comment"],
+            "account": corrected["account"],
+            "transfer_direction": transfer_direction,
+            "needs_review": False,  # раз пользователь поправил — запись выверена
+        })
+    except queries.DebtPaymentError as exc:
+        await message.reply(f"⚠️ Не изменил операцию: {exc}")
+        return
 
     text = f"✏️ Исправил: {corrected['type']} {fmt_amount(corrected['amount'])}"
     if corrected["type"] != "перевод" and corrected["category"]:

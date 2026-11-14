@@ -331,6 +331,27 @@ async def _migrate_subscription_billing_day(conn: aiosqlite.Connection) -> None:
     )
 
 
+async def _migrate_credit_cards(conn: aiosqlite.Connection) -> None:
+    await _ensure_column(conn, "debts", "kind", "kind TEXT NOT NULL DEFAULT 'loan'")
+    await _ensure_column(conn, "debts", "card_tag", "card_tag TEXT")
+    await _ensure_column(
+        conn, "debt_payments", "voided", "voided INTEGER NOT NULL DEFAULT 0"
+    )
+    await conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_debts_card_tag "
+        "ON debts (card_tag) WHERE card_tag IS NOT NULL"
+    )
+    await conn.execute(
+        "CREATE TABLE IF NOT EXISTS card_movements ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "debt_id INTEGER NOT NULL REFERENCES debts(id), "
+        "operation_id INTEGER NOT NULL UNIQUE REFERENCES operations(id), "
+        "effect TEXT NOT NULL CHECK (effect IN ('purchase','repayment')), "
+        "amount INTEGER NOT NULL CHECK (amount > 0), "
+        "voided INTEGER NOT NULL DEFAULT 0)"
+    )
+
+
 _MIGRATIONS = (
     (1, "legacy_columns", _migrate_legacy_columns),
     (2, "indexes_after_columns", _migrate_indexes),
@@ -343,6 +364,7 @@ _MIGRATIONS = (
     (9, "source_idempotency", _migrate_source_idempotency),
     (10, "balance_snapshots", _migrate_balance_snapshots),
     (11, "subscription_billing_day", _migrate_subscription_billing_day),
+    (12, "credit_cards", _migrate_credit_cards),
 )
 
 

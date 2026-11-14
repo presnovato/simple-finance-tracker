@@ -73,6 +73,12 @@ def _sum_balances(items: list[dict]) -> Decimal | None:
 
 
 async def _credit_item(row: dict) -> dict:
+    if row.get("kind") == "credit_card":
+        item = _debt_fields(row, [], kind="credit_card")
+        item["card_tag"] = row.get("card_tag")
+        item["paid_amount"] = None
+        item["paid_percent"] = None
+        return item
     payments = await queries.debt_payment_history(row["id"])
     return _debt_fields(row, payments, kind="credit")
 

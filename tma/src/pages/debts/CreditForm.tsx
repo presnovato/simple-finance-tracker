@@ -4,8 +4,9 @@ import { TKButton, TKInput, TKNativeField, TKNoticeBar } from 'tg-mini-app-uikit
 import { api } from '../../api'
 import type { Debt } from '../../types'
 
-
 export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void }) {
+  const [kind, setKind] = useState<'loan' | 'credit_card'>(debt?.kind ?? 'loan')
+  const [cardTag, setCardTag] = useState(debt?.card_tag ?? '')
   const [form, setForm] = useState({
     creditor: debt?.creditor ?? '',
     loan_name: debt?.loan_name ?? '',
@@ -20,25 +21,27 @@ export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void
   })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const readyToCreate = Boolean(
-    form.creditor.trim()
-      && form.principal.trim()
-      && Number(form.principal) > 0
-      && form.opened_at,
-  )
+  const readyToCreate = kind === 'credit_card'
+    ? Boolean(form.creditor.trim() && cardTag.trim() && form.principal !== '' && Number(form.principal) >= 0)
+    : Boolean(form.creditor.trim() && form.principal.trim() && Number(form.principal) > 0 && form.opened_at)
 
   const submit = async () => {
-    if (!debt && !form.opened_at) {
+    if (kind === 'loan' && !debt && !form.opened_at) {
       setError('Укажи дату начала кредита')
       return
     }
     setSaving(true)
     setError('')
     try {
-      const payload = Object.fromEntries(
-        Object.entries(form).filter(([, value]) => value !== ''),
-      )
-      if (payload.next_payment_amount) {
+      const payload: Record<string, string> = kind === 'credit_card'
+        ? { creditor: form.creditor }
+        : Object.fromEntries(Object.entries(form).filter(([, value]) => value !== ''))
+      if (kind === 'credit_card' && !debt) {
+        payload.principal = form.principal
+        payload.kind = 'credit_card'
+        payload.card_tag = cardTag.trim()
+      }
+      if (kind === 'loan' && payload.next_payment_amount) {
         payload.min_payment = payload.next_payment_amount
       }
       await api<Debt>(debt ? `/api/debts/${debt.id}` : '/api/debts', {
@@ -54,27 +57,47 @@ export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void
 
   return (
     <div className="debt-form">
+      {!debt && (
+        <div className="debt-form-grid">
+          <TKButton size="sm" variant={kind === 'loan' ? 'filled' : 'surface'} onClick={() => setKind('loan')}>Кредит</TKButton>
+          <TKButton size="sm" variant={kind === 'credit_card' ? 'filled' : 'surface'} onClick={() => setKind('credit_card')}>Кредитная карта</TKButton>
+        </div>
+      )}
       <TKInput label="Банк или кредитор *" value={form.creditor} onChange={(value) => setForm({ ...form, creditor: value })} />
-      <div className="debt-form-grid">
-        <TKInput label="Название кредита" value={form.loan_name} onChange={(value) => setForm({ ...form, loan_name: value })} />
-        <TKInput label="Договор / последние 4 цифры" value={form.contract_ref} onChange={(value) => setForm({ ...form, contract_ref: value })} />
-      </div>
-      <TKInput label="Начальная сумма тела *" inputMode="decimal" value={form.principal} onChange={(value) => setForm({ ...form, principal: value.replace(',', '.') })} />
-      <div className="debt-form-grid">
-        <TKInput label="Ставка, % (справочно)" inputMode="decimal" value={form.rate} onChange={(value) => setForm({ ...form, rate: value.replace(',', '.') })} />
-        <TKInput label="Ежемесячный платёж" inputMode="decimal" value={form.next_payment_amount} onChange={(value) => setForm({ ...form, next_payment_amount: value.replace(',', '.') })} />
-      </div>
-      <div className="debt-form-grid">
-        <TKNativeField type="date" label="Дата начала *" value={form.opened_at} onChange={(value) => setForm({ ...form, opened_at: value })} />
-        <TKNativeField type="date" label="Следующий платёж" value={form.next_payment_date} onChange={(value) => setForm({ ...form, next_payment_date: value })} />
-      </div>
-      <div className="debt-form-grid">
-        <TKInput label="Приоритет (1 — выше)" inputMode="numeric" value={form.priority} onChange={(value) => setForm({ ...form, priority: value.replace(/\D/g, '') })} />
-        <TKNativeField type="date" label="Дата полного погашения" value={form.maturity_date} onChange={(value) => setForm({ ...form, maturity_date: value })} />
-      </div>
-      <p className="sheet-hint">* Обязательные поля. Остаток и прогресс считаются по телу кредита. Ставка хранится справочно и не начисляет проценты автоматически.</p>
+      {kind === 'credit_card' ? (
+        <>
+          <TKInput label="Тег карты * (латиница, кириллица, цифры, _ -)" value={cardTag} disabled={Boolean(debt)} onChange={setCardTag} />
+          {debt ? (
+            <p className="sheet-hint">Текущий долг: {debt.balance}</p>
+          ) : (
+            <TKInput label="Текущий долг *" inputMode="decimal" value={form.principal} onChange={(value) => setForm({ ...form, principal: value.replace(',', '.') })} />
+          )}
+          <p className="sheet-hint">Покупка: «Продукты 3000 #кредитка_тег». Погашение: «Погашение 2000 #кредитка_тег». Покупка не списывает наличные. Проценты и комиссии автоматически не считаются.</p>
+        </>
+      ) : (
+        <>
+          <div className="debt-form-grid">
+            <TKInput label="Название кредита" value={form.loan_name} onChange={(value) => setForm({ ...form, loan_name: value })} />
+            <TKInput label="Договор / последние 4 цифры" value={form.contract_ref} onChange={(value) => setForm({ ...form, contract_ref: value })} />
+          </div>
+          <TKInput label="Начальная сумма тела *" inputMode="decimal" value={form.principal} onChange={(value) => setForm({ ...form, principal: value.replace(',', '.') })} />
+          <div className="debt-form-grid">
+            <TKInput label="Ставка, % (справочно)" inputMode="decimal" value={form.rate} onChange={(value) => setForm({ ...form, rate: value.replace(',', '.') })} />
+            <TKInput label="Ежемесячный платёж" inputMode="decimal" value={form.next_payment_amount} onChange={(value) => setForm({ ...form, next_payment_amount: value.replace(',', '.') })} />
+          </div>
+          <div className="debt-form-grid">
+            <TKNativeField type="date" label="Дата начала *" value={form.opened_at} onChange={(value) => setForm({ ...form, opened_at: value })} />
+            <TKNativeField type="date" label="Следующий платёж" value={form.next_payment_date} onChange={(value) => setForm({ ...form, next_payment_date: value })} />
+          </div>
+          <div className="debt-form-grid">
+            <TKInput label="Приоритет (1 — выше)" inputMode="numeric" value={form.priority} onChange={(value) => setForm({ ...form, priority: value.replace(/\D/g, '') })} />
+            <TKNativeField type="date" label="Дата полного погашения" value={form.maturity_date} onChange={(value) => setForm({ ...form, maturity_date: value })} />
+          </div>
+          <p className="sheet-hint">* Обязательные поля. Остаток и прогресс считаются по телу кредита. Ставка хранится справочно и не начисляет проценты автоматически.</p>
+        </>
+      )}
       {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
-      <TKButton full variant="filled" loading={saving} disabled={!debt && !readyToCreate} onClick={() => void submit()}>{debt ? 'Сохранить изменения' : 'Создать кредит'}</TKButton>
+      <TKButton full variant="filled" loading={saving} disabled={!debt && !readyToCreate} onClick={() => void submit()}>{debt ? 'Сохранить изменения' : kind === 'credit_card' ? 'Добавить карту' : 'Создать кредит'}</TKButton>
     </div>
   )
 }

@@ -19,7 +19,7 @@ from finance_bot.core.subscriptions import (
     next_charge_after,
 )
 from finance_bot.database import queries
-from finance_bot.handlers import debts
+from finance_bot.handlers import credit_cards, debts
 from finance_bot.handlers import manual
 from finance_bot.services import budget as budget_service
 from finance_bot.services import llm
@@ -323,14 +323,18 @@ async def delete_operation_from_bot(op_id: int, what: str = "") -> str:
     (foreign keys включены), и не давал восстановить запись из TMA.
     """
     links = await queries.operation_links(op_id)
-    await queries.soft_delete_operation(op_id)
+    try:
+        await queries.soft_delete_operation(op_id)
+    except queries.DebtPaymentError as exc:
+        return f"⚠️ Не удалил операцию: {exc}"
     head = f"🗑 Удалил: {what}." if what else "🗑 Удалил."
     text = f"{head} Вернуть можно в TMA → История."
     if links:
-        text += (
-            f"\n⚠️ Операция была привязана: {', '.join(links)}. "
-            "Остатки там не изменились — поправь их в TMA."
-        )
+        text += f"\nСвязано: {', '.join(links)}."
+        if any(link in links for link in ("платёж по кредиту", "операция кредитной карты")):
+            text += " Остаток долга пересчитан."
+        if any(link in links for link in ("личный долг", "возврат личного долга", "крипто-операция")):
+            text += " Проверь связанные личные долги и криптоучёт в TMA."
     return text
 
 
@@ -546,6 +550,8 @@ async def on_file_skip(callback: CallbackQuery) -> None:
 @router.message(F.text)
 async def on_text(message: Message) -> None:
     if await manual.handle_text(message):
+        return
+    if await credit_cards.try_handle_credit_card(message):
         return
     today = effective_today()
     quick_amount = parse_quick_amount(message.text)

@@ -13,6 +13,12 @@ from finance_bot.config import (
 )
 from finance_bot.database.connection import get_pool
 
+from .cards import (
+    _release_card_movement, _reapply_card_movement,
+    _release_linked_credit_payments, _reapply_voided_credit_payments,
+    _sync_card_movement, _sync_linked_credit_payment,
+)
+
 from ._common import _db_value, _period_clause, _row, _rows, from_cents
 
 # --- Telegram Mini App ---------------------------------------------------
@@ -219,8 +225,14 @@ async def operations_totals(
     row = await get_pool().fetchrow(
         f"""
         SELECT
-          count(*) AS total_count,
-          coalesce(sum(amount) FILTER (WHERE type = 'расход'), 0) AS expense,
+          count(*) FILTER (WHERE NOT EXISTS (
+            SELECT 1 FROM card_movements m WHERE m.operation_id = operations.id
+              AND m.effect = 'purchase' AND m.voided = 0
+          )) AS total_count,
+          coalesce(sum(amount) FILTER (WHERE type = 'расход' AND NOT EXISTS (
+            SELECT 1 FROM card_movements m WHERE m.operation_id = operations.id
+              AND m.effect = 'purchase' AND m.voided = 0
+          )), 0) AS expense,
           coalesce(sum(amount) FILTER (WHERE type = 'доход'), 0) AS income,
           coalesce(sum(amount) FILTER (WHERE type = 'перевод'), 0) AS transfer
         FROM operations
@@ -256,16 +268,23 @@ async def patch_operation(op_id: int, fields: dict) -> dict | None:
     if any(key != "note" for key in updates):
         columns.append("needs_review = 0")
     values = [_db_value(key, value) for key, value in updates.items()]
-    row = await get_pool().fetchrow(
-        f"""
-        UPDATE operations SET {', '.join(columns)}
-        WHERE id = ? AND deleted_at IS NULL
-        RETURNING *
-        """,
-        *values,
-        op_id,
-    )
-    return _row(row) if row else None
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                f"""
+                UPDATE operations SET {', '.join(columns)}
+                WHERE id = ? AND deleted_at IS NULL
+                RETURNING *
+                """,
+                *values,
+                op_id,
+            )
+            if row is None:
+                return None
+            await _sync_linked_credit_payment(conn, op_id, updates)
+            await _sync_card_movement(conn, op_id, updates)
+            return _row(row)
 
 
 async def confirm_operation(op_id: int) -> dict | None:
@@ -300,25 +319,39 @@ async def confirm_review_for_date(op_date: date) -> int:
 
 async def soft_delete_operation(op_id: int) -> dict | None:
     deleted_at = datetime.now(timezone.utc).isoformat()
-    row = await get_pool().fetchrow(
-        """
-        UPDATE operations SET deleted_at = ?
-        WHERE id = ? AND deleted_at IS NULL
-        RETURNING *
-        """,
-        deleted_at,
-        op_id,
-    )
-    return _row(row) if row else None
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                """
+                UPDATE operations SET deleted_at = ?
+                WHERE id = ? AND deleted_at IS NULL
+                RETURNING *
+                """,
+                deleted_at,
+                op_id,
+            )
+            if row is None:
+                return None
+            await _release_linked_credit_payments(conn, op_id, void=True)
+            await _release_card_movement(conn, op_id)
+            return _row(row)
 
 
 async def restore_operation(op_id: int) -> dict | None:
-    row = await get_pool().fetchrow(
-        """
-        UPDATE operations SET deleted_at = NULL
-        WHERE id = ? AND deleted_at IS NOT NULL
-        RETURNING *
-        """,
-        op_id,
-    )
-    return _row(row) if row else None
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                """
+                UPDATE operations SET deleted_at = NULL
+                WHERE id = ? AND deleted_at IS NOT NULL
+                RETURNING *
+                """,
+                op_id,
+            )
+            if row is None:
+                return None
+            await _reapply_voided_credit_payments(conn, op_id)
+            await _reapply_card_movement(conn, op_id)
+            return _row(row)

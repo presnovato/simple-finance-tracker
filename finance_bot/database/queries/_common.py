@@ -24,6 +24,7 @@ MONEY_COLUMNS = {
     "income",
     "transfer_in",
     "transfer_out",
+    "card_purchase",
     "rub_amount",
     "overall_limit",
     "weekly_limit",
@@ -35,7 +36,7 @@ DATE_COLUMNS = {
     "anchor_date", "next_charge", "week_start", "week_end", "snapshot_date",
 }
 TS_COLUMNS = {"created_at", "deleted_at", "updated_at"}
-BOOL_COLUMNS = {"needs_review", "archived"}
+BOOL_COLUMNS = {"needs_review", "archived", "voided"}
 DECIMAL_TEXT_COLUMNS = {"quantity", "quantity_delta"}
 
 

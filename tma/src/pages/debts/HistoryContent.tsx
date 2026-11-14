@@ -30,9 +30,9 @@ export function HistoryContent({ target }: { target: DebtTarget }) {
   return (
     <div className="debt-history">
       <div className="debt-history-summary">
-        <span>Исходная сумма</span>
+        <span>{target.kind === 'credit' && target.debt.kind === 'credit_card' ? 'Начальный долг карты' : 'Исходная сумма'}</span>
         <strong>{formatMoney(target.debt.principal)}</strong>
-        <span>Текущий остаток тела</span>
+        <span>{target.kind === 'credit' && target.debt.kind === 'credit_card' ? 'Текущий долг карты' : 'Текущий остаток тела'}</span>
         <strong>{formatMoney(target.debt.balance)}</strong>
       </div>
       {items.map((item) => (
@@ -41,13 +41,17 @@ export function HistoryContent({ target }: { target: DebtTarget }) {
             <strong>
               {item.kind === 'adjustment'
                 ? 'Корректировка остатка'
-                : item.payment_type === 'early' ? 'Досрочное погашение' : 'Обычный платёж'}
+                : item.kind === 'card_movement'
+                  ? item.card_effect === 'purchase' ? 'Покупка по карте' : 'Погашение карты'
+                  : item.payment_type === 'early' ? 'Досрочное погашение' : 'Обычный платёж'}
             </strong>
             <span>
               {formatDay(item.pay_date)}
               {item.kind === 'adjustment'
                 ? ` · новый остаток${item.reason ? ` · ${item.reason}` : ''}`
-                : [
+                : item.kind === 'card_movement'
+                  ? ` · #кредитка_${target.kind === 'credit' ? target.debt.card_tag : ''}${item.reason ? ` · ${item.reason}` : ''}`
+                  : [
                     item.principal_amount != null
                       ? `в тело ${formatMoney(item.principal_amount)}`
                       : 'тело не указано',

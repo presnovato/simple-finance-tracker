@@ -9,6 +9,8 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from finance_bot.database.connection import get_pool
+from .cards import _sync_card_movement, _sync_linked_credit_payment
+from .tma import soft_delete_operation
 
 from ._common import _db_value, _pending_json_default, _row, to_cents
 
@@ -251,16 +253,22 @@ async def update_operation(op_id: int, fields: dict) -> None:
         return
     columns = ", ".join(f"{key} = ?" for key in updates)
     values = [_db_value(key, value) for key, value in updates.items()]
-    await get_pool().execute(
-        f"""UPDATE operations SET {columns}
-            WHERE id = ? AND deleted_at IS NULL""",
-        *values,
-        op_id,
-    )
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                f"""UPDATE operations SET {columns}
+                    WHERE id = ? AND deleted_at IS NULL RETURNING id""",
+                *values,
+                op_id,
+            )
+            if row is not None:
+                await _sync_linked_credit_payment(conn, op_id, updates)
+                await _sync_card_movement(conn, op_id, updates)
 
 
 async def delete_operation(op_id: int) -> None:
-    await get_pool().execute("DELETE FROM operations WHERE id = ?", op_id)
+    await soft_delete_operation(op_id)
 
 
 _OPERATION_LINKS = (
@@ -268,6 +276,7 @@ _OPERATION_LINKS = (
     ("personal_debts", "личный долг"),
     ("personal_debt_payments", "возврат личного долга"),
     ("crypto_transactions", "крипто-операция"),
+    ("card_movements", "операция кредитной карты"),
 )
 
 

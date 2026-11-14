@@ -1,0 +1,306 @@
+"""Кредитная карта: свои деньги, расход и долг считаются раздельно."""
+
+from datetime import date
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+
+from finance_bot.api.server import create_app
+from finance_bot.database import connection, queries
+from finance_bot.handlers import capture, credit_cards
+from finance_bot.services import balance as balance_service
+
+
+@pytest.fixture
+async def sqlite_database(tmp_path, monkeypatch):
+    await connection.close_pool()
+    monkeypatch.setattr(connection, "DB_PATH", str(tmp_path / "finance.db"))
+    monkeypatch.setattr(connection, "DB_REQUIRE_PERSISTENT_DIR", False)
+    await connection.init_pool()
+    try:
+        yield
+    finally:
+        await connection.close_pool()
+
+
+class AllowAuthenticator:
+    def authenticate(self, credential: str) -> dict:
+        return {"id": 1}
+
+
+class FakeMessage:
+    def __init__(self, message_id: int, text: str):
+        self.message_id = message_id
+        self.text = text
+        self.chat = SimpleNamespace(id=7)
+        self.from_user = None
+        self.bot = None
+        self.replies: list[str] = []
+
+    async def reply(self, text, **_kwargs):
+        self.replies.append(text)
+        return SimpleNamespace(message_id=message_id_reply(self))
+
+    async def answer(self, text, **_kwargs):
+        return await self.reply(text)
+
+
+def message_id_reply(message: FakeMessage) -> int:
+    return 800 + len(message.replies)
+
+
+async def _cash() -> Decimal:
+    snapshot = await balance_service.get_snapshot()
+    assert snapshot is not None
+    return snapshot["amount"]
+
+
+async def test_card_purchase_and_repayment_split_cash_expense_and_debt(
+    sqlite_database, monkeypatch
+):
+    monkeypatch.setattr(credit_cards, "effective_today", lambda: date(2026, 11, 10))
+    await balance_service.set_anchor(Decimal("10000"), date(2026, 11, 1))
+    card = await queries.insert_debt(
+        creditor="Альфа",
+        principal=Decimal("0"),
+        rate=None,
+        min_payment=None,
+        priority=None,
+        due_date=None,
+        kind="credit_card",
+        card_tag="альфа",
+    )
+    assert await queries.list_operations() == []
+    assert card["balance"] == Decimal("0.00")
+    assert card["kind"] == "credit_card"
+
+    purchase = FakeMessage(1, "Продукты 3000 #кредитка_альфа")
+    repayment = FakeMessage(2, "Погашение 2000 #кредитка_альфа")
+    assert await capture.on_text(purchase) is None
+    assert await capture.on_text(repayment) is None
+
+    stored = await queries.get_debt(card["id"])
+    assert stored is not None
+    assert stored["balance"] == Decimal("1000.00")
+    assert await _cash() == Decimal("8000.00")
+    month = await queries.totals(date(2026, 11, 1), date(2026, 11, 30))
+    assert month["expense"] == Decimal("3000.00")
+    assert month["income"] == Decimal("0.00")
+    rows = await queries.list_operations()
+    grocery = next(row for row in rows if row["category"] == "Продукты")
+    assert grocery["amount"] == Decimal("3000.00")
+    assert grocery["type"] == "расход"
+    assert all(row["type"] != "доход" for row in rows)
+    assert sum(row["amount"] for row in rows if row["type"] == "расход") == Decimal("3000.00")
+
+
+async def test_two_cards_initial_debt_unknown_tag_and_ambiguous_text(
+    sqlite_database, monkeypatch
+):
+    monkeypatch.setattr(credit_cards, "effective_today", lambda: date(2026, 11, 10))
+    await balance_service.set_anchor(Decimal("10000"), date(2026, 11, 1))
+    alfa = await queries.insert_debt(
+        creditor="Альфа", principal=Decimal("0"), rate=None, min_payment=None,
+        priority=None, due_date=None, kind="credit_card", card_tag="альфа",
+    )
+    tinkoff = await queries.insert_debt(
+        creditor="Тинькофф", principal=Decimal("4000"), rate=None,
+        min_payment=None, priority=None, due_date=None,
+        kind="credit_card", card_tag="тинькофф",
+    )
+    assert await queries.list_operations() == []
+    assert await _cash() == Decimal("10000.00")
+
+    await capture.on_text(FakeMessage(3, "Кафе/Досуг 500 #кредитка_альфа"))
+    await capture.on_text(FakeMessage(4, "Транспорт 100 #кредитка_тинькофф"))
+    unknown = FakeMessage(5, "Продукты 50 #кредитка_втб")
+    ambiguous = FakeMessage(6, "3000 #кредитка_альфа")
+    await capture.on_text(unknown)
+    await capture.on_text(ambiguous)
+
+    assert (await queries.get_debt(alfa["id"]))["balance"] == Decimal("500.00")
+    assert (await queries.get_debt(tinkoff["id"]))["balance"] == Decimal("4100.00")
+    assert await _cash() == Decimal("10000.00")
+    assert len(await queries.list_operations()) == 2
+    assert any("втб" in reply for reply in unknown.replies)
+    assert any("погашение" in reply.casefold() for reply in ambiguous.replies)
+
+
+async def test_card_replay_edit_delete_and_restore_apply_once(
+    sqlite_database, monkeypatch
+):
+    monkeypatch.setattr(credit_cards, "effective_today", lambda: date(2026, 11, 10))
+    await balance_service.set_anchor(Decimal("10000"), date(2026, 11, 1))
+    card = await queries.insert_debt(
+        creditor="Альфа", principal=Decimal("0"), rate=None, min_payment=None,
+        priority=None, due_date=None, kind="credit_card", card_tag="альфа",
+    )
+    message = FakeMessage(11, "Продукты 3000 #кредитка_альфа")
+    await capture.on_text(message)
+    await capture.on_text(message)
+    assert (await queries.get_debt(card["id"]))["balance"] == Decimal("3000.00")
+    assert len(message.replies) == 1
+
+    operation = (await queries.list_operations())[0]
+    await queries.update_operation(operation["id"], {"amount": Decimal("2500")})
+    assert (await queries.get_debt(card["id"]))["balance"] == Decimal("2500.00")
+    month = await queries.totals(date(2026, 11, 1), date(2026, 11, 30))
+    assert month["expense"] == Decimal("2500.00")
+
+    await queries.soft_delete_operation(operation["id"])
+    assert (await queries.get_debt(card["id"]))["balance"] == Decimal("0.00")
+    assert await queries.list_operations() == []
+    await capture.on_text(message)
+    assert (await queries.get_debt(card["id"]))["balance"] == Decimal("0.00")
+
+    await queries.restore_operation(operation["id"])
+    assert (await queries.get_debt(card["id"]))["balance"] == Decimal("2500.00")
+    again = await queries.restore_operation(operation["id"])
+    assert again is None
+    assert (await queries.get_debt(card["id"]))["balance"] == Decimal("2500.00")
+
+
+async def test_repayment_above_debt_is_rejected_without_a_partial_write(
+    sqlite_database, monkeypatch
+):
+    monkeypatch.setattr(credit_cards, "effective_today", lambda: date(2026, 11, 10))
+    await balance_service.set_anchor(Decimal("10000"), date(2026, 11, 1))
+    card = await queries.insert_debt(
+        creditor="Альфа", principal=Decimal("1000"), rate=None, min_payment=None,
+        priority=None, due_date=None, kind="credit_card", card_tag="альфа",
+    )
+    message = FakeMessage(21, "Погашение 1000.01 #кредитка_альфа")
+    await capture.on_text(message)
+    assert (await queries.get_debt(card["id"]))["balance"] == Decimal("1000.00")
+    assert await queries.list_operations() == []
+    assert await _cash() == Decimal("10000.00")
+    assert any("больше" in reply for reply in message.replies)
+
+
+async def test_api_card_flow_keeps_loan_forecast_away_from_cards(sqlite_database, monkeypatch):
+    from finance_bot.api.routes import debts as debt_routes
+    from finance_bot.api.routes import operations as operation_routes
+
+    monkeypatch.setattr(debt_routes, "effective_today", lambda: date(2026, 11, 13))
+    monkeypatch.setattr(operation_routes, "effective_today", lambda: date(2026, 11, 13))
+    client = TestClient(TestServer(create_app(AllowAuthenticator())))
+    await client.start_server()
+    try:
+        anchor = await client.patch(
+            "/api/balance",
+            json={"amount": "10000.00", "anchor_date": "2026-11-01"},
+        )
+        assert anchor.status == 200
+        created = await client.post("/api/debts", json={
+            "kind": "credit_card",
+            "creditor": "Альфа",
+            "card_tag": "Альфа",
+            "principal": "0.00",
+        })
+        assert created.status == 201
+        card = await created.json()
+        assert card["kind"] == "credit_card"
+        assert card["card_tag"] == "альфа"
+        assert card["balance"] == "0.00"
+        assert card["forecast_date"] is None
+        assert await queries.list_operations() == []
+
+        purchase = await client.post("/api/operations", json={
+            "type": "расход",
+            "amount": "3000.00",
+            "category": "Продукты",
+            "op_date": "2026-11-10",
+            "comment": "#кредитка_альфа",
+        }, headers={"Idempotency-Key": "card-buy"})
+        repeated = await client.post("/api/operations", json={
+            "type": "расход",
+            "amount": "3000.00",
+            "category": "Продукты",
+            "op_date": "2026-11-10",
+            "comment": "#кредитка_альфа",
+        }, headers={"Idempotency-Key": "card-buy"})
+        repayment = await client.post("/api/operations", json={
+            "type": "расход",
+            "amount": "2000.00",
+            "category": "Прочее",
+            "op_date": "2026-11-12",
+            "comment": "Погашение #кредитка_альфа",
+        })
+        assert purchase.status == 201
+        assert repeated.status == 201
+        assert (await purchase.json())["id"] == (await repeated.json())["id"]
+        assert (await purchase.json())["category"] == "Продукты"
+        assert (await purchase.json())["card_label"] == "Альфа"
+        assert repayment.status == 201
+        assert (await repayment.json())["type"] == "перевод"
+        assert (await repayment.json())["card_effect"] == "repayment"
+        direction_change = await client.patch(
+            f"/api/operations/{(await repayment.json())['id']}",
+            json={"transfer_direction": "in"},
+        )
+        assert direction_change.status == 409
+
+        cash = await client.get("/api/balance")
+        summary = await client.get("/api/summary")
+        debts = await client.get("/api/debts")
+        history = await client.get("/api/operations", params={
+            "date_from": "2026-11-01", "date_to": "2026-11-13",
+        })
+        assert (await cash.json())["amount"] == "8000.00"
+        summary_payload = await summary.json()
+        assert summary_payload["expense"] == "3000.00"
+        assert summary_payload["income"] == "0.00"
+        listed = (await debts.json())["items"][0]
+        assert listed["balance"] == "1000.00"
+        assert listed["forecast_date"] is None
+        items = (await history.json())["items"]
+        assert {item.get("card_effect") for item in items} == {"purchase", "repayment"}
+        assert len(items) == 2
+
+        loan = await client.post("/api/debts", json={
+            "creditor": "Банк",
+            "principal": "20000.00",
+        })
+        assert loan.status == 201
+        assert (await loan.json())["kind"] == "loan"
+        assert (await loan.json())["forecast_date"] is None
+    finally:
+        await client.close()
+
+
+async def test_linked_loan_payment_delete_and_restore_sync_balance(sqlite_database):
+    debt = await queries.insert_debt(
+        creditor="Банк", principal=Decimal("1000"), rate=None,
+        min_payment=None, priority=None, due_date=None,
+    )
+    operation_id = await queries.insert_operation(
+        op_date=date(2026, 11, 10), type_="расход", amount=Decimal("100"),
+        category="Финансовые обязательства", comment="Платёж по кредиту",
+        account=None, source="test", needs_review=False,
+    )
+    await queries.record_debt_payment(
+        debt["id"], operation_id, date(2026, 11, 10), Decimal("100"),
+        principal_amount=Decimal("75"),
+    )
+    assert (await queries.get_debt(debt["id"]))["balance"] == Decimal("925.00")
+
+    updated = await queries.patch_operation(operation_id, {
+        "amount": Decimal("120"), "op_date": date(2026, 11, 11),
+    })
+    assert updated["amount"] == Decimal("120.00")
+    payment = (await queries.debt_history(debt["id"]))[0]
+    assert payment["amount"] == Decimal("120.00")
+    assert payment["pay_date"] == date(2026, 11, 11)
+    with pytest.raises(queries.DebtPaymentError):
+        await queries.patch_operation(operation_id, {"amount": Decimal("50")})
+    assert (await queries.get_operation(operation_id))["amount"] == Decimal("120.00")
+
+    await queries.soft_delete_operation(operation_id)
+    assert (await queries.get_debt(debt["id"]))["balance"] == Decimal("1000.00")
+    assert await queries.debt_history(debt["id"]) == []
+
+    await queries.restore_operation(operation_id)
+    assert (await queries.get_debt(debt["id"]))["balance"] == Decimal("925.00")
+    assert len(await queries.debt_history(debt["id"])) == 1

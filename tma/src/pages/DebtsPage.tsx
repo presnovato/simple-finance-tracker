@@ -388,6 +388,7 @@ export function DebtsPage({ focus }: { focus?: UpcomingFocus | null }) {
                         <strong>{formatMoney(summary.total_balance)}</strong>
                       </div>
                       <small>Погашено тела {formatMoney(summary.total_paid)} ({formatPercent(summary.progress)}%) из {formatMoney(summary.total_principal)}</small>
+                      {Number(summary.card_balance) > 0 && <small>Долг по картам {formatMoney(summary.card_balance)}</small>}
                     </div>
                     <TKProgress
                       value={Number(summary.progress)}
@@ -541,7 +542,7 @@ export function DebtsPage({ focus }: { focus?: UpcomingFocus | null }) {
             onEdit={() => actions.kind === 'credit'
               ? setEditingCredit(actions.debt)
               : setEditingPersonal(actions.debt)}
-            onAdjust={actions.kind === 'credit' ? () => setAdjusting(actions.debt) : undefined}
+            onAdjust={actions.kind === 'credit' && actions.debt.kind !== 'credit_card' ? () => setAdjusting(actions.debt) : undefined}
             onHistory={() => setHistory(actions)}
             onArchive={() => setArchiving(actions)}
             onDelete={() => {

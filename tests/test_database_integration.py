@@ -1044,6 +1044,7 @@ async def test_schema_migration_history_is_recorded(sqlite_database):
         {"version": 9, "name": "source_idempotency"},
         {"version": 10, "name": "balance_snapshots"},
         {"version": 11, "name": "subscription_billing_day"},
+        {"version": 12, "name": "credit_cards"},
     ]
 
 
@@ -1082,11 +1083,14 @@ async def test_legacy_schema_is_migrated_before_indexes(tmp_path, monkeypatch):
         "  payment_day INTEGER,\n",
         "  principal_amount INTEGER,\n",
         "  archived    INTEGER NOT NULL DEFAULT 0,\n",
+        "  kind        TEXT    NOT NULL DEFAULT 'loan',\n",
+        "  card_tag    TEXT,\n",
         "  cash_effect  TEXT    NOT NULL DEFAULT 'movement'\n"
         "               CHECK (cash_effect IN ('movement','already_in_balance')),\n",
         "  cash_effect      TEXT    NOT NULL DEFAULT 'movement'\n"
         "                   CHECK (cash_effect IN ('movement','already_in_balance')),\n",
         "  idempotency_key TEXT\n",
+        "  voided       INTEGER NOT NULL DEFAULT 0\n",
         "  payment_type TEXT NOT NULL DEFAULT 'regular',\n",
         "  reason       TEXT,\n",
         "  idempotency_key  TEXT\n",
@@ -1115,12 +1119,13 @@ async def test_legacy_schema_is_migrated_before_indexes(tmp_path, monkeypatch):
         }
         assert {
             "payment_type", "reason", "idempotency_key", "cash_effect",
-            "principal_amount",
+            "principal_amount", "voided",
         } <= columns
         assert {
             "idx_debt_payments_idempotency",
             "idx_personal_debt_payments_idempotency",
             "idx_operations_subscription_id",
+            "idx_debts_card_tag",
         } <= indexes
     finally:
         await connection.close_pool()
