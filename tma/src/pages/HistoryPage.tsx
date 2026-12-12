@@ -10,7 +10,7 @@ import {
 
 import { api, queryString } from '../api'
 import { PageError } from '../components/PageState'
-import { formatDay } from '../format'
+import { formatDay, formatMoney } from '../format'
 import { haptic } from '../telegram'
 import type {
   Categories,
@@ -49,6 +49,7 @@ export function HistoryPage({ preset, presetVersion }: Props) {
   const [filterSheetOpen, setFilterSheetOpen] = useState(false)
   const [periodSheetOpen, setPeriodSheetOpen] = useState(false)
   const [needsReview, setNeedsReview] = useState(false)
+  const [showDeleted, setShowDeleted] = useState(false)
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
   const [cursor, setCursor] = useState<string | null>(null)
@@ -95,7 +96,8 @@ export function HistoryPage({ preset, presetVersion }: Props) {
     date_to: dateTo || undefined,
     q: search || undefined,
     needs_review: needsReview ? true : undefined,
-  }), [category, categoryNull, type, date, dateFrom, dateTo, search, needsReview])
+    deleted: showDeleted ? true : undefined,
+  }), [category, categoryNull, type, date, dateFrom, dateTo, search, needsReview, showDeleted])
 
   useEffect(() => {
     const version = ++requestVersion.current
@@ -201,6 +203,21 @@ export function HistoryPage({ preset, presetVersion }: Props) {
     }
   }
 
+  const restoreDeleted = async (operation: Operation) => {
+    try {
+      await api<Operation>(`/api/operations/${operation.id}/restore`, { method: 'POST' })
+      if (undo?.id === operation.id) {
+        setUndo(null)
+        if (undoTimer.current !== null) window.clearTimeout(undoTimer.current)
+      }
+      setEditing(null)
+      refreshHistory()
+      haptic('medium')
+    } catch (reason) {
+      setError((reason as Error).message)
+    }
+  }
+
   const clearFilters = () => {
     setCategory('')
     setCategoryNull(false)
@@ -209,11 +226,12 @@ export function HistoryPage({ preset, presetVersion }: Props) {
     setDateFrom('')
     setDateTo('')
     setNeedsReview(false)
+    setShowDeleted(false)
     setSearchInput('')
     setSearch('')
   }
   const hasFilters = Boolean(
-    category || categoryNull || type || date || dateFrom || dateTo || needsReview || searchInput,
+    category || categoryNull || type || date || dateFrom || dateTo || needsReview || showDeleted || searchInput,
   )
 
   const openPeriodSheet = () => {
@@ -292,6 +310,15 @@ export function HistoryPage({ preset, presetVersion }: Props) {
           value={type}
           onChange={(value) => setType(value as OperationType | '')}
         />
+        <TKChip
+          selected={showDeleted}
+          onClick={() => {
+            setEditing(null)
+            setShowDeleted((value) => !value)
+          }}
+        >
+          Удалённые
+        </TKChip>
         {activeFilterCount > 0 && (
           <div className="history-active-filters">
             {needsReview && (
@@ -370,8 +397,30 @@ export function HistoryPage({ preset, presetVersion }: Props) {
         onClearFilters={clearFilters}
       />
 
-      <TKSheet open={Boolean(editing)} onClose={() => setEditing(null)} title="Редактировать">
-        {editing && (
+      <TKSheet
+        open={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        title={showDeleted ? 'Удалённая операция' : 'Редактировать'}
+      >
+        {editing && showDeleted && (
+          <div className="history-editor-form">
+            <p>
+              {formatMoney(editing.amount)}
+              {' · '}
+              {editing.type}
+              {editing.type === 'перевод' && editing.transfer_direction === 'in' ? ' · входящий' : ''}
+              {editing.type === 'перевод' && editing.transfer_direction === 'out' ? ' · исходящий' : ''}
+              {editing.type === 'перевод' && editing.transfer_direction === 'self' ? ' · между своими' : ''}
+              {editing.category ? ` · ${editing.category}` : ''}
+            </p>
+            {editing.comment && <p>{editing.comment}</p>}
+            <p>{formatDay(editing.op_date)}</p>
+            <TKButton full variant="filled" onClick={() => void restoreDeleted(editing)}>
+              Вернуть
+            </TKButton>
+          </div>
+        )}
+        {editing && !showDeleted && (
           <OperationEditor
             key={editing.id}
             operation={editing}

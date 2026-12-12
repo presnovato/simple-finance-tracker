@@ -494,12 +494,15 @@ async def adjust_debt_balance(
             )
             if debt is None:
                 return None
-            if debt["kind"] == "credit_card":
-                raise DebtPaymentError("остаток карты меняется покупкой или погашением")
             if debt["archived"]:
                 raise DebtPaymentError("архивный долг нельзя корректировать")
             balance_cents = to_cents(new_balance)
-            if new_balance > from_cents(debt["principal"]):
+            # У карты долг растёт покупками и может превысить зарегистрированный
+            # стартовый остаток. У кредита потолок — первоначальная сумма.
+            if (
+                debt["kind"] != "credit_card"
+                and new_balance > from_cents(debt["principal"])
+            ):
                 raise DebtPaymentError(
                     "остаток не может быть больше первоначальной суммы"
                 )

@@ -93,7 +93,12 @@ async def test_evening_message_shows_signed_income_and_expense(monkeypatch):
         return [
             {"type": "расход", "amount": Decimal("1947")},
             {"type": "доход", "amount": Decimal("5000")},
-            {"type": "перевод", "amount": Decimal("300")},
+            {
+                "type": "перевод",
+                "amount": Decimal("300"),
+                "transfer_direction": "out",
+                "comment": "на карту",
+            },
         ]
 
     async def pending_review():
@@ -107,11 +112,68 @@ async def test_evening_message_shows_signed_income_and_expense(monkeypatch):
     monkeypatch.setattr(scheduler.queries, "pending_review", pending_review)
     monkeypatch.setattr(scheduler.queries, "list_subscriptions", subscriptions)
 
-    text, _ = await scheduler.build_evening_message()
+    text, markup = await scheduler.build_evening_message()
 
+    assert "Сегодня записано: 3 операции" in text
     assert "Расходы: −1 947₽" in text
     assert "Доходы: +5 000₽" in text
+    assert "• −1 947₽ · расход" in text
+    assert "• +5 000₽ · доход" in text
+    assert "• 300₽ · перевод · исходящий — на карту" in text
     assert "Всё внёс?" in text
+    assert markup is not None
+    assert any(
+        button.callback_data == "review:day:2026-08-10"
+        for row in markup.inline_keyboard
+        for button in row
+    )
+
+
+async def test_evening_message_omits_confirm_when_day_list_is_truncated(monkeypatch):
+    today = date(2026, 8, 10)
+
+    async def day_operations(_today):
+        return [
+            {
+                "type": "расход",
+                "amount": Decimal("10"),
+                "comment": f"метка-{index:03d} " + ("длинно " * 12),
+            }
+            for index in range(60)
+        ]
+
+    async def pending_review():
+        return []
+
+    async def subscriptions(_status="active", next_charge=None):
+        return []
+
+    monkeypatch.setattr(scheduler, "effective_today", lambda: today)
+    monkeypatch.setattr(scheduler.queries, "day_operations", day_operations)
+    monkeypatch.setattr(scheduler.queries, "pending_review", pending_review)
+    monkeypatch.setattr(scheduler.queries, "list_subscriptions", subscriptions)
+    monkeypatch.setattr(
+        scheduler.budget_service, "evening_budget_lines", _empty_budget
+    )
+
+    text, markup = await scheduler.build_evening_message()
+
+    assert "Сегодня записано: 60 операций" in text
+    assert "метка-000" in text
+    assert "метка-059" not in text
+    assert "День слишком длинный, чтобы подтвердить одним нажатием." in text
+    assert "Всё внёс?" not in text
+    assert len(text) <= scheduler.EVENING_TEXT_LIMIT
+    confirm = [
+        button.callback_data
+        for row in (markup.inline_keyboard if markup is not None else [])
+        for button in row
+    ]
+    assert f"review:day:{today.isoformat()}" not in confirm
+
+
+async def _empty_budget(_today):
+    return []
 
 
 def test_scheduled_moment_rules():

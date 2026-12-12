@@ -123,6 +123,7 @@ async def list_operations(
     op_date: date | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    deleted: bool | None = None,
     limit: int = 40,
 ) -> list[dict]:
     conditions, args = _operation_filter_parts(
@@ -135,6 +136,7 @@ async def list_operations(
         op_date=op_date,
         date_from=date_from,
         date_to=date_to,
+        deleted=deleted,
     )
 
     args.append(limit)
@@ -162,8 +164,10 @@ def _operation_filter_parts(
     op_date: date | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    deleted: bool | None = None,
 ) -> tuple[list[str], list[object]]:
-    conditions = ["deleted_at IS NULL"]
+    # Фильтр явный и выключен по умолчанию: обычный список не показывает удалённые.
+    conditions = ["deleted_at IS NOT NULL" if deleted else "deleted_at IS NULL"]
     args: list[object] = []
 
     def bind(value: object) -> str:
@@ -211,6 +215,7 @@ async def operations_totals(
     op_date: date | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    deleted: bool | None = None,
 ) -> dict:
     conditions, args = _operation_filter_parts(
         category=category,
@@ -221,6 +226,7 @@ async def operations_totals(
         op_date=op_date,
         date_from=date_from,
         date_to=date_to,
+        deleted=deleted,
     )
     row = await get_pool().fetchrow(
         f"""

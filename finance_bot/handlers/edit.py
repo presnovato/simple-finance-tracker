@@ -19,18 +19,20 @@ logger = logging.getLogger(__name__)
 router = Router()
 
 DELETE_WORDS = {"удали", "удалить", "убери", "delete", "del"}
+LLM_CORRECTION_UNAVAILABLE_TEXT = (
+    "Операцию не изменил: ИИ сейчас недоступен. "
+    "Ответь ещё раз на исходное подтверждение или используй /manual."
+)
 
 
 async def _correct(message: Message, record: dict, context: str | None):
-    """Правка через LLM; недоступность ИИ не роняет хендлер."""
+    """Правка через LLM. Черновик при этом не создаём."""
     try:
         return await llm.correct_operation(
             record, message.text, effective_today(), context=context
         )
-    except llm.LLMUnavailable as error:
-        await message.reply(
-            capture.LLM_UNAVAILABLE_TEXT.format(reason=error.reason)
-        )
+    except llm.LLMUnavailable:
+        await message.reply(LLM_CORRECTION_UNAVAILABLE_TEXT)
         return None
 
 
@@ -41,8 +43,7 @@ async def on_correction(message: Message) -> None:
     if op is None:
         pending = await queries.get_pending_capture(reply.message_id)
         if pending is None:
-            await message.reply("Не нашёл операцию по этому сообщению — "
-                                "оно не про запись или запись уже удалена.")
+            await capture.on_text(message)
             return
         if message.text.strip().lower() in DELETE_WORDS:
             await queries.delete_pending_capture(reply.message_id)
@@ -72,9 +73,13 @@ async def on_correction(message: Message) -> None:
         return
 
     if message.text.strip().lower() in DELETE_WORDS:
-        await message.reply(await capture.delete_operation_from_bot(
+        text, deleted = await capture.delete_operation_from_bot(
             op["id"], f"{op['type']} {fmt_amount(op['amount'])}"
-        ))
+        )
+        await message.reply(
+            text,
+            reply_markup=capture.undo_markup(op["id"]) if deleted else None,
+        )
         return
 
     corrected = await _correct(

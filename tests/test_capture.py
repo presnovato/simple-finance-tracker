@@ -1,7 +1,10 @@
+from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 
+from finance_bot.core.dates import effective_today
 from finance_bot.database import connection, queries
 from finance_bot.handlers import capture
 from finance_bot.handlers.capture import is_many_caption
@@ -25,16 +28,60 @@ class FakeMessage:
         self.text = text
         self.caption = caption
         self.chat = SimpleNamespace(id=1)
+        self.message_id = 1
         self.replies: list[str] = []
+        self.reply_markups: list = []
         self.answers: list[str] = []
+        self.edits: list[str] = []
+        self.edit_markups: list = []
 
-    async def reply(self, text, **_kwargs):
+    async def reply(self, text, **kwargs):
         self.replies.append(text)
+        self.reply_markups.append(kwargs.get("reply_markup"))
         return SimpleNamespace(message_id=777)
 
     async def answer(self, text, **_kwargs):
         self.answers.append(text)
         return SimpleNamespace(message_id=778)
+
+    async def edit_text(self, text, **kwargs):
+        self.edits.append(text)
+        self.edit_markups.append(kwargs.get("reply_markup"))
+
+
+class FakeCallback:
+    def __init__(self, data: str, message: FakeMessage | None):
+        self.data = data
+        self.message = message
+        self.answers: list[tuple] = []
+
+    async def answer(self, text: str = "", **kwargs):
+        self.answers.append((text, kwargs))
+
+
+def _buttons(markup):
+    if markup is None:
+        return []
+    return [button for row in markup.inline_keyboard for button in row]
+
+
+async def _noop(*_args, **_kwargs):
+    return None
+
+
+def _operation(amount: str, **overrides) -> dict:
+    parsed = {
+        "intent": "operation",
+        "date": effective_today(),
+        "type": "расход",
+        "amount": Decimal(amount),
+        "category": "Еда дома",
+        "comment": None,
+        "account": None,
+        "needs_review": False,
+    }
+    parsed.update(overrides)
+    return parsed
 
 
 class FakeBot:
@@ -142,3 +189,325 @@ async def test_oversized_document_is_not_downloaded(sqlite_database, monkeypatch
 
     assert bot.downloads == []
     assert "20 МБ" in message.replies[0]
+
+
+async def test_duplicate_keep_drops_warning_and_leaves_operation(
+    sqlite_database, monkeypatch
+):
+    monkeypatch.setattr(capture.budget_service, "notify_after_new_expense", _noop)
+    today = effective_today()
+    await queries.insert_operation(
+        today, "расход", Decimal("100"), "Еда дома", "x", "Карта", "text", False,
+    )
+    message = FakeMessage(text="еда")
+    message.message_id = 42
+
+    await capture.save_and_confirm(message, _operation("100"), "бот-текст")
+
+    buttons = _buttons(message.reply_markups[-1])
+    keep = next(button for button in buttons if button.callback_data.startswith("keep:"))
+    assert any(button.text == "Оставить" for button in buttons)
+    before = len(await queries.list_operations(op_date=today))
+
+    await capture.on_keep(FakeCallback(keep.callback_data, message))
+
+    assert "дубль" not in message.edits[-1].casefold()
+    assert message.edit_markups[-1].inline_keyboard == []
+    assert len(await queries.list_operations(op_date=today)) == before
+
+
+async def test_delete_names_balances_and_undo_restores(
+    sqlite_database, monkeypatch
+):
+    today = date(2026, 9, 24)
+    op_id = await queries.insert_operation(
+        today, "расход", Decimal("100"), "Еда дома", None, None, "text", False,
+    )
+
+    async def links(_op_id):
+        return ["операция кредитной карты", "возврат личного долга", "крипто-операция"]
+
+    monkeypatch.setattr(capture.queries, "operation_links", links)
+    message = FakeMessage()
+    message.message_id = 55
+
+    await capture.on_delete(FakeCallback(f"del:{op_id}", message))
+
+    text = message.edits[-1]
+    assert "Пересчитал остатки: операция кредитной карты." in text
+    assert "Не пересчитал остатки: возврат личного долга, крипто-операция." in text
+    assert "«Удалённые»" in text
+    undo = _buttons(message.edit_markups[-1])
+    assert undo[0].text == "Вернуть"
+    assert undo[0].callback_data == f"undo:{op_id}"
+    assert await queries.get_operation(op_id) is None
+
+    await capture.on_undo(FakeCallback(f"undo:{op_id}", message))
+
+    restored = await queries.get_operation(op_id)
+    assert restored is not None
+    assert "Вернул" in message.edits[-1]
+    assert message.edit_markups[-1].inline_keyboard == []
+    assert await queries.get_by_tg_message_id(55) is not None
+
+
+async def test_failed_delete_has_no_undo_button(sqlite_database, monkeypatch):
+    today = date(2026, 9, 24)
+    op_id = await queries.insert_operation(
+        today, "расход", Decimal("40"), "Еда дома", None, None, "text", False,
+    )
+
+    async def refuse(_op_id):
+        raise queries.DebtPaymentError("связан с долгом")
+
+    monkeypatch.setattr(capture.queries, "soft_delete_operation", refuse)
+    message = FakeMessage()
+
+    await capture.on_delete(FakeCallback(f"del:{op_id}", message))
+
+    assert message.edits[-1].startswith("⚠️")
+    assert message.edit_markups[-1] is None
+    assert await queries.get_operation(op_id) is not None
+
+
+async def test_many_save_uses_per_item_duplicate_flag(monkeypatch):
+    items = [_operation("10"), _operation("20")]
+    capture._pending_batches[5] = (items, 1, 9)
+    flags = []
+
+    async def suspected(parsed):
+        return parsed["amount"] == Decimal("10")
+
+    async def save(*_args, **kwargs):
+        flags.append(kwargs["suspected_duplicate"])
+        return 3
+
+    async def post(*_args, **_kwargs):
+        return "skip"
+
+    monkeypatch.setattr(capture, "_is_suspected", suspected)
+    monkeypatch.setattr(capture, "save_and_confirm", save)
+    monkeypatch.setattr(capture.credit_cards, "try_post_parsed_card", post, raising=False)
+    message = FakeMessage()
+    try:
+        await capture.on_many_save(FakeCallback("many:save:5", message))
+    finally:
+        capture._pending_batches.pop(5, None)
+
+    assert flags == [True, False]
+    assert message.edits[-1] == "Сохранил 2 операции."
+    assert message.edit_markups[-1].inline_keyboard == []
+    assert 5 not in capture._pending_batches
+
+
+async def test_many_save_and_cancel_do_not_claim_a_missing_batch_was_saved():
+    message = FakeMessage(text="вопрос")
+
+    await capture.on_many_save(FakeCallback("many:save:404", message))
+
+    assert "скриншот" in message.edits[-1]
+    assert "обработан" not in message.edits[-1].casefold()
+
+    capture._pending_batches[8] = ([_operation("10")], 1, 1)
+    try:
+        await capture.on_many_cancel(FakeCallback("many:cancel:8", message))
+    finally:
+        capture._pending_batches.pop(8, None)
+
+    assert "ничего не записал" in message.edits[-1]
+    await capture.on_many_cancel(FakeCallback("many:cancel:8", message))
+    assert "скриншот" in message.edits[-1]
+    assert "ничего не записал" not in message.edits[-1]
+    assert "обработан" not in message.edits[-1].casefold()
+
+
+async def test_save_many_posts_card_lines_before_ordinary_save(monkeypatch):
+    posted = []
+    saved = []
+
+    async def post(_message, parsed, source=None, **_kwargs):
+        posted.append((parsed["amount"], source))
+        return "posted" if parsed["amount"] == Decimal("10") else "skip"
+
+    async def save(_message, parsed, _source, **_kwargs):
+        saved.append(parsed["amount"])
+        return 1
+
+    async def suspected(_parsed):
+        return False
+
+    monkeypatch.setattr(capture.credit_cards, "try_post_parsed_card", post, raising=False)
+    monkeypatch.setattr(capture, "save_and_confirm", save)
+    monkeypatch.setattr(capture, "_is_suspected", suspected)
+
+    await capture.save_many_and_confirm(
+        FakeMessage(),
+        [_operation("10"), _operation("20")],
+        "бот-список",
+    )
+
+    assert posted == [(Decimal("10"), "бот-список"), (Decimal("20"), "бот-список")]
+    assert saved == [Decimal("20")]
+
+
+async def test_on_text_sends_card_command_to_llm_when_it_is_up(monkeypatch):
+    calls = []
+
+    async def handle_text(_message):
+        return False
+
+    async def debt(_message, _today):
+        calls.append("debt")
+        return True
+
+    async def offline(_message):
+        calls.append("offline")
+        return True
+
+    async def extract(text, today):
+        calls.append(("extract", text))
+        return _operation("100", date=today, category="Продукты", card_effect="purchase")
+
+    async def post(_message, parsed, source=None):
+        calls.append(("post", source, parsed.get("card_effect")))
+        return "posted"
+
+    async def save(*_args, **_kwargs):
+        calls.append("save")
+        return 1
+
+    monkeypatch.setattr(capture.manual, "handle_text", handle_text)
+    monkeypatch.setattr(capture.debts, "try_handle_debt_message", debt)
+    monkeypatch.setattr(capture.credit_cards, "try_handle_credit_card", offline)
+    monkeypatch.setattr(capture.credit_cards, "try_post_parsed_card", post, raising=False)
+    monkeypatch.setattr(capture.llm, "is_available", lambda: True)
+    monkeypatch.setattr(capture.llm, "extract_from_text", extract)
+    monkeypatch.setattr(capture, "save_and_confirm", save)
+
+    await capture.on_text(FakeMessage("Продукты 100 #кредитка_альфа"))
+
+    assert "debt" not in calls
+    assert "offline" not in calls
+    assert "save" not in calls
+    assert calls[-1] == ("post", "бот-текст", "purchase")
+
+
+async def test_on_text_saves_when_parsed_card_is_skipped(monkeypatch):
+    saved = []
+
+    async def handle_text(_message):
+        return False
+
+    async def debt(_message, _today):
+        return False
+
+    async def extract(_text, today):
+        return _operation("80", date=today)
+
+    async def post(*_args, **_kwargs):
+        return "skip"
+
+    async def save(_message, _parsed, source, **_kwargs):
+        saved.append(source)
+        return 4
+
+    monkeypatch.setattr(capture.manual, "handle_text", handle_text)
+    monkeypatch.setattr(capture.debts, "try_handle_debt_message", debt)
+    monkeypatch.setattr(capture.llm, "is_available", lambda: True)
+    monkeypatch.setattr(capture.llm, "extract_from_text", extract)
+    monkeypatch.setattr(capture.credit_cards, "try_post_parsed_card", post, raising=False)
+    monkeypatch.setattr(capture, "save_and_confirm", save)
+
+    await capture.on_text(FakeMessage("такси 80"))
+
+    assert saved == ["бот-текст"]
+
+
+async def test_on_text_keeps_explicit_card_tag_when_model_skips_it(monkeypatch):
+    calls = []
+
+    async def handle_text(_message):
+        return False
+
+    async def debt(_message, _today):
+        return False
+
+    async def extract(_text, today):
+        return _operation("100", date=today, category="Продукты")
+
+    async def post(*_args, **_kwargs):
+        return "skip"
+
+    async def offline(message):
+        calls.append(message.text)
+        return True
+
+    async def save(*_args, **_kwargs):
+        calls.append("save")
+        return 1
+
+    monkeypatch.setattr(capture.manual, "handle_text", handle_text)
+    monkeypatch.setattr(capture.debts, "try_handle_debt_message", debt)
+    monkeypatch.setattr(capture.llm, "is_available", lambda: True)
+    monkeypatch.setattr(capture.llm, "extract_from_text", extract)
+    monkeypatch.setattr(capture.credit_cards, "try_post_parsed_card", post, raising=False)
+    monkeypatch.setattr(capture.credit_cards, "try_handle_credit_card", offline)
+    monkeypatch.setattr(capture, "save_and_confirm", save)
+
+    await capture.on_text(FakeMessage("Продукты 100 #кредитка_альфа"))
+
+    assert calls == ["Продукты 100 #кредитка_альфа"]
+
+
+async def test_on_text_uses_card_command_when_llm_is_down(sqlite_database, monkeypatch):
+    calls = []
+
+    async def handle_text(_message):
+        return False
+
+    async def offline(message):
+        calls.append(message.text)
+        return True
+
+    async def extract(*_args, **_kwargs):
+        raise AssertionError("llm")
+
+    monkeypatch.setattr(capture.manual, "handle_text", handle_text)
+    monkeypatch.setattr(capture.credit_cards, "try_handle_credit_card", offline)
+    monkeypatch.setattr(capture.llm, "is_available", lambda: False)
+    monkeypatch.setattr(capture.llm, "extract_from_text", extract)
+    message = FakeMessage("Продукты 100 #кредитка_альфа")
+
+    await capture.on_text(message)
+
+    assert calls == ["Продукты 100 #кредитка_альфа"]
+    assert message.replies == []
+
+
+async def test_on_text_uses_card_command_when_extract_fails(sqlite_database, monkeypatch):
+    calls = []
+
+    async def handle_text(_message):
+        return False
+
+    async def debt(_message, _today):
+        return False
+
+    async def offline(message):
+        calls.append(message.text)
+        return True
+
+    async def extract(*_args, **_kwargs):
+        raise llm.LLMUnavailable("таймаут")
+
+    monkeypatch.setattr(capture.manual, "handle_text", handle_text)
+    monkeypatch.setattr(capture.debts, "try_handle_debt_message", debt)
+    monkeypatch.setattr(capture.credit_cards, "try_handle_credit_card", offline)
+    monkeypatch.setattr(capture.llm, "is_available", lambda: True)
+    monkeypatch.setattr(capture.llm, "extract_from_text", extract)
+    message = FakeMessage("Продукты 100 #кредитка_альфа")
+
+    await capture.on_text(message)
+
+    assert calls == ["Продукты 100 #кредитка_альфа"]
+    assert await queries.get_pending_capture(777) is None

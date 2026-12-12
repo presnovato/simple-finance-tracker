@@ -340,8 +340,12 @@ async def _reapply_voided_credit_payments(conn, op_id: int) -> None:
 
 
 async def _sync_linked_credit_payment(conn, op_id: int, updates: dict) -> None:
-    """Меняет сумму и дату платежа, не угадывая неизвестную часть тела."""
-    if "amount" not in updates and "op_date" not in updates:
+    """Меняет сумму и дату платежа, не угадывая неизвестную часть тела.
+
+    Тип платежа по кредиту не меняется: иначе операция перестала бы быть
+    расходом, а платёж и остаток долга остались бы на месте.
+    """
+    if not ({"amount", "op_date", "type"} & updates.keys()):
         return
     rows = await conn.fetch(
         """
@@ -353,6 +357,10 @@ async def _sync_linked_credit_payment(conn, op_id: int, updates: dict) -> None:
     )
     for payment in rows:
         if payment["voided"]:
+            continue
+        if "type" in updates and updates["type"] != "расход":
+            raise DebtPaymentError("нельзя сменить тип операции платежа по кредиту")
+        if "amount" not in updates and "op_date" not in updates:
             continue
         amount_cents = (
             to_cents(updates["amount"]) if "amount" in updates

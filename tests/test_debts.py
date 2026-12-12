@@ -1,6 +1,10 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
+from finance_bot.api.schemas._common import ValidationError
+from finance_bot.api.schemas.debts import debt_adjust
 from finance_bot.core.debts import (
     debt_curve,
     forecast_closure_date,
@@ -84,6 +88,27 @@ def test_progress_and_monthly_curve():
         {"month": "2026-05", "balance": Decimal("85000")},
         {"month": "2026-06", "balance": Decimal("75000")},
     ]
+
+
+def test_card_adjustment_schema_allows_balance_above_principal():
+    card = {
+        "kind": "credit_card",
+        "principal": Decimal("1000.00"),
+        "balance": Decimal("1000.00"),
+    }
+    adjusted = debt_adjust(
+        {"balance": "2500.50", "reason": "Сверил в банке"}, TODAY, card,
+    )
+    assert adjusted["balance"] == Decimal("2500.50")
+    loan = {
+        "kind": "loan",
+        "principal": Decimal("1000.00"),
+        "balance": Decimal("800.00"),
+    }
+    with pytest.raises(ValidationError):
+        debt_adjust(
+            {"balance": "2500", "reason": "Сверил в банке"}, TODAY, loan,
+        )
 
 
 def test_prompts_fix_credit_payment_as_expense():

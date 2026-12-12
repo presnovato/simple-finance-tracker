@@ -25,6 +25,7 @@ async def operations(request: web.Request) -> web.Response:
             raise schemas.ValidationError("неизвестный тип операции")
         needs_review = schemas.query_bool(request.query.get("needs_review"))
         category_null = schemas.query_bool(request.query.get("category_null"))
+        deleted = schemas.query_bool(request.query.get("deleted"))
         date_filter = schemas.iso_date(request.query["date"]) \
             if request.query.get("date") else None
         date_from = schemas.iso_date(request.query["date_from"]) \
@@ -53,6 +54,7 @@ async def operations(request: web.Request) -> web.Response:
         op_date=date_filter,
         date_from=date_from,
         date_to=date_to,
+        deleted=deleted,
         limit=PAGE_SIZE + 1,
     )
     has_more = len(rows) > PAGE_SIZE
@@ -71,6 +73,7 @@ async def operations(request: web.Request) -> web.Response:
         op_date=date_filter,
         date_from=date_from,
         date_to=date_to,
+        deleted=deleted,
     )
     return web.json_response({
         "items": [schemas.operation_json(row) for row in rows],

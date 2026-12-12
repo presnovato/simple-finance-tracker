@@ -24,6 +24,7 @@ FALLBACK = {
     "intent": "operation",
     "date": None, "type": None, "amount": None, "category": None,
     "comment": None, "account": None, "transfer_direction": None,
+    "card_tag": None, "card_effect": None,
     "needs_review": True,
 }
 
@@ -108,6 +109,34 @@ def _text_value(value) -> str | None:
         return None
     text = str(value).strip()
     return text or None
+
+
+def _card_tag(value) -> str | None:
+    """Тег карты без #кредитка_. Неизвестный формат остаётся текстом для ответа."""
+    text = _text_value(value)
+    if text is None or text.casefold() in {"null", "none"}:
+        return None
+    text = text.lstrip("#").strip()
+    folded = text.casefold().replace("ё", "е")
+    if folded.startswith("кредитка_"):
+        text = text[len("кредитка_"):]
+    if not text:
+        return None
+    from finance_bot.core.credit_cards import normalize_card_tag
+    try:
+        return normalize_card_tag(text)
+    except ValueError:
+        return folded or None
+
+
+def _card_effect(value) -> str | None:
+    text = _text_value(value)
+    if text is None:
+        return None
+    effect = text.casefold()
+    if effect in {"purchase", "repayment"}:
+        return effect
+    return None
 
 
 def _parse_date(value) -> date | None:
@@ -269,6 +298,8 @@ def _parse_one(
         "account": (str(_scalar(data.get("account"))).strip().lower()
                     if data.get("account") else None),
         "transfer_direction": direction,
+        "card_tag": _card_tag(data.get("card_tag")),
+        "card_effect": _card_effect(data.get("card_effect")),
         "needs_review": (
             bool(data.get("needs_review"))
             or date_needs_review

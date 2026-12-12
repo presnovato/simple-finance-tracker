@@ -542,7 +542,7 @@ export function DebtsPage({ focus }: { focus?: UpcomingFocus | null }) {
             onEdit={() => actions.kind === 'credit'
               ? setEditingCredit(actions.debt)
               : setEditingPersonal(actions.debt)}
-            onAdjust={actions.kind === 'credit' && actions.debt.kind !== 'credit_card' ? () => setAdjusting(actions.debt) : undefined}
+            onAdjust={actions.kind === 'credit' ? () => setAdjusting(actions.debt) : undefined}
             onHistory={() => setHistory(actions)}
             onArchive={() => setArchiving(actions)}
             onDelete={() => {

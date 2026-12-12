@@ -134,7 +134,11 @@ def debt_adjust(
     if "balance" not in data:
         raise ValidationError("balance обязателен")
     balance = nonnegative_money(data["balance"])
-    if current is not None and balance > current["principal"]:
+    if (
+        current is not None
+        and current.get("kind") != "credit_card"
+        and balance > current["principal"]
+    ):
         raise ValidationError(
             "остаток не может быть больше первоначальной суммы"
         )

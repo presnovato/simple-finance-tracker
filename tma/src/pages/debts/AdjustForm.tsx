@@ -31,10 +31,12 @@ export function AdjustForm({ debt, onSaved }: { debt: Debt; onSaved: () => void 
     }
   }
 
+  const balanceName = debt.kind === 'credit_card' ? 'долг карты' : 'остаток тела'
+
   return (
     <div className="debt-form">
-      <p className="sheet-hint">Текущий остаток тела по «{debt.creditor}»: {formatMoney(debt.balance)}.</p>
-      <TKInput label="Новый остаток тела" inputMode="decimal" value={balance} onChange={(value) => setBalance(value.replace(',', '.'))} />
+      <p className="sheet-hint">Текущий {balanceName} по «{debt.creditor}»: {formatMoney(debt.balance)}.</p>
+      <TKInput label={`Новый ${balanceName}`} inputMode="decimal" value={balance} onChange={(value) => setBalance(value.replace(',', '.'))} />
       <TKTextarea label="Причина корректировки" rows={2} value={reason} onChange={setReason} />
       {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
       <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>Сохранить остаток</TKButton>

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { TKButton, TKInput, TKNoticeBar, TKSelect, TKSwitch, TKNativeField } from 'tg-mini-app-uikit'
 
 import { payDebt, payPersonalDebt } from '../../api'
@@ -6,20 +6,28 @@ import { formatMoney } from '../../format'
 import type { DebtCashEffect, DebtPaymentType } from '../../types'
 import type { DebtTarget } from './debtTypes'
 import { paymentKey, targetTitle, todayIso } from './debtHelpers'
+import { balanceAfterPrincipal, estimatePrincipalAmount } from './principalEstimate'
 
 
 export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: () => void }) {
   const balance = target.debt.balance
-  const [amount, setAmount] = useState(target.kind === 'credit'
+  const initialAmount = target.kind === 'credit'
     ? target.debt.next_payment_amount ?? target.debt.min_payment ?? balance
-    : balance)
+    : balance
+  const [amount, setAmount] = useState(initialAmount)
   const [date, setDate] = useState(todayIso())
   const [paymentType, setPaymentType] = useState<DebtPaymentType>('regular')
-  const [principalAmount, setPrincipalAmount] = useState('')
+  const [principalAmount, setPrincipalAmount] = useState(
+    target.kind === 'credit' ? estimatePrincipalAmount(initialAmount, balance, target.debt.rate) ?? '' : '',
+  )
+  const principalEdited = useRef(false)
   const [cashEffect, setCashEffect] = useState<DebtCashEffect>('movement')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [idempotencyKey] = useState(paymentKey)
+  const saveLabel = target.kind === 'credit'
+    ? `Записать платёж · остаток ${formatMoney(balanceAfterPrincipal(balance, principalAmount))}`
+    : 'Записать платёж'
 
   const submit = async () => {
     if (!amount || Number(amount) <= 0) {
@@ -67,14 +75,28 @@ export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: 
   return (
     <div className="debt-form">
       <p className="sheet-hint">{targetTitle(target)} · остаток {target.kind === 'credit' ? 'тела ' : ''}{formatMoney(balance)}.</p>
-      <TKInput label="Сумма платежа" inputMode="decimal" value={amount} onChange={(value) => setAmount(value.replace(',', '.'))} />
+      <TKInput
+        label="Сумма платежа"
+        inputMode="decimal"
+        value={amount}
+        onChange={(value) => {
+          const nextAmount = value.replace(',', '.')
+          setAmount(nextAmount)
+          if (target.kind === 'credit' && !principalEdited.current) {
+            setPrincipalAmount(estimatePrincipalAmount(nextAmount, balance, target.debt.rate) ?? '')
+          }
+        }}
+      />
       <div className="payment-quick-actions">
         <TKButton
           size="sm"
           variant="surface"
           onClick={() => {
             setAmount(balance)
-            if (target.kind === 'credit') setPrincipalAmount(balance)
+            if (target.kind === 'credit') {
+              principalEdited.current = false
+              setPrincipalAmount(balance)
+            }
           }}
         >Весь остаток тела</TKButton>
       </div>
@@ -84,9 +106,12 @@ export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: 
             label="В тело кредита (если известно)"
             inputMode="decimal"
             value={principalAmount}
-            onChange={(value) => setPrincipalAmount(value.replace(',', '.'))}
+            onChange={(value) => {
+              principalEdited.current = true
+              setPrincipalAmount(value.replace(',', '.'))
+            }}
           />
-          <p className="sheet-hint">Сумма платежа может включать проценты. Без разбивки платёж сохранится как расход, но остаток тела не изменится — его можно уточнить по банковскому приложению.</p>
+          <p className="sheet-hint">Сумма платежа может включать проценты. В тело подставлена оценка по ставке. Если очистить это поле, остаток тела не изменится.</p>
           <TKSelect
             label="Тип платежа"
             options={[
@@ -111,7 +136,7 @@ export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: 
         <p className="sheet-hint">Запишет платёж в историю, но не создаст расход. Тело уменьшится только на указанную часть.</p>
       )}
       {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
-      <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>Записать платёж</TKButton>
+      <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>{saveLabel}</TKButton>
     </div>
   )
 }

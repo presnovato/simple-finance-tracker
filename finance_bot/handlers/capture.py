@@ -9,6 +9,7 @@ from aiogram.types import (CallbackQuery, InlineKeyboardButton,
                            InlineKeyboardMarkup, Message)
 from aiogram.utils.chat_action import ChatActionSender
 
+from finance_bot.config import plural_ru
 from finance_bot.core.dashboard import fmt_amount
 from finance_bot.core.dates import (effective_today, format_day_month,
                                     resolve_relative_date,
@@ -167,7 +168,9 @@ async def save_and_confirm(
     if duplicate:
         markup = InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text="❌ Это дубль, удалить",
-                                 callback_data=f"del:{op_id}")
+                                 callback_data=f"del:{op_id}"),
+            InlineKeyboardButton(text="Оставить",
+                                 callback_data=f"keep:{op_id}"),
         ]])
     sent = await message.reply(
         confirmation_text(op, duplicate=duplicate),
@@ -283,68 +286,187 @@ async def save_many_and_confirm(
 
     await message.reply(f"Разобрал {len(parsed_items)} операций.")
     for position, parsed in enumerate(parsed_items):
-        await save_and_confirm(
+        await _save_parsed_or_card(
             message, parsed, source, check_duplicate=False,
             source_item_index=position,
             suspected_duplicate=await _is_suspected(parsed),
         )
 
 
+_BATCH_GONE_TEXT = "Этого списка уже нет. Пришли скриншот ещё раз."
+_EMPTY_KEYBOARD = InlineKeyboardMarkup(inline_keyboard=[])
+
+
+_CARD_POST_KEYS = ("source_chat_id", "source_message_id", "source_item_index")
+
+
+async def _try_post_parsed_card(
+    message: Message, parsed: dict, source: str, **kwargs
+) -> str:
+    """«posted», если карточный разбор уже ответил; иначе обычное сохранение.
+
+    Проводку карты делает credit_cards.try_post_parsed_card. Пока функции нет,
+    строка идёт в обычную запись.
+    """
+    poster = getattr(credit_cards, "try_post_parsed_card", None)
+    if poster is None:
+        return "skip"
+    card_kwargs = {
+        key: kwargs[key] for key in _CARD_POST_KEYS if key in kwargs
+    }
+    result = await poster(message, parsed, source=source, **card_kwargs)
+    return "posted" if result == "posted" else "skip"
+
+
+async def _save_parsed_or_card(
+    message: Message, parsed: dict, source: str, **kwargs
+) -> bool:
+    if await _try_post_parsed_card(message, parsed, source, **kwargs) == "posted":
+        return True
+    op_id = await save_and_confirm(message, parsed, source, **kwargs)
+    if op_id is not None:
+        return True
+    return parsed.get("intent") == "subscription"
+
+
 @router.callback_query(F.data.startswith("many:save:"))
 async def on_many_save(callback: CallbackQuery) -> None:
     token = int(callback.data.split(":")[2])
-    batch = _pending_batches.pop(token, None)
+    batch = _pending_batches.get(token)
     if batch is None or callback.message is None:
-        await callback.answer("Список уже обработан", show_alert=True)
+        if batch is None:
+            if callback.message is not None:
+                await callback.message.edit_text(
+                    _BATCH_GONE_TEXT, reply_markup=_EMPTY_KEYBOARD
+                )
+            await callback.answer(_BATCH_GONE_TEXT, show_alert=True)
         return
+    _pending_batches.pop(token, None)
     parsed_items, chat_id, message_id = batch
+    saved = 0
     for position, parsed in enumerate(parsed_items):
-        await save_and_confirm(
+        if await _save_parsed_or_card(
             callback.message, parsed, "бот-список", check_duplicate=False,
-            source_item_index=position, suspected_duplicate=True,
+            source_item_index=position,
+            suspected_duplicate=await _is_suspected(parsed),
             source_chat_id=chat_id, source_message_id=message_id,
-        )
+        ):
+            saved += 1
+    noun = plural_ru(saved, ("операцию", "операции", "операций"))
+    await callback.message.edit_text(
+        f"Сохранил {saved} {noun}.",
+        reply_markup=_EMPTY_KEYBOARD,
+    )
     await callback.answer("Сохранил")
 
 
 @router.callback_query(F.data.startswith("many:cancel:"))
 async def on_many_cancel(callback: CallbackQuery) -> None:
     token = int(callback.data.split(":")[2])
-    _pending_batches.pop(token, None)
+    batch = _pending_batches.pop(token, None)
+    if batch is None:
+        if callback.message is not None:
+            await callback.message.edit_text(
+                _BATCH_GONE_TEXT, reply_markup=_EMPTY_KEYBOARD
+            )
+        await callback.answer(_BATCH_GONE_TEXT, show_alert=True)
+        return
     if callback.message is not None:
-        await callback.message.edit_text("Отменил — ничего не записал.")
+        await callback.message.edit_text(
+            "Отменил — ничего не записал.",
+            reply_markup=_EMPTY_KEYBOARD,
+        )
     await callback.answer()
 
 
-async def delete_operation_from_bot(op_id: int, what: str = "") -> str:
-    """Мягко удаляет операцию из бота и возвращает текст ответа.
+_REVERSED_LINKS = ("платёж по кредиту", "операция кредитной карты")
+_UNREVERSED_LINKS = ("личный долг", "возврат личного долга", "крипто-операция")
+
+
+def undo_markup(op_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="Вернуть", callback_data=f"undo:{op_id}"),
+    ]])
+
+
+def _operation_view(op: dict) -> dict:
+    return {
+        "type": op["type"],
+        "amount": op["amount"],
+        "category": op.get("category"),
+        "comment": op.get("comment"),
+        "date": op.get("op_date") or op.get("date"),
+        "needs_review": op.get("needs_review"),
+        "transfer_direction": op.get("transfer_direction"),
+    }
+
+
+async def delete_operation_from_bot(op_id: int, what: str = "") -> tuple[str, bool]:
+    """Мягко удаляет операцию и возвращает текст ответа и флаг успеха.
 
     Жёсткий DELETE падал на операциях, на которые ссылаются долги или крипта
-    (foreign keys включены), и не давал восстановить запись из TMA.
+    (foreign keys включены). Какие остатки пересчитались, решает soft_delete:
+    здесь только называем уже известные связи.
     """
     links = await queries.operation_links(op_id)
     try:
         await queries.soft_delete_operation(op_id)
     except queries.DebtPaymentError as exc:
-        return f"⚠️ Не удалил операцию: {exc}"
+        return f"⚠️ Не удалил операцию: {exc}", False
     head = f"🗑 Удалил: {what}." if what else "🗑 Удалил."
-    text = f"{head} Вернуть можно в TMA → История."
-    if links:
-        text += f"\nСвязано: {', '.join(links)}."
-        if any(link in links for link in ("платёж по кредиту", "операция кредитной карты")):
-            text += " Остаток долга пересчитан."
-        if any(link in links for link in ("личный долг", "возврат личного долга", "крипто-операция")):
-            text += " Проверь связанные личные долги и криптоучёт в TMA."
-    return text
+    lines = [
+        head,
+        "Вернуть — кнопка под этим сообщением или История → фильтр «Удалённые».",
+    ]
+    reversed_labels = [label for label in links if label in _REVERSED_LINKS]
+    kept_labels = [label for label in links if label in _UNREVERSED_LINKS]
+    if reversed_labels:
+        lines.append("Пересчитал остатки: " + ", ".join(reversed_labels) + ".")
+    if kept_labels:
+        lines.append("Не пересчитал остатки: " + ", ".join(kept_labels) + ".")
+    return "\n".join(lines), True
 
 
 @router.callback_query(F.data.startswith("del:"))
 async def on_delete(callback: CallbackQuery) -> None:
     op_id = int(callback.data.split(":")[1])
-    text = await delete_operation_from_bot(op_id)
+    text, deleted = await delete_operation_from_bot(op_id)
     if callback.message is not None:
-        await callback.message.edit_text(text)
+        markup = undo_markup(op_id) if deleted else None
+        await callback.message.edit_text(text, reply_markup=markup)
     await callback.answer()
+
+
+@router.callback_query(F.data.startswith("keep:"))
+async def on_keep(callback: CallbackQuery) -> None:
+    op_id = int(callback.data.split(":")[1])
+    op = await queries.get_operation(op_id)
+    if op is None:
+        await callback.answer("Операция уже удалена", show_alert=True)
+        return
+    if callback.message is not None:
+        await callback.message.edit_text(
+            confirmation_text(_operation_view(op), duplicate=False),
+            reply_markup=_EMPTY_KEYBOARD,
+        )
+    await callback.answer("Оставил")
+
+
+@router.callback_query(F.data.startswith("undo:"))
+async def on_undo(callback: CallbackQuery) -> None:
+    op_id = int(callback.data.split(":")[1])
+    restored = await queries.restore_operation(op_id)
+    if restored is None:
+        await callback.answer("Не нашёл удалённую операцию", show_alert=True)
+        return
+    view = _operation_view(restored)
+    text = f"✅ Вернул: {view['type']} {fmt_amount(view['amount'])}"
+    if view["type"] != "перевод" and view.get("category"):
+        text += f" · {view['category']}"
+    if callback.message is not None:
+        await callback.message.edit_text(text, reply_markup=_EMPTY_KEYBOARD)
+        await queries.set_tg_message_id(op_id, callback.message.message_id)
+    await callback.answer("Вернул")
 
 
 @router.message(Command("список", "list"))
@@ -445,7 +567,7 @@ async def _process_file(
     if many:
         await save_many_and_confirm(message, parsed_items, source)
     else:
-        await save_and_confirm(
+        await _save_parsed_or_card(
             message, parsed, source,
             source_chat_id=source_chat_id,
             source_message_id=source_message_id,
@@ -547,11 +669,14 @@ async def on_file_skip(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
+def _has_card_tag(text: str | None) -> bool:
+    folded = (text or "").casefold().replace("ё", "е")
+    return "#кредитка_" in folded
+
+
 @router.message(F.text)
 async def on_text(message: Message) -> None:
     if await manual.handle_text(message):
-        return
-    if await credit_cards.try_handle_credit_card(message):
         return
     today = effective_today()
     quick_amount = parse_quick_amount(message.text)
@@ -573,27 +698,41 @@ async def on_text(message: Message) -> None:
         )
         return
     if not llm.is_available():
+        if await credit_cards.try_handle_credit_card(message):
+            return
         await message.reply(
             "ИИ-захват не настроен. Для пошагового ввода без ИИ используй /manual."
         )
         return
-    if await debts.try_handle_debt_message(message, today):
+    # «кредитка» содержит маркер «кредит», поэтому тег карты не отдаём
+    # долговому классификатору — его должен увидеть разбор операции.
+    if not _has_card_tag(message.text) \
+            and await debts.try_handle_debt_message(message, today):
         return
     explicit_date, text_for_llm = split_explicit_date_prefix(message.text, today)
     try:
         parsed = await llm.extract_from_text(text_for_llm or message.text, today)
     except llm.LLMUnavailable as error:
+        if await credit_cards.try_handle_credit_card(message):
+            return
         await handle_llm_unavailable(message, error, source="бот-текст")
         return
     if parsed.get("intent") == "subscription":
         if explicit_date is not None:
             parsed["next_charge"] = explicit_date
+    else:
+        resolved_date = explicit_date or resolve_relative_date(message.text, today)
+        if resolved_date is not None:
+            parsed["date"], date_needs_review = validate_operation_date(
+                resolved_date, today
+            )
+            parsed["needs_review"] = parsed["needs_review"] or date_needs_review
+    if await _try_post_parsed_card(message, parsed, "бот-текст") == "posted":
+        return
+    # Модель могла не проставить card_effect. Явный тег всё равно не пишем в наличные.
+    if _has_card_tag(message.text) and await credit_cards.try_handle_credit_card(message):
+        return
+    if parsed.get("intent") == "subscription":
         await save_subscription_and_confirm(message, parsed)
         return
-    resolved_date = explicit_date or resolve_relative_date(message.text, today)
-    if resolved_date is not None:
-        parsed["date"], date_needs_review = validate_operation_date(
-            resolved_date, today
-        )
-        parsed["needs_review"] = parsed["needs_review"] or date_needs_review
     await save_and_confirm(message, parsed, source="бот-текст")

@@ -79,6 +79,7 @@ async def test_aggregates_and_daily_dates_keep_contract(sqlite_database):
 
     assert totals == {
         "expense": Decimal("600.00"),
+        "card_purchase": Decimal("0.00"),
         "income": Decimal("1000.00"),
         "transfer_in": Decimal("0.00"),
         "transfer_out": Decimal("0.00"),
@@ -278,6 +279,7 @@ async def test_soft_delete_excludes_and_restore_returns_operation(
         date(2026, 7, 1), date(2026, 7, 31)
     ) == {
         "expense": Decimal("0.00"),
+        "card_purchase": Decimal("0.00"),
         "income": Decimal("0.00"),
         "transfer_in": Decimal("0.00"),
         "transfer_out": Decimal("0.00"),

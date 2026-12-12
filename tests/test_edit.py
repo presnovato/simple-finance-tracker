@@ -1,6 +1,8 @@
+from decimal import Decimal
 from types import SimpleNamespace
 
 from finance_bot.handlers import edit
+from finance_bot.services import llm
 
 
 async def test_reply_to_uncertain_capture_uses_saved_pending_context(monkeypatch):
@@ -52,3 +54,105 @@ async def test_reply_to_uncertain_capture_uses_saved_pending_context(monkeypatch
     assert calls["correction"][1]["context"] == "исходный текст"
     assert calls["save"][0][2] == "бот-текст"
     assert calls["deleted"] is True
+
+
+def _reply_message(text: str, message_id: int = 77):
+    replies = []
+
+    async def reply(body, **kwargs):
+        replies.append((body, kwargs))
+        return SimpleNamespace(message_id=900)
+
+    message = SimpleNamespace(
+        reply_to_message=SimpleNamespace(
+            message_id=message_id, text="подтверждение", caption=None
+        ),
+        text=text,
+        reply=reply,
+    )
+    return message, replies
+
+
+async def test_reply_without_operation_goes_to_capture(monkeypatch):
+    seen = {}
+
+    async def get_operation(_message_id):
+        return None
+
+    async def get_pending(_message_id):
+        return None
+
+    async def on_text(message):
+        seen["text"] = message.text
+
+    message, replies = _reply_message("такси 450")
+    monkeypatch.setattr(edit.queries, "get_by_tg_message_id", get_operation)
+    monkeypatch.setattr(edit.queries, "get_pending_capture", get_pending)
+    monkeypatch.setattr(edit.capture, "on_text", on_text)
+
+    await edit.on_correction(message)
+
+    assert seen["text"] == "такси 450"
+    assert replies == []
+
+
+async def test_correction_llm_down_does_not_save_a_draft(monkeypatch):
+    async def get_operation(_message_id):
+        return {"id": 4, "type": "расход", "amount": Decimal("10")}
+
+    async def boom(*_args, **_kwargs):
+        raise llm.LLMUnavailable("таймаут")
+
+    async def create_pending(**_kwargs):
+        raise AssertionError("черновик")
+
+    message, replies = _reply_message("это продукты")
+    monkeypatch.setattr(edit.queries, "get_by_tg_message_id", get_operation)
+    monkeypatch.setattr(edit.queries, "create_pending_capture", create_pending)
+    monkeypatch.setattr(edit.llm, "correct_operation", boom)
+
+    await edit.on_correction(message)
+
+    text = replies[0][0]
+    assert "не изменил" in text.casefold()
+    assert "/manual" in text
+    assert "подтверждение" in text
+    assert "черновик" not in text.casefold()
+
+
+async def test_delete_reply_adds_undo_button(monkeypatch):
+    async def get_operation(_message_id):
+        return {"id": 8, "type": "расход", "amount": Decimal("10")}
+
+    async def delete(_op_id, _what=""):
+        return "🗑 Удалил: расход 10₽.", True
+
+    message, replies = _reply_message("удали")
+    monkeypatch.setattr(edit.queries, "get_by_tg_message_id", get_operation)
+    monkeypatch.setattr(edit.capture, "delete_operation_from_bot", delete)
+
+    await edit.on_correction(message)
+
+    buttons = [
+        button
+        for row in replies[0][1]["reply_markup"].inline_keyboard
+        for button in row
+    ]
+    assert buttons[0].text == "Вернуть"
+    assert buttons[0].callback_data == "undo:8"
+
+
+async def test_failed_delete_reply_has_no_undo_button(monkeypatch):
+    async def get_operation(_message_id):
+        return {"id": 8, "type": "расход", "amount": Decimal("10")}
+
+    async def delete(_op_id, _what=""):
+        return "⚠️ Не удалил операцию: связан", False
+
+    message, replies = _reply_message("удалить")
+    monkeypatch.setattr(edit.queries, "get_by_tg_message_id", get_operation)
+    monkeypatch.setattr(edit.capture, "delete_operation_from_bot", delete)
+
+    await edit.on_correction(message)
+
+    assert replies[0][1]["reply_markup"] is None

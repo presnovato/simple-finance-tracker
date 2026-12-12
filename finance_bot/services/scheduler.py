@@ -47,6 +47,18 @@ BALANCE_SNAPSHOT_CATCH_UP_JOB_ID = "balance_snapshot_catch_up"
 EVENING_MARKER_SETTING = "evening_ping_last_date"
 RETRY_DELAY_MINUTES = 10
 CATCH_UP_DELAY_SECONDS = 30
+# Кнопка «всё верно» честна только если весь день уместился в сообщение.
+EVENING_TEXT_LIMIT = 3500
+_COMMENT_LIMIT = 80
+_TRANSFER_DIRECTIONS = {
+    "in": "входящий",
+    "out": "исходящий",
+    "self": "между своими",
+}
+_TOO_LONG_TO_CONFIRM = (
+    "Показаны не все операции. "
+    "День слишком длинный, чтобы подтвердить одним нажатием."
+)
 _scheduler: AsyncIOScheduler | None = None
 
 
@@ -94,57 +106,115 @@ def _due_keyboard(due: list[dict]) -> InlineKeyboardMarkup | None:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-async def build_evening_message() -> tuple[str, InlineKeyboardMarkup | None]:
-    today = effective_today()
-    ops = await queries.day_operations(today)
-    counted = [o for o in ops if o["type"] != "перевод"]
+def _short_comment(value: object) -> str:
+    text = " ".join(str(value or "").split())
+    if len(text) <= _COMMENT_LIMIT:
+        return text
+    return text[: _COMMENT_LIMIT - 1].rstrip() + "…"
+
+
+def _operation_line(op: dict) -> str:
+    """Строка вечернего списка: сумма, тип, направление перевода и комментарий."""
+    amount = fmt_amount(op["amount"])
+    type_ = str(op.get("type") or "операция")
+    if type_ == "расход":
+        amount = f"−{amount}"
+    elif type_ == "доход" or (
+        type_ == "перевод" and op.get("transfer_direction") == "in"
+    ):
+        amount = f"+{amount}"
+    parts = [f"• {amount} · {type_}"]
+    if type_ == "перевод":
+        direction = _TRANSFER_DIRECTIONS.get(
+            str(op.get("transfer_direction") or ""),
+            "направление не указано",
+        )
+        parts.append(direction)
+    line = " · ".join(parts)
+    comment = _short_comment(op.get("comment"))
+    if comment:
+        line += f" — {comment}"
+    return line
+
+
+def _day_section(ops: list[dict]) -> tuple[list[str], list[str]]:
+    if not ops:
+        return [
+            "🌙 За сегодня не записано ни одной операции.",
+            "Пробеги по дню: были траты? Кидай текстом или чеком.",
+        ], []
     expense_total = sum(
-        (o["amount"] for o in counted if o["type"] == "расход"),
+        (o["amount"] for o in ops if o["type"] == "расход"),
         start=0,
     )
     income_total = sum(
-        (o["amount"] for o in counted if o["type"] == "доход"),
+        (o["amount"] for o in ops if o["type"] == "доход"),
         start=0,
     )
+    n = len(ops)
+    lines = [
+        f"🌙 Сегодня записано: {n} "
+        f"{plural_ru(n, ('операция', 'операции', 'операций'))}.",
+    ]
+    if expense_total:
+        lines.append(f"Расходы: −{fmt_amount(expense_total)}")
+    if income_total:
+        lines.append(f"Доходы: +{fmt_amount(income_total)}")
+    if not expense_total and not income_total:
+        lines.append("Только переводы — они не входят в расходы и доходы.")
+    return lines, [_operation_line(op) for op in ops]
 
-    if not ops:
-        lines = ["🌙 За сегодня не записано ни одной операции.",
-                 "Пробеги по дню: были траты? Кидай текстом или чеком."]
-    else:
-        n = len(counted)
-        lines = [
-            f"🌙 Сегодня записано: {n} "
-            f"{plural_ru(n, ('операция', 'операции', 'операций'))}.",
-        ]
-        if expense_total:
-            lines.append(f"Расходы: −{fmt_amount(expense_total)}")
-        if income_total:
-            lines.append(f"Доходы: +{fmt_amount(income_total)}")
-        if not expense_total and not income_total:
-            lines.append("Только переводы — они не входят в расходы и доходы.")
+
+def _fit_evening_lines(
+    day_lines: list[str], op_lines: list[str], tail: list[str]
+) -> tuple[list[str], bool]:
+    """Собирает текст и сообщает, попал ли в него весь список дня.
+
+    Хвост (проверка, подписки, бюджет) не режется: если день не влезает
+    в лимит, из списка уходят последние операции и пропадает подтверждение.
+    """
+
+    def assemble(shown: list[str], truncated: bool) -> list[str]:
+        lines = list(day_lines)
+        lines.extend(shown)
         lines.append(
-            "Всё внёс? Если что-то забылось — кидай сейчас.",
+            _TOO_LONG_TO_CONFIRM
+            if truncated
+            else "Всё внёс? Если что-то забылось — кидай сейчас."
         )
+        lines.extend(tail)
+        return lines
+
+    if len("\n".join(assemble(op_lines, False))) <= EVENING_TEXT_LIMIT:
+        return assemble(op_lines, False), True
+    shown = list(op_lines)
+    while shown:
+        shown.pop()
+        candidate = assemble(shown, True)
+        if len("\n".join(candidate)) <= EVENING_TEXT_LIMIT:
+            return candidate, False
+    return assemble([], True), False
+
+
+async def build_evening_message() -> tuple[str, InlineKeyboardMarkup | None]:
+    today = effective_today()
+    ops = await queries.day_operations(today)
+    day_lines, op_lines = _day_section(ops)
+    tail: list[str] = []
 
     review = await queries.pending_review()
     if review:
-        lines.append("")
-        if TMA_URL:
-            # Короткий путь: длинный перечень старых операций не показываем,
-            # отправляем в очередь проверки внутри приложения.
-            lines.append(
-                f"⚠️ Требуют уточнения: {len(review)}. "
-                "Открой очередь в приложении."
+        tail.append("")
+        tail.append(f"⚠️ Требуют уточнения ({len(review)}):")
+        for op in review:
+            desc = op["comment"] or op["category"] or "без описания"
+            tail.append(
+                f"• {op['op_date']:%d.%m} {fmt_amount(op['amount'])} — {desc}"
             )
-        else:
-            lines.append(f"⚠️ Требуют уточнения ({len(review)}):")
-            for op in review:
-                desc = op["comment"] or op["category"] or "без описания"
-                lines.append(
-                    f"• {op['op_date']:%d.%m} {fmt_amount(op['amount'])} — {desc}"
-                )
-            lines.append("Ответь (reply) на сообщение бота о нужной операции "
-                         "и напиши, что поправить.")
+        tail.append(
+            "Ответь (reply) на сообщение бота о нужной операции "
+            "и напиши, что поправить."
+        )
 
     active_subscriptions = await queries.list_subscriptions("active")
     due_tomorrow = [
@@ -152,26 +222,26 @@ async def build_evening_message() -> tuple[str, InlineKeyboardMarkup | None]:
         if subscription["next_charge"] == today + timedelta(days=1)
     ]
     if due_tomorrow:
-        lines.append("")
-        lines.append("🔔 Завтра списываются подписки:")
+        tail.append("")
+        tail.append("🔔 Завтра списываются подписки:")
         for subscription in due_tomorrow:
             period = "/год" if subscription["period"] == "yearly" else "/мес"
-            lines.append(
+            tail.append(
                 f"• {subscription['title']} — "
                 f"{format_subscription_amount(subscription['amount'])}{period}"
             )
 
     due = due_subscriptions(active_subscriptions, today)
     if due:
-        lines.append("")
-        lines.append("💳 Списались подписки?")
+        tail.append("")
+        tail.append("💳 Списались подписки?")
         for subscription in due:
             charge_date = subscription["next_charge"]
             waiting = (
                 f", ждёт с {charge_date:%d.%m}"
                 if charge_date < today else ""
             )
-            lines.append(
+            tail.append(
                 f"• {subscription['title']} — "
                 f"{format_subscription_amount(subscription['amount'])} "
                 f"({charge_date:%d.%m}{waiting})"
@@ -183,20 +253,26 @@ async def build_evening_message() -> tuple[str, InlineKeyboardMarkup | None]:
         logger.exception("Не удалось проверить недельный бюджет")
         budget_lines = []
     if budget_lines:
-        lines.append("")
-        lines.extend(budget_lines)
+        tail.append("")
+        tail.extend(budget_lines)
 
     if today.weekday() == 6:
         # Воскресный отчёт идёт в том же сообщении, без второго пинга.
         try:
-            lines.append("")
-            lines.extend(await weekly_report.sunday_lines(today))
+            tail.append("")
+            tail.extend(await weekly_report.sunday_lines(today))
         except Exception:
             logger.exception("Не удалось собрать воскресный отчёт")
 
-    extra: list[InlineKeyboardMarkup] = []
     if ops:
-        # Подтверждение дня: снимает needs_review только у операций этого дня.
+        lines, day_listed = _fit_evening_lines(day_lines, op_lines, tail)
+    else:
+        lines = [*day_lines, *tail]
+        day_listed = False
+
+    extra: list[InlineKeyboardMarkup] = []
+    if day_listed:
+        # Кнопка есть только когда в тексте перечислены все операции этого дня.
         extra.append(InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(
                 text="✅ Всё за сегодня верно",
