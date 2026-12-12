@@ -1,27 +1,13 @@
 from datetime import date
 from decimal import Decimal
 
-import pytest
-
 from finance_bot.core.dashboard import (fmt_amount, render_bar,
                                         render_categories, render_comparison,
                                         render_balance,
                                         render_subscription_line)
-from finance_bot.database import connection, queries
+from finance_bot.database import queries
 from finance_bot.handlers import dashboard as dashboard_handlers
 from finance_bot.services import balance as balance_service
-
-
-@pytest.fixture
-async def sqlite_database(tmp_path, monkeypatch):
-    await connection.close_pool()
-    monkeypatch.setattr(connection, "DB_PATH", str(tmp_path / "finance.db"))
-    monkeypatch.setattr(connection, "DB_REQUIRE_PERSISTENT_DIR", False)
-    await connection.init_pool()
-    try:
-        yield
-    finally:
-        await connection.close_pool()
 
 
 def test_fmt_amount():

@@ -8,18 +8,6 @@ from finance_bot.core.balance import movement_totals
 from finance_bot.database import connection, queries
 
 
-@pytest.fixture
-async def sqlite_database(tmp_path, monkeypatch):
-    await connection.close_pool()
-    monkeypatch.setattr(connection, "DB_PATH", str(tmp_path / "finance.db"))
-    monkeypatch.setattr(connection, "DB_REQUIRE_PERSISTENT_DIR", False)
-    await connection.init_pool()
-    try:
-        yield tmp_path / "finance.db"
-    finally:
-        await connection.close_pool()
-
-
 async def _insert_expense(
     amount: str,
     *,

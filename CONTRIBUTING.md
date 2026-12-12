@@ -3,20 +3,32 @@
 Спасибо за интерес к Finance Tracker. Небольшие исправления и улучшения можно
 предлагать через pull request.
 
+## Ветки и pull request
+
+- Рабочая ветка — `developer`: от неё создавай отдельные ветки под задачи и в
+  неё же мержи готовое. Из `developer` Railway деплоит сервис.
+- Pull request открывай в `main` — это защищённая стабильная ветка, прямые пуши
+  в неё не делаем. Мерж — только после зелёного CI (`backend`, `tma`, `secrets`).
+- Перед началом работы подтяни актуальные изменения: `git fetch origin` и
+  ветку от свежего `origin/developer`.
+
 ## Перед отправкой изменений
 
-1. Создай отдельную ветку от актуального `main`.
-2. Не добавляй `.env`, базу SQLite, токены, персональные финансовые данные и
+1. Создай отдельную ветку от актуального `developer`.
+2. Скопируй `.env.example` в локальный `.env` и заполни своими значениями
+   (`BOT_TOKEN` dev-бота, `ALLOWED_USER_ID`). `.env` в `.gitignore`: не
+   коммить его, не вставляй реальные токены и ключи в код, тесты и описание PR.
+3. Не добавляй `.env`, базу SQLite, токены, персональные финансовые данные и
    внутренние документы из `docs/`.
-3. Для backend запусти:
+4. Для backend запусти:
 
    ```bash
-   python -m ruff check finance_bot tests tools
+   python -m ruff check finance_bot finance_mcp tests tools
    python -m coverage run -m pytest
    python -m coverage report --fail-under=75
    ```
 
-4. Для TMA запусти из `tma/`:
+5. Для TMA запусти из `tma/`:
 
    ```bash
    npm ci --legacy-peer-deps

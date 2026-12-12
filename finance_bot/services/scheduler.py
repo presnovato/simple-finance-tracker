@@ -93,11 +93,15 @@ def _due_keyboard(due: list[dict]) -> InlineKeyboardMarkup | None:
     for subscription in due:
         charge_date = subscription["next_charge"].isoformat()
         title = subscription["title"][:30]
+        # Названия сервисов длинные: пара кнопок в одном ряду не влезает
+        # в узкий экран телефона, поэтому каждая кнопка идёт своим рядом.
         rows.append([
             InlineKeyboardButton(
                 text=f"✅ {title}",
                 callback_data=f"subs:yes:{subscription['id']}:{charge_date}",
             ),
+        ])
+        rows.append([
             InlineKeyboardButton(
                 text=f"⏭ {title}",
                 callback_data=f"subs:no:{subscription['id']}:{charge_date}",

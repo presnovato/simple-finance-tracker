@@ -76,7 +76,18 @@ async def main() -> None:
         await configure_menu_button(bot)
         await start.configure_commands(bot)
         await scheduler.setup(bot)
-        bundle.log_bundle_freshness()
+        stale_bundle_notice = bundle.freshness_notice()
+        if stale_bundle_notice is None:
+            logger.info("tma/dist соответствует tma/src")
+        else:
+            # Лог владелец не читает: про устаревшую сборку говорим в чат.
+            logger.warning(stale_bundle_notice)
+            try:
+                await bot.send_message(ALLOWED_USER_ID, stale_bundle_notice)
+            except Exception:
+                logger.exception(
+                    "Не удалось предупредить об устаревшей сборке TMA"
+                )
 
         try:
             me = await bot.get_me()

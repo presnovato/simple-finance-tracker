@@ -9,10 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
+from datetime import date
 from pathlib import Path
-
-logger = logging.getLogger(__name__)
 
 TMA_DIR = Path(__file__).resolve().parents[2] / "tma"
 EXTRA_FILES = (
@@ -61,9 +59,10 @@ def read_build_meta(tma_dir: Path = TMA_DIR) -> dict | None:
     if not meta_path.is_file():
         return None
     try:
-        return json.loads(meta_path.read_text(encoding="utf-8"))
+        data = json.loads(meta_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
+    return data if isinstance(data, dict) else None
 
 
 def is_bundle_fresh(tma_dir: Path = TMA_DIR) -> bool:
@@ -73,10 +72,34 @@ def is_bundle_fresh(tma_dir: Path = TMA_DIR) -> bool:
     return meta["source_hash"] == source_hash(tma_dir)
 
 
-def log_bundle_freshness(tma_dir: Path = TMA_DIR) -> bool:
-    fresh = is_bundle_fresh(tma_dir)
-    if not fresh:
-        logger.warning("tma/dist устарел относительно tma/src")
-    else:
-        logger.info("tma/dist соответствует tma/src")
-    return fresh
+def _built_at_label(meta: dict | None) -> str | None:
+    """ISO-дату сборки превращает в «ДД.ММ.ГГГГ»; мусор игнорирует."""
+    raw = (meta or {}).get("built_at")
+    if not isinstance(raw, str):
+        return None
+    try:
+        return date.fromisoformat(raw[:10]).strftime("%d.%m.%Y")
+    except ValueError:
+        return None
+
+
+def freshness_notice(tma_dir: Path = TMA_DIR) -> str | None:
+    """Текст предупреждения для владельца или ``None``, если сборка свежая.
+
+    Молча работать на старом бандле нельзя: пользователь видит старый код
+    и не понимает, почему правки не появились. Поэтому и бот при старте,
+    и сам TMA при открытии показывают этот текст.
+    """
+    if is_bundle_fresh(tma_dir):
+        return None
+    built_at = _built_at_label(read_build_meta(tma_dir))
+    if built_at:
+        return (
+            "⚠️ Мини-приложение открывается из устаревшей сборки: "
+            f"tma/dist собран {built_at} и не совпадает с исходниками. "
+            "Пересобери и задеплой: npm run build в папке tma."
+        )
+    return (
+        "⚠️ Мини-приложение не собрано: tma/dist отсутствует или без "
+        "build-meta.json. Собери и задеплой: npm run build в папке tma."
+    )

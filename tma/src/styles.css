@@ -440,6 +440,7 @@ button { color: inherit; }
 
 @media (max-width: 419px) {
   .debt-form-grid { grid-template-columns: 1fr; }
+  .subscription-actions { flex-direction: column; align-items: stretch; }
   .section-actions { flex-wrap: wrap; justify-content: flex-end; }
   .credit-actions { justify-content: flex-start; }
   .credit-actions button { flex: 1 1 auto; }

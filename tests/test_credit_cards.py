@@ -38,9 +38,11 @@ class FakeMessage:
         self.from_user = None
         self.bot = None
         self.replies: list[str] = []
+        self.markups: list = []
 
-    async def reply(self, text, **_kwargs):
+    async def reply(self, text, **kwargs):
         self.replies.append(text)
+        self.markups.append(kwargs.get("reply_markup"))
         return SimpleNamespace(message_id=message_id_reply(self))
 
     async def answer(self, text, **_kwargs):
@@ -392,3 +394,59 @@ async def test_card_balance_adjustment_may_exceed_principal(sqlite_database):
             loan["id"], Decimal("2500"), date(2026, 11, 10), "Сверил в банке",
         )
     assert (await queries.get_debt(loan["id"]))["balance"] == Decimal("1000.00")
+
+
+async def test_unknown_card_offers_a_way_back_to_the_cards(
+    sqlite_database, monkeypatch
+):
+    from finance_bot import webapp
+
+    monkeypatch.setattr(webapp, "TMA_URL", "https://tma.example/app")
+    monkeypatch.setattr(credit_cards, "effective_today", lambda: date(2026, 11, 10))
+    await balance_service.set_anchor(Decimal("10000"), date(2026, 11, 1))
+
+    unknown = FakeMessage(41, "Еда дома 50 #кредитка_втб")
+    await capture.on_text(unknown)
+
+    assert any("Нет активной карты" in reply for reply in unknown.replies)
+    button = unknown.markups[0].inline_keyboard[0][0]
+    assert button.text == f"⬅️ {credit_cards.MISSING_CARD_BUTTON_TEXT}"
+    assert button.web_app and "tab=debts" in button.web_app.url
+    assert await queries.list_operations() == []
+
+
+async def test_parsed_card_without_tag_keeps_the_cards_button(
+    sqlite_database, monkeypatch
+):
+    from finance_bot import webapp
+
+    monkeypatch.setattr(webapp, "TMA_URL", "https://tma.example/app")
+    message = FakeMessage(42, "купил что-то без тега")
+    result = await credit_cards.try_post_parsed_card(
+        message,
+        {
+            "card_effect": "purchase",
+            "date": date(2026, 11, 9),
+            "amount": Decimal("50"),
+            "category": "Прочее",
+        },
+        source="бот-текст",
+    )
+
+    assert result == "posted"
+    button = message.markups[0].inline_keyboard[0][0]
+    assert button.web_app and "tab=debts" in button.web_app.url
+    assert await queries.list_operations() == []
+
+
+async def test_unknown_card_keeps_plain_text_without_tma(
+    sqlite_database, monkeypatch
+):
+    from finance_bot import webapp
+
+    monkeypatch.setattr(webapp, "TMA_URL", "")
+    message = FakeMessage(43, "Еда дома 50 #кредитка_втб")
+
+    assert await credit_cards.try_handle_credit_card(message) is True
+    assert message.markups == [None]
+    assert any("Нет активной карты" in reply for reply in message.replies)

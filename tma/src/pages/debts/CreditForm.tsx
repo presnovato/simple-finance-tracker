@@ -33,9 +33,14 @@ export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void
     setSaving(true)
     setError('')
     try {
-      const payload: Record<string, string> = kind === 'credit_card'
+      // При правке пустое необязательное поле отправляем как null, чтобы его можно было очистить.
+      const payload: Record<string, string | null> = kind === 'credit_card'
         ? { creditor: form.creditor }
-        : Object.fromEntries(Object.entries(form).filter(([, value]) => value !== ''))
+        : Object.fromEntries(
+          Object.entries(form)
+            .filter(([key, value]) => value !== '' || (Boolean(debt) && key !== 'creditor' && key !== 'principal'))
+            .map(([key, value]) => [key, value === '' ? null : value]),
+        )
       if (kind === 'credit_card' && !debt) {
         payload.principal = form.principal
         payload.kind = 'credit_card'

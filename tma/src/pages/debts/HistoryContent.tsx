@@ -51,7 +51,9 @@ export function HistoryContent({ target }: { target: DebtTarget }) {
                 ? ` · новый остаток${item.reason ? ` · ${item.reason}` : ''}`
                 : item.kind === 'card_movement'
                   ? ` · #кредитка_${target.kind === 'credit' ? target.debt.card_tag : ''}${item.reason ? ` · ${item.reason}` : ''}`
-                  : [
+                  : target.kind === 'personal'
+                    ? item.cash_effect === 'already_in_balance' ? 'уже учтено в балансе' : ''
+                    : [
                     item.principal_amount != null
                       ? `в тело ${formatMoney(item.principal_amount)}`
                       : 'тело не указано',

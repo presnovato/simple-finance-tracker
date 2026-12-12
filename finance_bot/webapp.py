@@ -29,12 +29,14 @@ def web_app_markup(
     *,
     tab: str | None = None,
     review: bool = False,
+    prefix: str = "📊 ",
 ) -> InlineKeyboardMarkup | None:
     if not TMA_URL:
         return None
     return InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(
-            text=f"📊 {text}", web_app=WebAppInfo(url=_web_app_url(tab, review=review))
+            text=f"{prefix}{text}",
+            web_app=WebAppInfo(url=_web_app_url(tab, review=review)),
         )
     ]])
 

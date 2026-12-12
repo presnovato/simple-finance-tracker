@@ -43,11 +43,14 @@ def _remember_pending(
     return token
 
 
-def _take_pending(ref: str) -> dict | None:
-    """Забирает ожидающий выбор по токену; числовые id — старые операции."""
+def _take_pending(ref: str, kind: str) -> dict | None:
+    """Забирает ожидающий выбор нужного вида; чужой вид не трогает, числовые id — старые операции."""
     if not ref.startswith("p"):
         return None
-    return _pending_choices.pop(ref, None)
+    pending = _pending_choices.get(ref)
+    if pending is None or pending["kind"] != kind:
+        return None
+    return _pending_choices.pop(ref)
 
 
 def _bot_of(message: Message | None):
@@ -302,19 +305,19 @@ async def try_handle_debt_message(message: Message, today) -> bool:
 @router.callback_query(F.data.startswith("crd:"))
 async def choose_credit(callback: CallbackQuery) -> None:
     _, ref, debt_text = callback.data.split(":")
-    pending = _take_pending(ref)
+    pending = _take_pending(ref, "credit")
     if pending is not None:
-        if pending["kind"] != "credit":
-            await callback.answer("Выбор устарел", show_alert=True)
-            return
         intent = pending["intent"]
         operation_id = await _insert_pending_credit(
             intent, callback.message, category="Финансовые обязательства"
         )
-        debt = await queries.record_debt_payment(
-            int(debt_text), operation_id, intent["date"], intent["amount"],
-            estimate_principal=True,
-        )
+        try:
+            debt = await queries.record_debt_payment(
+                int(debt_text), operation_id, intent["date"], intent["amount"],
+                estimate_principal=True,
+            )
+        except queries.DebtPaymentError:
+            debt = None
         if debt is None:
             if callback.message is not None:
                 await queries.set_tg_message_id(
@@ -362,12 +365,13 @@ async def choose_credit(callback: CallbackQuery) -> None:
 @router.callback_query(F.data.startswith("crn:"))
 async def credit_is_not_debt(callback: CallbackQuery) -> None:
     ref = callback.data.split(":")[1]
-    pending = _take_pending(ref)
+    pending = _take_pending(ref, "credit")
     if pending is not None:
         intent = pending["intent"]
         operation_id = await _insert_pending_credit(
             intent, callback.message, category="Прочее"
         )
+        await queries.confirm_operation(operation_id)
         if callback.message is not None:
             await queries.set_tg_message_id(
                 operation_id, callback.message.message_id
@@ -392,11 +396,8 @@ async def credit_is_not_debt(callback: CallbackQuery) -> None:
 @router.callback_query(F.data.startswith("prd:"))
 async def choose_personal_debt(callback: CallbackQuery) -> None:
     _, ref, debt_text = callback.data.split(":")
-    pending = _take_pending(ref)
+    pending = _take_pending(ref, "personal")
     if pending is not None:
-        if pending["kind"] != "personal":
-            await callback.answer("Выбор устарел", show_alert=True)
-            return
         intent = dict(pending["intent"])
         chosen = next(
             (row for row in pending.get("candidates", [])
@@ -406,9 +407,12 @@ async def choose_personal_debt(callback: CallbackQuery) -> None:
         if chosen and chosen.get("direction") in {"owed_to_me", "i_owe"}:
             intent["direction"] = chosen["direction"]
         operation_id = await _insert_pending_personal(intent)
-        debt = await queries.record_personal_debt_payment(
-            int(debt_text), operation_id, intent["date"], intent["amount"]
-        )
+        try:
+            debt = await queries.record_personal_debt_payment(
+                int(debt_text), operation_id, intent["date"], intent["amount"]
+            )
+        except queries.DebtPaymentError:
+            debt = None
         if debt is None:
             if callback.message is not None:
                 await queries.set_tg_message_id(
@@ -457,7 +461,7 @@ async def choose_personal_debt(callback: CallbackQuery) -> None:
 @router.callback_query(F.data.startswith("prn:"))
 async def personal_is_not_debt(callback: CallbackQuery) -> None:
     ref = callback.data.split(":")[1]
-    pending = _take_pending(ref)
+    pending = _take_pending(ref, "personal")
     if pending is not None:
         intent = pending["intent"]
         operation_id = await _insert_pending_personal(intent)

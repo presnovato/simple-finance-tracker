@@ -4,7 +4,7 @@ Owner-only Telegram-бот и Telegram Mini App для личного учёта
 Данные хранятся в SQLite, а интерфейс TMA объединяет обзор, историю, долги,
 криптоактивы и подписки.
 
-**Статус:** 1.1.0
+**Статус:** 1.2.0
 **Лицензия:** [MIT](LICENSE)
 
 ## Возможности
@@ -30,28 +30,78 @@ Owner-only Telegram-бот и Telegram Mini App для личного учёта
 - Docker mock-профиль (`tools/mock_tma_server.py` + `tools/seed_mock_database.py`) —
   безопасный локальный просмотр TMA на настоящем API и mock-базе без Telegram.
 
-## Быстрый старт
+## Локальный запуск
+
+Нужны Python 3.11+; Node.js 22 — только для TMA (версия из CI).
+
+### 1. Окружение и зависимости
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt
+```
+
+Для macOS/Linux: `python3 -m venv .venv`, `source .venv/bin/activate`,
+`pip install -r requirements-dev.txt`. `requirements-dev.txt` подключает
+`requirements.txt` и добавляет pytest, ruff и coverage.
+
+### 2. Локальный `.env`
+
+```powershell
 Copy-Item .env.example .env
+```
+
+Для macOS/Linux — `cp .env.example .env`.
+
+`.env` перечислен в `.gitignore`, в репозитории лежит только `.env.example` с
+заглушками. Свои токены и ключи держи только в локальном `.env`: не коммить
+его, не вставляй значения в issues, pull request'ы и документацию.
+
+Обязательные переменные (без них `validate_config()` не даст процессу
+запуститься):
+
+- `BOT_TOKEN` — токен отдельного dev-бота из @BotFather, формат `<id>:<ключ>`;
+- `ALLOWED_USER_ID` — твой Telegram user id, положительное число.
+
+Необязательные:
+
+- `OPENROUTER_API_KEY` — только для AI-захвата; `/manual` и TMA работают без него;
+- `FINANCE_AGENT_TOKEN` — отдельный секрет для read-only MCP (см. ниже), не `BOT_TOKEN`;
+- `TMA_URL` — локально можно оставить пустым или указать `http://localhost:5173`;
+- `PORT` — порт локального API, по умолчанию `8080`;
+- `TIMEZONE`, `PRIMARY_MODEL`, `FALLBACK_MODEL`, `BACKUP_*` — значения по умолчанию
+  уже прописаны в `.env.example`.
+
+Пути из `.env.example` рассчитаны на Railway (`/data/...`). Для локальной базы
+замени их:
+
+```dotenv
+DB_PATH=./finance.db
+DB_REQUIRE_PERSISTENT_DIR=0
+BACKUP_DIR=./backups/daily
+```
+
+### 3. Запуск бота и API
+
+```powershell
 python -m finance_bot.main
 ```
 
-Для macOS/Linux используй `python3 -m venv .venv`, `source .venv/bin/activate`,
-`pip install -r requirements-dev.txt` и `cp .env.example .env`.
+Один процесс поднимает всё локальное окружение: читает `.env`, подключается к
+Telegram, поднимает owner-only API на `0.0.0.0:$PORT` (по умолчанию `8080`),
+включает планировщик бэкапов и напоминаний и начинает polling. Успешный старт
+видно в логе по строкам `Бот @<username> (id=<id>) запущен` и
+`Запускаю polling`. Остановка — `Ctrl+C`.
 
-Для локального SQLite в `.env` удобно указать `DB_PATH=./finance.db` и
-`DB_REQUIRE_PERSISTENT_DIR=0`. `OPENROUTER_API_KEY` нужен только для AI-захвата;
-ручной сценарий `/manual` от него не зависит.
+Если в логе `Некорректная конфигурация: ...` — в `.env` не хватает
+`BOT_TOKEN`/`ALLOWED_USER_ID` или неверен их формат.
 
 > ⚠️ Не запускай локальную копию с production-токеном. Два поллера на одном
 > токене конфликтуют (`TelegramConflictError`), и апдейты случайно делятся
 > между ними. Заведи отдельного dev-бота в @BotFather, используй его токен и
-> локальный `DB_PATH`. В логе при старте видно, к какому боту подключился
-> процесс: `Бот @<username> (id=<id>) запущен`.
+> локальный `DB_PATH`. По логу `Бот @<username> (id=<id>) запущен` проверь, что
+> подключился именно dev-бот.
 
 Основные команды Telegram-бота:
 
@@ -117,7 +167,7 @@ API и проверки реальной недели эту запись не �
 Backend:
 
 ```bash
-python -m ruff check finance_bot tests tools
+python -m ruff check finance_bot finance_mcp tests tools
 python -m coverage run -m pytest
 python -m coverage report --fail-under=75
 ```
@@ -137,20 +187,45 @@ Production bundle обновляется после `npm run build` и долж�
 
 ## Локальный запуск TMA
 
-Backend API запускается вместе с polling на `0.0.0.0:$PORT`. Для локального
-фронтенда:
+Фронтенд ходит в `/api/...`, поэтому сначала поднимаем backend, потом Vite:
+API стартует тем же процессом, что и бот (шаг 3 выше), слушает
+`0.0.0.0:$PORT` (по умолчанию `8080`), а Vite проксирует `/api` на
+`http://localhost:8080` (`tma/vite.config.ts`).
 
-```bash
-cd tma
-npm ci --legacy-peer-deps
-npm run dev
-```
+1. Терминал 1 — backend, если ещё не запущен:
 
-В другом терминале с заполненным `.env` сгенерируй подписанную dev-ссылку:
+   ```powershell
+   .\.venv\Scripts\Activate.ps1
+   python -m finance_bot.main
+   ```
 
-```bash
-python tools/generate_tma_dev_init_data.py
-```
+   Дождись `Запускаю polling`: к этому моменту API уже слушает порт.
+
+2. Терминал 2 — dev-сервер TMA:
+
+   ```bash
+   cd tma
+   npm ci --legacy-peer-deps
+   npm run dev
+   ```
+
+3. Терминал 3 — подписанная dev-ссылка. Нужен заполненный `.env` в корне
+   репозитория с `BOT_TOKEN` и `ALLOWED_USER_ID`:
+
+   ```powershell
+   .\.venv\Scripts\Activate.ps1
+   python tools/generate_tma_dev_init_data.py --base-url http://localhost:5173
+   ```
+
+   Скрипт подписывает `initData` локальным `BOT_TOKEN` и печатает готовый URL —
+   открой его в браузере. Ссылка действует 24 часа, после этого API ответит
+   `initData устарел`: сгенерируй новую. В ссылке лежит подписанный `initData`
+   владельца, поэтому не публикуй её.
+
+Если TMA показывает ошибку авторизации, проверь по порядку: backend запущен,
+порт совпадает (`PORT` и прокси в `tma/vite.config.ts`), `ALLOWED_USER_ID`
+совпадает с `--user-id` из ссылки (по умолчанию берётся из `.env`), ссылка
+свежая.
 
 Production bundle собирается командой `npm run build` и хранится в `tma/dist`;
 его раздаёт тот же aiohttp-сервер.

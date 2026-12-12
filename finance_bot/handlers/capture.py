@@ -11,7 +11,6 @@ from aiogram.types import (CallbackQuery, InlineKeyboardButton,
 from aiogram.utils.chat_action import ChatActionSender
 
 from finance_bot.config import plural_ru
-from finance_bot.core.dashboard import fmt_amount
 from finance_bot.core.dates import (effective_today, format_day_month,
                                     resolve_relative_date,
                                     split_explicit_date_prefix)
@@ -39,6 +38,16 @@ OPENROUTER_ALERT_INTERVAL = timedelta(hours=6)
 LLM_UNAVAILABLE_TEXT = (
     "ИИ сейчас недоступен ({reason}). Сохранил черновик — ответь на это "
     "сообщение суммой/категорией или используй /manual."
+)
+EMPTY_SCREENSHOT_TEXT = (
+    "🤷 Ничего не распознал на скриншоте — ни одной операции, ничего не записал.\n"
+    "Пришли другой скриншот (чётче и целиком) или ответь на это сообщение "
+    "суммой и категорией — например: «450 еда вне дома»."
+)
+EMPTY_SCREENSHOT_LIST_TEXT = (
+    "🤷 Ничего не распознал на скриншоте — ни одной операции, ничего не записал.\n"
+    "Пришли другой скриншот (чётче, целиком, без обрезки списка) или введи "
+    "траты текстом — например: «450 еда вне дома»."
 )
 _awaiting_many_shot = False
 
@@ -261,16 +270,17 @@ async def _is_suspected(parsed: dict) -> bool:
 
 async def save_many_and_confirm(
     message: Message, parsed_items: list[dict], source: str
-) -> None:
+) -> bool:
+    """True — если что-то сохранили; False — ждём подтверждения или отказ."""
     if not parsed_items:
-        await message.reply("⚠️ Не смог разобрать список операций.")
-        return
+        await message.reply(EMPTY_SCREENSHOT_LIST_TEXT)
+        return False
     if len(parsed_items) > MAX_SCREENSHOT_OPERATIONS:
         await message.reply(
             f"⚠️ На скриншоте больше {MAX_SCREENSHOT_OPERATIONS} операций. "
             "Раздели список на несколько снимков."
         )
-        return
+        return False
 
     suspected = 0
     for parsed in parsed_items:
@@ -297,7 +307,7 @@ async def save_many_and_confirm(
                 ),
             ]]),
         )
-        return
+        return False
 
     await message.reply(f"Разобрал {len(parsed_items)} операций.")
     for position, parsed in enumerate(parsed_items):
@@ -306,6 +316,7 @@ async def save_many_and_confirm(
             source_item_index=position,
             suspected_duplicate=await _is_suspected(parsed),
         )
+    return True
 
 
 _BATCH_GONE_TEXT = "Этого списка уже нет. Пришли скриншот ещё раз."
@@ -549,6 +560,40 @@ async def _confirm_repeat_file(
     return True
 
 
+def is_empty_parsed(parsed: dict | None) -> bool:
+    """Пустой разбор: суммы нет — значит, операций на снимке не распознали."""
+    if not parsed:
+        return True
+    amount = parsed.get("amount")
+    return amount is None or amount <= 0
+
+
+async def reply_empty_screenshot(
+    message: Message, source: str, *, many: bool = False,
+    parsed: dict | None = None,
+) -> None:
+    """Пустой скриншот: честно говорим, что не распознали, и что делать дальше.
+
+    Для одиночного снимка оставляем черновик на своё сообщение: пользователь
+    может ответить суммой и категорией, и операция запишется без нового фото.
+    Частично распознанные дата, категория и комментарий в черновик сохраняем.
+    """
+    if many:
+        await message.reply(EMPTY_SCREENSHOT_LIST_TEXT)
+        return
+    sent = await message.reply(EMPTY_SCREENSHOT_TEXT)
+    draft = dict(llm.FALLBACK)
+    draft.update(parsed or {})
+    draft["amount"] = None
+    draft["date"] = draft.get("date") or effective_today()
+    await queries.create_pending_capture(
+        tg_message_id=sent.message_id,
+        source=source,
+        draft=draft,
+        context=message.caption,
+    )
+
+
 async def _process_file(
     message: Message,
     bot: Bot,
@@ -560,7 +605,8 @@ async def _process_file(
     *,
     source_chat_id: int | None = None,
     source_message_id: int | None = None,
-) -> None:
+) -> bool:
+    """Разбирает файл; True — если распознали хотя бы одну операцию."""
     action = (
         ChatActionSender.upload_document
         if mime == "application/pdf"
@@ -588,15 +634,23 @@ async def _process_file(
                     )
     except llm.LLMUnavailable as error:
         await handle_llm_unavailable(message, error, source=source)
-        return
+        return False
     if many:
-        await save_many_and_confirm(message, parsed_items, source)
-    else:
-        await _save_parsed_or_card(
-            message, parsed, source,
-            source_chat_id=source_chat_id,
-            source_message_id=source_message_id,
-        )
+        if not parsed_items:
+            # Пустой список: не уходим в «не смог разобрать список», а
+            # объясняем, что на снимке ничего нет, и как быть.
+            await reply_empty_screenshot(message, source, many=True)
+            return False
+        return await save_many_and_confirm(message, parsed_items, source)
+    if is_empty_parsed(parsed):
+        await reply_empty_screenshot(message, source, parsed=parsed)
+        return False
+    await _save_parsed_or_card(
+        message, parsed, source,
+        source_chat_id=source_chat_id,
+        source_message_id=source_message_id,
+    )
+    return True
 
 
 @router.message(F.photo)
@@ -626,8 +680,24 @@ async def on_photo(message: Message, bot: Bot) -> None:
     if repeat:
         return
     file = await bot.download(photo)
-    await _process_file(message, bot, file.read(), "image/jpeg", None, many, source)
-    await queries.remember_capture_file(photo.file_unique_id)
+    recognized = await _process_file(
+        message, bot, file.read(), "image/jpeg", None, many, source
+    )
+    if recognized:
+        # Пустой снимок не запоминаем: пусть его можно прислать ещё раз
+        # без вопроса «уже присылали».
+        await queries.remember_capture_file(photo.file_unique_id)
+
+
+UNSUPPORTED_FILE_TEXT = (
+    "⚠️ Такой файл не разберу — принимаю только PDF-чеки и картинки.\n\n"
+    "Что подойдёт:\n"
+    "• PDF-чек из банка (Сбер, Т-Банк, Альфа): открой чек в приложении "
+    "банка, сохрани файлом и пришли сюда;\n"
+    "• фото или скриншот чека — подойдёт и для ВТБ.\n\n"
+    "Word, Excel, архивы и другие документы не открываю. "
+    "Если чека нет — напиши трату текстом: «такси 450» или используй /manual."
+)
 
 
 @router.message(F.document)
@@ -642,7 +712,7 @@ async def on_document(message: Message, bot: Bot) -> None:
     doc = message.document
     mime = doc.mime_type or ""
     if mime != "application/pdf" and not mime.startswith("image/"):
-        await message.reply("⚠️ Принимаю только PDF-чеки и картинки.")
+        await message.reply(UNSUPPORTED_FILE_TEXT)
         return
     if doc.file_size and doc.file_size > MAX_TELEGRAM_FILE_BYTES:
         await message.reply(
@@ -661,10 +731,11 @@ async def on_document(message: Message, bot: Bot) -> None:
     if repeat:
         return
     file = await bot.download(doc)
-    await _process_file(
+    recognized = await _process_file(
         message, bot, file.read(), mime, doc.file_name, many, source
     )
-    await queries.remember_capture_file(doc.file_unique_id)
+    if recognized:
+        await queries.remember_capture_file(doc.file_unique_id)
 
 
 @router.callback_query(F.data.startswith("file:save:"))
@@ -676,13 +747,13 @@ async def on_file_save(callback: CallbackQuery) -> None:
         return
     bot = callback.bot
     file = await bot.download(payload["file_id"])
-    await _process_file(
+    recognized = await _process_file(
         callback.message, bot, file.read(), payload["mime"],
         payload.get("filename"), payload["many"], payload["source"],
         source_chat_id=callback.message.chat.id,
         source_message_id=token,
     )
-    await callback.answer("Записал")
+    await callback.answer("Записал" if recognized else "Не записал")
 
 
 @router.callback_query(F.data.startswith("file:skip:"))

@@ -191,6 +191,11 @@ def render_budget(report: dict) -> str:
             f"{fmt_amount(report['outside_spent'])}"
         )
     for category in report["categories"]:
+        if category["limit"] is None:
+            lines.append(
+                f"• {category['category']}: {fmt_amount(category['spent'])} · без лимита"
+            )
+            continue
         lines.append(
             f"• {category['category']}: {fmt_amount(category['spent'])} из "
             f"{fmt_amount(category['limit'])} · "

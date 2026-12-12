@@ -3,7 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
-from aiogram.types import Message
+from aiogram.types import InlineKeyboardMarkup, Message
 
 from finance_bot.core.credit_cards import (
     normalize_card_tag,
@@ -12,6 +12,7 @@ from finance_bot.core.credit_cards import (
 from finance_bot.core.dates import effective_today
 from finance_bot.database import queries
 from finance_bot.services import budget as budget_service
+from finance_bot.webapp import web_app_markup
 
 _CLARIFY = {
     "сумма": "Не разобрал сумму карты. Напиши одну сумму больше нуля.",
@@ -29,6 +30,19 @@ def _missing_card_text(tag: str | None) -> str:
         f"Нет активной карты {name}. "
         "Зарегистрируй её в разделе «Долги»: банк, тег и текущий долг. "
         "Проценты и комиссии сами не считаются."
+    )
+
+
+MISSING_CARD_BUTTON_TEXT = "К списку карт"
+
+
+def _missing_card_markup() -> InlineKeyboardMarkup | None:
+    """Выход из тупика: карты нет, но список карт в TMA открыть можно.
+
+    При пустом ``TMA_URL`` helper вернёт ``None`` — сообщение останется текстом.
+    """
+    return web_app_markup(
+        MISSING_CARD_BUTTON_TEXT, tab="debts", prefix="⬅️ "
     )
 
 
@@ -50,7 +64,9 @@ async def try_handle_credit_card(message: Message) -> bool:
 
     card = await queries.find_credit_card(command["tag"])
     if card is None:
-        await message.reply(_missing_card_text(command["tag"]))
+        await message.reply(
+            _missing_card_text(command["tag"]), reply_markup=_missing_card_markup()
+        )
         return True
 
     try:
@@ -118,11 +134,13 @@ async def try_post_parsed_card(
 
     tag = _parsed_tag(parsed)
     if tag is None:
-        await message.reply(_missing_card_text(""))
+        await message.reply(
+            _missing_card_text(""), reply_markup=_missing_card_markup()
+        )
         return "posted"
     card = await queries.find_credit_card(tag)
     if card is None:
-        await message.reply(_missing_card_text(tag))
+        await message.reply(_missing_card_text(tag), reply_markup=_missing_card_markup())
         return "posted"
 
     amount = parsed.get("amount")

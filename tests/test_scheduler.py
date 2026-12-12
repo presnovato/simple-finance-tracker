@@ -86,6 +86,40 @@ async def test_evening_message_contains_due_subscriptions_and_callbacks(monkeypa
     assert "subs:no:2:2026-08-08" in callback_data
 
 
+def test_due_subscription_buttons_go_one_per_row():
+    due = [
+        {
+            "id": 1,
+            "title": "Яндекс Плюс",
+            "next_charge": date(2026, 8, 8),
+        },
+        {
+            "id": 2,
+            "title": "Кинопоиск и подкасты",
+            "next_charge": date(2026, 8, 10),
+        },
+    ]
+
+    markup = scheduler._due_keyboard(due)
+
+    assert markup is not None
+    assert [[button.text for button in row] for row in markup.inline_keyboard] == [
+        ["✅ Яндекс Плюс"],
+        ["⏭ Яндекс Плюс"],
+        ["✅ Кинопоиск и подкасты"],
+        ["⏭ Кинопоиск и подкасты"],
+    ]
+    assert [
+        [button.callback_data for button in row]
+        for row in markup.inline_keyboard
+    ] == [
+        ["subs:yes:1:2026-08-08"],
+        ["subs:no:1:2026-08-08"],
+        ["subs:yes:2:2026-08-10"],
+        ["subs:no:2:2026-08-10"],
+    ]
+
+
 async def test_evening_message_shows_signed_income_and_expense(monkeypatch):
     today = date(2026, 8, 10)
 

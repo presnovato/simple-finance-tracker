@@ -85,6 +85,8 @@ def _operation(amount: str, **overrides) -> dict:
 
 
 class FakeBot:
+    id = 0
+
     def __init__(self) -> None:
         self.downloads: list = []
         self.chat_actions: list = []
@@ -284,6 +286,31 @@ async def test_oversized_document_is_not_downloaded(sqlite_database, monkeypatch
 
     assert bot.downloads == []
     assert "20 МБ" in message.replies[0]
+
+
+async def test_unsupported_document_explains_accepted_formats(
+    sqlite_database, monkeypatch
+):
+    monkeypatch.setattr(capture.llm, "is_available", lambda: True)
+    message = FakeMessage()
+    message.document = SimpleNamespace(
+        mime_type=(
+            "application/vnd.openxmlformats-officedocument."
+            "wordprocessingml.document"
+        ),
+        file_size=1024,
+        file_name="report.docx",
+    )
+    bot = FakeBot()
+
+    await capture.on_document(message, bot)
+
+    assert bot.downloads == []
+    assert message.replies == [capture.UNSUPPORTED_FILE_TEXT]
+    hint = message.replies[0]
+    assert "PDF-чек" in hint
+    assert "фото или скриншот" in hint
+    assert "/manual" in hint
 
 
 async def test_duplicate_keep_drops_warning_and_leaves_operation(
@@ -606,3 +633,90 @@ async def test_on_text_uses_card_command_when_extract_fails(sqlite_database, mon
 
     assert calls == ["Продукты 100 #кредитка_альфа"]
     assert await queries.get_pending_capture(777) is None
+
+
+def _photo_message(caption: str | None = "чек") -> FakeMessage:
+    message = FakeMessage(caption=caption)
+    message.photo = [
+        SimpleNamespace(file_size=1000, file_unique_id="photo-1", file_id="id-1")
+    ]
+    return message
+
+
+async def test_empty_photo_explains_nothing_recognized(sqlite_database, monkeypatch):
+    async def empty(_data, _mime, today):
+        return dict(llm.FALLBACK, date=today)
+
+    monkeypatch.setattr(capture.llm, "is_available", lambda: True)
+    monkeypatch.setattr(capture.llm, "extract_from_image", empty)
+    message = _photo_message()
+
+    await capture.on_photo(message, FakeBot())
+
+    text = message.replies[-1]
+    assert "Ничего не распознал" in text
+    assert "ни одной операции" in text
+    assert "другой скриншот" in text
+    assert "суммой и категорией" in text
+    assert "Понял так" not in text
+    assert "Записал" not in text
+    # Черновик лежит под ответом бота: reply «450 еда» запишет операцию.
+    pending = await queries.get_pending_capture(777)
+    assert pending is not None
+    assert pending["draft"]["amount"] is None
+    # Пустой снимок не считаем обработанным — его можно прислать ещё раз.
+    assert await queries.get_capture_file("photo-1") is None
+
+
+async def test_empty_list_screenshot_asks_to_resend(sqlite_database, monkeypatch):
+    async def empty(_data, _mime, _today):
+        return []
+
+    monkeypatch.setattr(capture.llm, "is_available", lambda: True)
+    monkeypatch.setattr(capture.llm, "extract_many_from_image", empty)
+    message = _photo_message("список")
+
+    await capture.on_photo(message, FakeBot())
+
+    text = message.replies[-1]
+    assert "Ничего не распознал" in text
+    assert "без обрезки списка" in text
+    assert "Не смог разобрать список" not in text
+    assert await queries.get_pending_capture(777) is None
+
+
+async def test_empty_pdf_ocr_gets_same_answer(sqlite_database, monkeypatch):
+    async def empty(_data, _filename, today):
+        return dict(llm.FALLBACK, date=today)
+
+    monkeypatch.setattr(capture.llm, "extract_from_pdf", empty)
+    message = FakeMessage()
+
+    await capture._process_file(
+        message, FakeBot(), b"%PDF-1.4", "application/pdf", "receipt.pdf",
+        False, "бот-чек",
+    )
+
+    assert "Ничего не распознал" in message.replies[-1]
+    pending = await queries.get_pending_capture(777)
+    assert pending is not None
+    assert pending["draft"]["amount"] is None
+
+
+async def test_non_empty_photo_still_saves_operation(sqlite_database, monkeypatch):
+    async def parsed(_data, _mime, today):
+        return _operation("450", date=today)
+
+    async def notify(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(capture.llm, "is_available", lambda: True)
+    monkeypatch.setattr(capture.llm, "extract_from_image", parsed)
+    monkeypatch.setattr(capture.budget_service, "notify_after_new_expense", notify)
+    message = _photo_message()
+
+    await capture.on_photo(message, FakeBot())
+
+    assert message.replies[-1] == "✅ Записал: расход 450₽ · Еда дома"
+    assert len(await queries.list_operations(op_date=effective_today())) == 1
+    assert await queries.get_capture_file("photo-1") is not None

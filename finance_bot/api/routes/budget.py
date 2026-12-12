@@ -121,7 +121,7 @@ async def update_budget_settings(request: web.Request) -> web.Response:
         fields = schemas.budget_settings(await request.json())
     except schemas.ValidationError as exc:
         return _error(str(exc))
-    except (web.HTTPBadRequest, TypeError):
+    except (ValueError, TypeError):
         return _error("некорректный JSON")
 
     # Существующие архивные лимиты можно сохранить/удалить, но новый лимит —

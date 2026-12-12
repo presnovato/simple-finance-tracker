@@ -11,18 +11,6 @@ from finance_bot.database import connection, queries
 from finance_bot.services import budget as budget_service
 
 
-@pytest.fixture
-async def sqlite_database(tmp_path, monkeypatch):
-    await connection.close_pool()
-    monkeypatch.setattr(connection, "DB_PATH", str(tmp_path / "finance.db"))
-    monkeypatch.setattr(connection, "DB_REQUIRE_PERSISTENT_DIR", False)
-    await connection.init_pool()
-    try:
-        yield tmp_path / "finance.db"
-    finally:
-        await connection.close_pool()
-
-
 def _at(y, m, d, hh, mm=0):
     return TZ.localize(datetime(y, m, d, hh, mm))
 
