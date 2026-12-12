@@ -111,6 +111,101 @@ def test_many_mode_command_is_one_shot():
     assert capture._consume_many_mode(None) is False
 
 
+def test_confirmation_keeps_kopecks():
+    text = capture.confirmation_text(_operation("1250.50"))
+
+    assert text == "✅ Записал: расход 1 250,50₽ · Еда дома"
+    assert "1 251" not in text
+
+
+def test_confirmation_whole_rubles_have_no_kopecks():
+    text = capture.confirmation_text(_operation("1250"))
+
+    assert "1 250₽" in text
+    assert ",00" not in text
+
+
+async def test_undo_line_keeps_kopecks(monkeypatch):
+    async def restore(_op_id):
+        return {
+            "id": 1,
+            "type": "расход",
+            "amount": Decimal("1250.50"),
+            "category": "Еда дома",
+            "op_date": effective_today(),
+            "comment": None,
+        }
+
+    monkeypatch.setattr(capture.queries, "restore_operation", restore)
+    monkeypatch.setattr(capture.queries, "set_tg_message_id", _noop)
+    message = FakeMessage()
+
+    await capture.on_undo(FakeCallback("undo:1", message))
+
+    assert message.edits[-1] == "✅ Вернул: расход 1 250,50₽ · Еда дома"
+    assert "1 251" not in message.edits[-1]
+
+
+async def test_unparsed_capture_asks_to_reply_with_amount_and_category(
+    sqlite_database,
+):
+    message = FakeMessage(text="что-то непонятное")
+    parsed = _operation("0")
+    parsed["amount"] = None
+
+    await capture.save_and_confirm(
+        message,
+        parsed,
+        "бот-текст",
+        check_duplicate=False,
+    )
+
+    text = message.replies[-1]
+    assert "Ответь на это сообщение: сумма и категория" in text
+    assert "допиши вручную" not in text.casefold()
+    # Черновик лежит под id предупреждения, значит reply на него найдёт draft.
+    pending = await queries.get_pending_capture(777)
+    assert pending is not None
+    assert pending["draft"]["amount"] is None
+
+
+async def test_list_mode_is_cleared_by_text(monkeypatch):
+    async def handled(_message):
+        return True
+
+    monkeypatch.setattr(capture.manual, "handle_text", handled)
+    capture._awaiting_many_shot = True
+
+    await capture.on_text(FakeMessage("любой текст"))
+
+    assert capture._awaiting_many_shot is False
+
+
+async def test_list_mode_is_consumed_by_photo(monkeypatch):
+    monkeypatch.setattr(capture.llm, "is_available", lambda: True)
+    capture._awaiting_many_shot = True
+    message = FakeMessage(caption="чек")
+    message.photo = [
+        SimpleNamespace(
+            file_size=capture.MAX_TELEGRAM_FILE_BYTES + 1,
+            file_unique_id="f",
+            file_id="id",
+        )
+    ]
+
+    await capture.on_photo(message, FakeBot())
+
+    assert capture._awaiting_many_shot is False
+
+
+async def test_list_mode_is_cleared_by_other_message():
+    capture._awaiting_many_shot = True
+
+    await capture.on_other_message(FakeMessage())
+
+    assert capture._awaiting_many_shot is False
+
+
 async def test_unavailable_llm_stores_draft_and_replies(sqlite_database):
     message = FakeMessage(text="такси 450")
     error = llm.LLMUnavailable("таймаут")

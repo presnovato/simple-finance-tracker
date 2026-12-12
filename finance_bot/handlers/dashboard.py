@@ -28,6 +28,7 @@ def _keyboard(month_offset: int | None) -> InlineKeyboardMarkup:
     if month_offset is None:
         row = [
             InlineKeyboardButton(text="Период", callback_data="dash:p"),
+            InlineKeyboardButton(text="Месяц", callback_data="dash:m:0"),
             InlineKeyboardButton(text="Неделя", callback_data="dash:w"),
             InlineKeyboardButton(text="Сегодня", callback_data="dash:d"),
         ]
@@ -120,12 +121,42 @@ async def render_period(snapshot: dict) -> str:
     return "\n".join(parts)
 
 
+def _render_transfers(total: dict) -> str:
+    """Строка переводов за период: приход и расход отдельно.
+
+    Переводы не входят в расходы по категориям, поэтому показываем их явно:
+    они двигают дельту, но не категории.
+    """
+    transfer_in = total.get("transfer_in") or 0
+    transfer_out = total.get("transfer_out") or 0
+    moves = []
+    if transfer_in:
+        moves.append(f"＋{fmt_amount(transfer_in)}")
+    if transfer_out:
+        moves.append(f"－{fmt_amount(transfer_out)}")
+    if not moves:
+        return "Переводы: нет"
+    return "Переводы: " + " / ".join(moves)
+
+
 async def render_range(start, end, title: str) -> str:
     cats = await queries.expenses_by_category(start, end)
     total = await queries.totals(start, end)
-    return "\n".join([title, "",
-                      f"Расходы: {fmt_amount(total['expense'])}",
-                      views.render_categories(cats)])
+    return "\n".join([
+        title,
+        "",
+        f"Расходы: {fmt_amount(total['expense'])}",
+        views.render_categories(cats),
+        "",
+        _render_transfers(total),
+        views.render_balance(
+            total["income"],
+            total["expense"],
+            total.get("transfer_in", 0),
+            total.get("transfer_out", 0),
+            card_purchase=total.get("card_purchase", 0),
+        ),
+    ])
 
 
 @router.message(Command("dashboard"))

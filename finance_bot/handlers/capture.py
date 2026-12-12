@@ -2,6 +2,7 @@
 
 import logging
 from datetime import datetime, timedelta, timezone
+from decimal import ROUND_HALF_UP, Decimal
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Command
@@ -40,6 +41,19 @@ LLM_UNAVAILABLE_TEXT = (
     "сообщение суммой/категорией или используй /manual."
 )
 _awaiting_many_shot = False
+
+
+def fmt_saved_amount(value: Decimal | int | float) -> str:
+    """Сумма сохранённой операции с копейками: 1250.50 → «1 250,50₽».
+
+    В отличие от ``core.dashboard.fmt_amount`` копейки не теряются: именно
+    эту сумму пользователь только что записал. Целые рубли идут без «,00».
+    """
+    amount = Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    formatted = f"{amount:,.2f}".replace(",", " ").replace(".", ",")
+    if formatted.endswith(",00"):
+        formatted = formatted[:-3]
+    return f"{formatted}₽"
 
 
 def is_many_caption(caption: str | None) -> bool:
@@ -81,7 +95,7 @@ async def handle_llm_unavailable(
 
 
 def confirmation_text(op: dict, duplicate: bool = False) -> str:
-    amount = fmt_amount(op["amount"])
+    amount = fmt_saved_amount(op["amount"])
     if op["type"] == "перевод" and op.get("transfer_direction") == "in":
         amount = f"+{amount}"
     parts = [f"✅ Записал: {op['type']} {amount}"]
@@ -115,9 +129,10 @@ async def save_and_confirm(
         await save_subscription_and_confirm(message, parsed)
         return None
     if parsed["amount"] is None or parsed["amount"] <= 0:
-        amount = fmt_amount(parsed["amount"]) if parsed["amount"] else "?"
+        amount = fmt_saved_amount(parsed["amount"]) if parsed["amount"] else "?"
         sent = await message.reply(
-            "⚠️ Не разобрал уверенно — допиши вручную.\n"
+            "⚠️ Не разобрал уверенно.\n"
+            "Ответь на это сообщение: сумма и категория.\n"
             f"Понял так: {amount} / {parsed['type'] or '?'}"
         )
         await queries.create_pending_capture(
@@ -460,7 +475,7 @@ async def on_undo(callback: CallbackQuery) -> None:
         await callback.answer("Не нашёл удалённую операцию", show_alert=True)
         return
     view = _operation_view(restored)
-    text = f"✅ Вернул: {view['type']} {fmt_amount(view['amount'])}"
+    text = f"✅ Вернул: {view['type']} {fmt_saved_amount(view['amount'])}"
     if view["type"] != "перевод" and view.get("category"):
         text += f" · {view['category']}"
     if callback.message is not None:
@@ -492,6 +507,16 @@ def _consume_many_mode(caption: str | None) -> bool:
         _awaiting_many_shot = False
         return True
     return False
+
+
+def clear_list_mode() -> None:
+    """Снимает ожидание скриншота-списка после /list.
+
+    Режим живёт ровно одно следующее сообщение: фото/документ его
+    используют, любой другой текст или отмена — сбрасывают.
+    """
+    global _awaiting_many_shot
+    _awaiting_many_shot = False
 
 
 _pending_files: dict[int, dict] = {}
@@ -576,6 +601,7 @@ async def _process_file(
 
 @router.message(F.photo)
 async def on_photo(message: Message, bot: Bot) -> None:
+    many = _consume_many_mode(message.caption)
     if not llm.is_available():
         await message.reply(
             "Для разбора чека нужен OPENROUTER_API_KEY. "
@@ -589,7 +615,6 @@ async def on_photo(message: Message, bot: Bot) -> None:
             "Пришли чек меньшего размера."
         )
         return
-    many = _consume_many_mode(message.caption)
     source = "бот-список" if many else "бот-чек"
     repeat = await _confirm_repeat_file(message, photo.file_unique_id, {
         "file_id": photo.file_id,
@@ -607,6 +632,7 @@ async def on_photo(message: Message, bot: Bot) -> None:
 
 @router.message(F.document)
 async def on_document(message: Message, bot: Bot) -> None:
+    many = _consume_many_mode(message.caption)
     if not llm.is_available():
         await message.reply(
             "Для разбора чека нужен OPENROUTER_API_KEY. "
@@ -624,7 +650,6 @@ async def on_document(message: Message, bot: Bot) -> None:
             "Пришли чек меньшего размера."
         )
         return
-    many = _consume_many_mode(message.caption)
     source = "бот-список" if many else "бот-чек"
     repeat = await _confirm_repeat_file(message, doc.file_unique_id, {
         "file_id": doc.file_id,
@@ -676,6 +701,9 @@ def _has_card_tag(text: str | None) -> bool:
 
 @router.message(F.text)
 async def on_text(message: Message) -> None:
+    # Любой текст снимает ожидание скриншота-списка после /list: режим
+    # живёт ровно одно сообщение. Скриншот ловится раньше, в photo/document.
+    clear_list_mode()
     if await manual.handle_text(message):
         return
     today = effective_today()
@@ -736,3 +764,10 @@ async def on_text(message: Message) -> None:
         await save_subscription_and_confirm(message, parsed)
         return
     await save_and_confirm(message, parsed, source="бот-текст")
+
+
+@router.message()
+async def on_other_message(message: Message) -> None:
+    """Голос, стикер, видео и прочее — не скриншот: режим /list снимаем."""
+    clear_list_mode()
+

@@ -3,7 +3,12 @@ import { TKButton, TKCard, TKIcon, TKIconButton, TKProgress } from 'tg-mini-app-
 
 import { formatDay, formatMoney } from '../../format'
 import type { BudgetResponse } from '../../types'
-import { budgetRemainingLabel, budgetStatusColor, progressValue } from './overviewHelpers'
+import {
+  budgetRemainingLabel,
+  budgetStatusColor,
+  outsideSelectedSpent,
+  progressValue,
+} from './overviewHelpers'
 
 export function BudgetCard({
   budget,
@@ -16,6 +21,9 @@ export function BudgetCard({
   const categories = budget.categories || []
   const [categoriesOpen, setCategoriesOpen] = useState(false)
   const hasCategories = categories.length > 0
+  const outsideSpent = outsideSelectedSpent(budget)
+  const outsideValue =
+    outsideSpent !== null && Number(outsideSpent) > 0 ? outsideSpent : null
 
   function toggleCategories() {
     if (hasCategories) setCategoriesOpen((value) => !value)
@@ -67,7 +75,7 @@ export function BudgetCard({
               <div className="budget-value-row budget-overall-main">
                 <span className="budget-overall-label">Остаток</span>
                 <span className="budget-overall-value">
-                  <strong>{formatMoney(overall.spent)} из {formatMoney(overall.limit)}</strong>
+                  <strong>{formatMoney(overall.remaining)}</strong>
                   {hasCategories && (
                     <TKIcon
                       name="chevronDown"
@@ -78,16 +86,37 @@ export function BudgetCard({
                   )}
                 </span>
               </div>
+              <div className="budget-value-row budget-subvalue">
+                <span>Потрачено</span>
+                <strong>{formatMoney(overall.spent)} из {formatMoney(overall.limit)}</strong>
+              </div>
+              {outsideValue !== null && (
+                <div className="budget-value-row budget-subvalue">
+                  <span>Вне выбранных категорий</span>
+                  <strong>{formatMoney(outsideValue)}</strong>
+                </div>
+              )}
               <TKProgress
                 value={progressValue(overall.percent)}
                 label={`Общий бюджет: ${overall.percent}%`}
                 size="sm"
               />
+              {outsideValue !== null && (
+                <div className="budget-value-row budget-subvalue">
+                  <span>Остаток и процент считаются по выбранным категориям</span>
+                </div>
+              )}
             </div>
           ) : (
             <div className="budget-category-only">
               <span>Общий лимит не задан</span>
               <strong>{formatMoney(budget.selected_spent || '0')}</strong>
+              {outsideValue !== null && (
+                <>
+                  <span>Вне выбранных категорий</span>
+                  <strong>{formatMoney(outsideValue)}</strong>
+                </>
+              )}
             </div>
           )}
 

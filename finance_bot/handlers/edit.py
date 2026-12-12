@@ -38,6 +38,8 @@ async def _correct(message: Message, record: dict, context: str | None):
 
 @router.message(F.text, F.reply_to_message, F.reply_to_message.from_user.is_bot)
 async def on_correction(message: Message) -> None:
+    # Правка reply-ем — тоже текстовое сообщение: снимает режим списка.
+    capture.clear_list_mode()
     reply = message.reply_to_message
     op = await queries.get_by_tg_message_id(reply.message_id)
     if op is None:
@@ -115,7 +117,8 @@ async def on_correction(message: Message) -> None:
         await message.reply(f"⚠️ Не изменил операцию: {exc}")
         return
 
-    text = f"✏️ Исправил: {corrected['type']} {fmt_amount(corrected['amount'])}"
+    text = (f"✏️ Исправил: {corrected['type']} "
+            f"{capture.fmt_saved_amount(corrected['amount'])}")
     if corrected["type"] != "перевод" and corrected["category"]:
         text += f" · {corrected['category']}"
     if corrected["comment"]:

@@ -1,6 +1,7 @@
 from decimal import Decimal
 from types import SimpleNamespace
 
+from finance_bot.core.dates import effective_today
 from finance_bot.handlers import edit
 from finance_bot.services import llm
 
@@ -156,3 +157,36 @@ async def test_failed_delete_reply_has_no_undo_button(monkeypatch):
     await edit.on_correction(message)
 
     assert replies[0][1]["reply_markup"] is None
+
+
+async def test_correction_confirmation_keeps_kopecks(monkeypatch):
+    async def get_operation(_message_id):
+        return {"id": 8, "type": "расход", "amount": Decimal("10")}
+
+    async def correct(*_args, **_kwargs):
+        return {
+            "amount": Decimal("1250.50"),
+            "type": "расход",
+            "category": "Еда дома",
+            "comment": None,
+            "account": None,
+            "date": effective_today(),
+            "transfer_direction": None,
+        }
+
+    async def update(_op_id, _payload):
+        return None
+
+    async def set_message(_op_id, _message_id):
+        return None
+
+    message, replies = _reply_message("это еда 1250,50")
+    monkeypatch.setattr(edit.queries, "get_by_tg_message_id", get_operation)
+    monkeypatch.setattr(edit.queries, "update_operation", update)
+    monkeypatch.setattr(edit.queries, "set_tg_message_id", set_message)
+    monkeypatch.setattr(edit.llm, "correct_operation", correct)
+
+    await edit.on_correction(message)
+
+    assert "1 250,50₽" in replies[0][0]
+    assert "1 251" not in replies[0][0]
