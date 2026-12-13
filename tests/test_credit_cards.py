@@ -415,27 +415,21 @@ async def test_unknown_card_offers_a_way_back_to_the_cards(
     assert await queries.list_operations() == []
 
 
-async def test_parsed_card_without_tag_keeps_the_cards_button(
-    sqlite_database, monkeypatch
-):
-    from finance_bot import webapp
-
-    monkeypatch.setattr(webapp, "TMA_URL", "https://tma.example/app")
-    message = FakeMessage(42, "купил что-то без тега")
+async def test_parsed_card_without_tag_is_a_plain_expense(sqlite_database):
+    message = FakeMessage(42, "2637р Аптека Купил атомоксетин")
     result = await credit_cards.try_post_parsed_card(
         message,
         {
             "card_effect": "purchase",
             "date": date(2026, 11, 9),
-            "amount": Decimal("50"),
-            "category": "Прочее",
+            "amount": Decimal("2637"),
+            "category": "Аптека",
         },
         source="бот-текст",
     )
 
-    assert result == "posted"
-    button = message.markups[0].inline_keyboard[0][0]
-    assert button.web_app and "tab=debts" in button.web_app.url
+    assert result == "skip"
+    assert message.replies == []
     assert await queries.list_operations() == []
 
 

@@ -124,8 +124,8 @@ async def try_post_parsed_card(
 ) -> str:
     """Записывает покупку или погашение, которые уже разобрала модель.
 
-    «skip» — эффекта карты нет, вызывающий пишет обычную операцию.
-    «posted» — карта записана, повторно промолчала, или карты нет:
+    «skip» — эффекта карты нет или тег не назван, вызывающий пишет обычную операцию.
+    «posted» — карта записана, повторно промолчала, или тег назван, но карты нет:
     в последнем случае ответ уже отправлен, наличные повторно не пишутся.
     """
     effect = parsed.get("card_effect")
@@ -134,10 +134,7 @@ async def try_post_parsed_card(
 
     tag = _parsed_tag(parsed)
     if tag is None:
-        await message.reply(
-            _missing_card_text(""), reply_markup=_missing_card_markup()
-        )
-        return "posted"
+        return "skip"
     card = await queries.find_credit_card(tag)
     if card is None:
         await message.reply(_missing_card_text(tag), reply_markup=_missing_card_markup())
