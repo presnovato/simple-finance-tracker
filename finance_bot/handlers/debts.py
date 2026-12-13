@@ -158,10 +158,22 @@ async def _credit_payment(message: Message, intent: dict) -> None:
         return
     creditor = intent["creditor"] or "кредит"
     comment = intent["comment"] or f"Платёж по кредиту {creditor}"
-    active = await queries.list_debts("active")
+    debts = await queries.list_debts("active")
+    # Кредитные карты платят через покупку или погашение с тегом, не через этот путь.
+    active = [row for row in debts if row.get("kind") != "credit_card"]
     matches = _match_credits(intent["creditor"], active)
     exact = len(matches) == 1
     if not exact:
+        if not matches and _match_credits(
+            intent["creditor"],
+            [row for row in debts if row.get("kind") == "credit_card"],
+        ):
+            await message.reply(
+                f"⚠️ «{intent['creditor']}» — кредитная карта. Покупку или погашение "
+                "по ней запиши с тегом #кредитка_тег. Платёж "
+                f"{_money(intent['amount'])} не записан."
+            )
+            return
         candidates = matches or active
         if not candidates:
             await message.reply(

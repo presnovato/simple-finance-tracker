@@ -307,6 +307,30 @@ async def test_ambiguous_credit_waits_for_button(monkeypatch, writes):
     assert "1 250,50₽" in message.edits[-1]
 
 
+async def test_credit_card_is_not_offered_as_loan_payment(monkeypatch, writes):
+    active = [
+        {"id": 1, "creditor": "Альфа Банк", "loan_name": None, "kind": "loan"},
+        {"id": 3, "creditor": "Озон", "loan_name": None, "kind": "credit_card"},
+    ]
+
+    async def list_debts(_status=None):
+        return active
+
+    async def extract_debt_intent(_text, _today):
+        return _intent(creditor="Озон")
+
+    monkeypatch.setattr(debts_handler.queries, "list_debts", list_debts)
+    monkeypatch.setattr(debts_handler.llm, "extract_debt_intent", extract_debt_intent)
+
+    message = FakeMessage("Кредитка Озон 5848р Техника")
+    assert await debts_handler.try_handle_debt_message(message, TODAY) is True
+
+    assert writes["insert"] == []
+    assert "кредитная карта" in message.replies[-1]
+    assert "#кредитка_тег" in message.replies[-1]
+    assert not message.reply_markups or message.reply_markups[-1] is None
+
+
 async def test_ambiguous_personal_repayment_waits_for_button(monkeypatch, writes):
     active = [
         {"id": 10, "person": "Вася", "direction": "owed_to_me"},
