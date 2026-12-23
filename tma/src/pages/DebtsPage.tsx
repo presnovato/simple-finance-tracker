@@ -234,8 +234,8 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
       }))
     }
 
-    const currentBalance = Number(summary?.total_balance ?? 0)
-    const monthlyPayment = activeCredits.reduce((total, debt) => (
+    const currentBalance = Number(summary?.total_balance ?? 0) - Number(summary?.card_balance ?? 0)
+    const monthlyPayment = activeCredits.filter((debt) => debt.kind !== 'credit_card').reduce((total, debt) => (
       total + Math.max(0, Number(debt.next_payment_amount ?? debt.min_payment ?? 0))
     ), 0)
     if (!Number.isFinite(currentBalance) || currentBalance <= 0 || monthlyPayment <= 0) return []

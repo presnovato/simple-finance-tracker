@@ -444,3 +444,40 @@ async def test_unknown_card_keeps_plain_text_without_tma(
     assert await credit_cards.try_handle_credit_card(message) is True
     assert message.markups == [None]
     assert any("Нет активной карты" in reply for reply in message.replies)
+
+async def test_manual_card_and_inconsistent_income(sqlite_database, monkeypatch):
+    from finance_bot.services.operations import create_operation
+
+    day = date(2026, 11, 10)
+    await balance_service.set_anchor(Decimal("10000"), date(2026, 11, 1))
+    card = await queries.insert_debt(
+        creditor="Альфа", principal=Decimal("0"), rate=None,
+        min_payment=None, priority=None, due_date=None,
+        kind="credit_card", card_tag="альфа",
+    )
+    fields = dict(op_date=day, amount=Decimal("3000"), account=None,
+                  transfer_direction=None, source="бот-ручной")
+    await create_operation(**fields, type_="расход", category="Еда дома",
+                           comment="#кредитка_альфа")
+    assert await _cash() == Decimal("10000")
+    assert (await queries.get_debt(card["id"]))["balance"] == Decimal("3000")
+    with pytest.raises(queries.DebtPaymentError):
+        await create_operation(**fields, type_="доход", category="Зарплата",
+                               comment="погашение #кредитка_альфа")
+    await queries.adjust_debt_balance(card["id"], Decimal("0"), day)
+    assert (await queries.get_debt(card["id"]))["status"] == "active"
+
+    from finance_bot.handlers import edit
+
+    draft = dict(card_effect="purchase", card_tag="альфа")
+    async def pending(*args):
+        return dict(draft=draft, source="бот-фото")
+    async def correct(*args):
+        return dict(amount=Decimal("1000"), type="расход", category="Еда дома", date=day)
+    monkeypatch.setattr(queries, "get_pending_capture", pending)
+    monkeypatch.setattr(edit, "_correct", correct)
+    message = FakeMessage(100, "1000")
+    message.reply_to_message = SimpleNamespace(message_id=99, text="?", caption=None)
+    await edit.on_correction(message)
+    assert (await queries.get_debt(card["id"]))["balance"] == Decimal("1000")
+    assert await _cash() == Decimal("10000")

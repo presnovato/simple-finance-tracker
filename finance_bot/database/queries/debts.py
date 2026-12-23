@@ -311,6 +311,18 @@ async def record_debt_payment(
                 principal_amount if principal_amount is not None else Decimal("0")
             )
             new_balance = debt["balance"] - applied_principal
+            schedule_base_date = debt.get("schedule_base_date")
+            schedule_base_payment_id = debt.get("schedule_base_payment_id")
+            if debt.get("schedule_manual") or schedule_base_payment_id is None:
+                previous = await conn.fetchrow(
+                    """
+                    SELECT COALESCE(MAX(id), 0) AS max_id
+                    FROM debt_payments WHERE debt_id = ?
+                    """,
+                    debt_id,
+                )
+                schedule_base_date = _date_value(debt.get("next_payment_date"))
+                schedule_base_payment_id = int(previous["max_id"]) if previous else 0
             next_payment_date = _next_payment_after(debt, payment_type, pay_date)
             await conn.execute(
                 """
@@ -332,13 +344,19 @@ async def record_debt_payment(
                 UPDATE debts
                 SET balance = ?,
                     next_payment_date = ?,
-                    status = CASE WHEN ? <= 0 THEN 'closed' ELSE 'active' END
+                    status = CASE WHEN ? <= 0 THEN 'closed' ELSE 'active' END,
+                    schedule_base_date = ?,
+                    schedule_base_payment_id = ?,
+                    schedule_manual = 0,
+                    schedule_token = schedule_token + 1
                 WHERE id = ?
                 RETURNING *
                 """,
                 balance_cents,
                 _date_value(next_payment_date),
                 balance_cents,
+                schedule_base_date,
+                schedule_base_payment_id,
                 debt_id,
             )
             if row is None:
@@ -412,6 +430,18 @@ async def create_debt_payment(
                     raise DebtPaymentError(
                         "часть платежа в тело не может быть больше остатка"
                     )
+            schedule_base_date = debt.get("schedule_base_date")
+            schedule_base_payment_id = debt.get("schedule_base_payment_id")
+            if debt.get("schedule_manual") or schedule_base_payment_id is None:
+                previous = await conn.fetchrow(
+                    """
+                    SELECT COALESCE(MAX(id), 0) AS max_id
+                    FROM debt_payments WHERE debt_id = ?
+                    """,
+                    debt_id,
+                )
+                schedule_base_date = _date_value(debt.get("next_payment_date"))
+                schedule_base_payment_id = int(previous["max_id"]) if previous else 0
             next_payment_date = _next_payment_after(debt, payment_type, pay_date)
             payment_label = (
                 "Досрочное погашение" if payment_type == "early" else "Платёж"
@@ -458,13 +488,19 @@ async def create_debt_payment(
                 UPDATE debts
                 SET balance = ?,
                     next_payment_date = ?,
-                    status = CASE WHEN ? <= 0 THEN 'closed' ELSE 'active' END
+                    status = CASE WHEN ? <= 0 THEN 'closed' ELSE 'active' END,
+                    schedule_base_date = ?,
+                    schedule_base_payment_id = ?,
+                    schedule_manual = 0,
+                    schedule_token = schedule_token + 1
                 WHERE id = ?
                 RETURNING *
                 """,
                 to_cents(new_balance),
                 _date_value(next_payment_date),
                 to_cents(new_balance),
+                schedule_base_date,
+                schedule_base_payment_id,
                 debt_id,
             )
             if row is None:
@@ -520,7 +556,7 @@ async def adjust_debt_balance(
                 """
                 UPDATE debts
                 SET balance = ?,
-                    status = CASE WHEN ? <= 0 THEN 'closed' ELSE 'active' END
+                    status = CASE WHEN kind = 'loan' AND ? <= 0 THEN 'closed' ELSE 'active' END
                 WHERE id = ?
                 RETURNING *
                 """,

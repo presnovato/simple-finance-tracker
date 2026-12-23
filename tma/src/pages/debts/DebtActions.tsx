@@ -35,6 +35,9 @@ export function DebtActions({
       {active && onAdjust && <TKButton full variant="surface" onClick={() => onTransition(onAdjust)}>Уточнить остаток</TKButton>}
       <TKButton full variant="surface" onClick={() => onTransition(onHistory)}>История</TKButton>
       {!archived && <TKButton full variant="surface" onClick={() => onTransition(onArchive)}>В архив</TKButton>}
+      {hasHistory && target.kind === 'credit' && target.debt.kind === 'credit_card' && (
+        <small>Карту с операциями можно только архивировать. Удалённые операции можно восстановить.</small>
+      )}
       {!hasHistory && (
         <TKButton full variant="destructive" onClick={onDelete}>Удалить запись</TKButton>
       )}

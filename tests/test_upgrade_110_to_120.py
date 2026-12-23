@@ -615,7 +615,10 @@ async def test_populated_110_database_upgrades_to_120_and_reopens_cleanly(
         )
         assert [
             (row["version"], row["name"]) for row in migrations
-        ] == list(MIGRATION_NAMES_110) + [(12, "credit_cards")]
+        ] == list(MIGRATION_NAMES_110) + [
+            (12, "credit_cards"),
+            (13, "loan_payment_schedule"),
+        ]
         for version, _ in MIGRATION_NAMES_110:
             applied_at = next(
                 row["applied_at"]
@@ -678,6 +681,7 @@ async def test_populated_110_database_upgrades_to_120_and_reopens_cleanly(
         current_object_names = {row["name"] for row in objects}
         assert current_object_names - legacy_object_names == {
             "card_movements", "idx_debts_card_tag",
+            "trg_debts_schedule_manual",
         }
         assert legacy_object_names <= current_object_names
 
@@ -738,6 +742,7 @@ async def test_populated_110_database_upgrades_to_120_and_reopens_cleanly(
     assert len(snapshot_paths) == 1
     snapshot_path = snapshot_paths[0]
     assert _integrity(snapshot_path) == ([("ok",)], [])
+    assert "trg_debts_schedule_manual" not in {row[1] for row in _schema_objects(snapshot_path)}
     snapshot_dump = _dump_database(snapshot_path)
     for table, legacy_info in legacy_dump.items():
         assert snapshot_dump[table]["columns"] == legacy_info["columns"]
@@ -768,7 +773,7 @@ async def test_populated_110_database_upgrades_to_120_and_reopens_cleanly(
             versions = await pool.fetch(
                 "SELECT version FROM schema_migrations ORDER BY version"
             )
-            assert [row["version"] for row in versions] == list(range(1, 13))
+            assert [row["version"] for row in versions] == list(range(1, 14))
             assert (await queries.get_debt(1))["kind"] == "loan"
             assert (await queries.get_debt(1))["card_tag"] is None
             recreated = await queries.get_debt(new_card["id"])

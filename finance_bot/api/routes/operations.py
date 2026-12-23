@@ -6,7 +6,6 @@ from finance_bot.api import schemas
 from finance_bot.api.context import BUDGET_BOT_KEY
 from finance_bot.config import OPERATION_TYPES
 from finance_bot.core.dates import effective_today
-from finance_bot.core.credit_cards import parse_credit_card_command
 from finance_bot.database import queries
 from finance_bot.services import budget as budget_service
 from finance_bot.services import operations as operation_service
@@ -87,21 +86,6 @@ async def operations(request: web.Request) -> web.Response:
     })
 
 
-def _card_command(fields: dict) -> dict | None:
-    comment = fields.get("comment") or ""
-    if "#кредитка_" not in comment.casefold():
-        return None
-    amount = fields["amount"]
-    bare = parse_credit_card_command(f"{amount} {comment}")
-    if bare and bare["status"] == "repayment":
-        return bare
-    category = fields.get("category") or ""
-    full = parse_credit_card_command(f"{category} {amount} {comment}")
-    if full and full["status"] != "clarify":
-        return full
-    return bare
-
-
 async def create_operation(request: web.Request) -> web.Response:
     idempotency_key = request.headers.get("Idempotency-Key")
     if idempotency_key:
@@ -114,26 +98,11 @@ async def create_operation(request: web.Request) -> web.Response:
         fields = schemas.operation_create(
             await request.json(), effective_today()
         )
-        command = _card_command(fields)
-        if command is not None:
-            if command["status"] == "clarify":
-                return _error(
-                    "Тег карты не определяет покупку или погашение. "
-                    "Укажи категорию покупки или слово «погашение».", 409,
-                )
-            card = await queries.find_credit_card(command["tag"])
-            if card is None:
-                return _error(f"нет активной карты #кредитка_{command['tag']}", 404)
-            operation, _ = await queries.post_card_operation(
-                debt_id=card["id"], effect=command["status"],
-                amount=fields["amount"], op_date=fields["op_date"],
-                category=command.get("category"), comment=fields.get("comment"),
-                source="tma-карта",
-            )
-        else:
-            operation, _ = await operation_service.create_operation(
-                **fields, source="tma-ручной",
-            )
+        operation, _ = await operation_service.create_operation(
+            **fields, source="tma-ручной",
+        )
+    except operation_service.MissingCard as exc:
+        return _error(str(exc), 404)
     except queries.DebtPaymentError as exc:
         return _error(str(exc), 409)
     except (schemas.ValidationError, ValueError) as exc:

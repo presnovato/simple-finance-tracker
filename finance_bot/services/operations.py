@@ -3,7 +3,12 @@
 from datetime import date
 from decimal import Decimal
 
+from finance_bot.core.credit_cards import parse_credit_card_command
 from finance_bot.database import queries
+
+
+class MissingCard(ValueError):
+    pass
 
 
 async def create_operation(
@@ -24,6 +29,27 @@ async def create_operation(
         duplicate_id = await queries.find_possible_duplicates(
             op_date, amount, type_, category
         )
+
+    if comment and "#кредитка_" in comment.casefold():
+        command = parse_credit_card_command(f"{amount} {comment}")
+        if command and command["status"] == "repayment":
+            # Older TMA clients submit repayments as uncategorized expenses.
+            if not ((type_ == "перевод" and transfer_direction == "out")
+                    or (type_ == "расход" and category == "Прочее")):
+                raise queries.DebtPaymentError("Для погашения выбери исходящий перевод")
+        else:
+            command = parse_credit_card_command(f"{category or ''} {amount} {comment}")
+            if not command or command["status"] != "purchase" or type_ != "расход" or not category:
+                raise queries.DebtPaymentError("Проверь тег карты, тип операции и категорию")
+        card = await queries.find_credit_card(command["tag"])
+        if card is None:
+            raise MissingCard(f"нет активной карты #кредитка_{command['tag']}")
+        operation, _ = await queries.post_card_operation(
+            debt_id=card["id"], effect=command["status"], amount=amount,
+            op_date=op_date, category=command["category"], comment=comment,
+            source="tma-карта" if source == "tma-ручной" else source,
+        )
+        return operation, duplicate_id
 
     operation_id = await queries.insert_operation(
         op_date=op_date,

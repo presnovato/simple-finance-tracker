@@ -11,6 +11,8 @@ from pathlib import Path
 
 import aiosqlite
 
+from .schema import SCHEDULE_TRIGGER
+
 logger = logging.getLogger(__name__)
 
 
@@ -352,6 +354,24 @@ async def _migrate_credit_cards(conn: aiosqlite.Connection) -> None:
     )
 
 
+async def _migrate_loan_payment_schedule(conn: aiosqlite.Connection) -> None:
+    """Состояние расписания для пересчёта после правок связанных платежей."""
+    await _ensure_column(conn, "debts", "schedule_base_date", "schedule_base_date TEXT")
+    await _ensure_column(
+        conn, "debts", "schedule_base_payment_id",
+        "schedule_base_payment_id INTEGER",
+    )
+    await _ensure_column(
+        conn, "debts", "schedule_manual",
+        "schedule_manual INTEGER NOT NULL DEFAULT 0",
+    )
+    await _ensure_column(
+        conn, "debts", "schedule_token",
+        "schedule_token INTEGER NOT NULL DEFAULT 0",
+    )
+    await conn.execute(SCHEDULE_TRIGGER)
+
+
 _MIGRATIONS = (
     (1, "legacy_columns", _migrate_legacy_columns),
     (2, "indexes_after_columns", _migrate_indexes),
@@ -365,6 +385,7 @@ _MIGRATIONS = (
     (10, "balance_snapshots", _migrate_balance_snapshots),
     (11, "subscription_billing_day", _migrate_subscription_billing_day),
     (12, "credit_cards", _migrate_credit_cards),
+    (13, "loan_payment_schedule", _migrate_loan_payment_schedule),
 )
 
 

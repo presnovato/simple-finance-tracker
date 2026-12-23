@@ -66,11 +66,10 @@ async def on_correction(message: Message) -> None:
             )
             return
 
-        await capture.save_and_confirm(
-            message,
-            corrected,
-            pending["source"],
-        )
+        for key in ("card_tag", "card_effect"):
+            if not corrected.get(key) and pending["draft"].get(key):
+                corrected[key] = pending["draft"][key]
+        await capture._save_parsed_or_card(message, corrected, pending["source"])
         await queries.delete_pending_capture(reply.message_id)
         return
 

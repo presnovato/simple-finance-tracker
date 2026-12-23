@@ -22,7 +22,7 @@ async def _set_card_balance(conn, debt_id: int, new_balance: int) -> None:
         raise DebtPaymentError("погашение больше текущего долга карты")
     updated = await conn.fetchrow(
         """
-        UPDATE debts SET balance = ?
+        UPDATE debts SET balance = ?, status = 'active'
         WHERE id = ? AND kind = 'credit_card'
         RETURNING id
         """,
@@ -295,6 +295,64 @@ async def _apply_debt_principal(conn, debt_id: int, principal_cents: int) -> Non
     )
 
 
+def _schedule_date(value) -> date | None:
+    if value is None or isinstance(value, date):
+        return value
+    return date.fromisoformat(str(value))
+
+
+async def _recompute_loan_schedule(conn, debt_id: int) -> None:
+    """Пересобирает next_payment_date из якоря и активных платежей.
+
+    Ручную дату, помеченную триггером, не трогаем. Досрочные платежи и
+    платёжный день учитываются тем же правилом, что и при внесении платежа.
+    """
+    debt = await conn.fetchrow("SELECT * FROM debts WHERE id = ?", debt_id)
+    if debt is None or debt["kind"] == "credit_card":
+        return
+    if debt["schedule_manual"]:
+        return
+    if debt["schedule_base_payment_id"] is None:
+        return
+    from .debts import _next_payment_after
+
+    scheduled = _schedule_date(debt["schedule_base_date"])
+    base_payment_id = int(debt["schedule_base_payment_id"])
+    payment_day = debt["payment_day"]
+    rows = await conn.fetch(
+        """
+        SELECT id, pay_date, payment_type
+        FROM debt_payments
+        WHERE debt_id = ? AND kind = 'payment' AND voided = 0 AND id > ?
+        ORDER BY id
+        """,
+        debt_id,
+        base_payment_id,
+    )
+    context = {"next_payment_date": scheduled, "payment_day": payment_day}
+    for payment in rows:
+        scheduled = _next_payment_after(
+            context,
+            payment["payment_type"] or "regular",
+            _schedule_date(payment["pay_date"]),
+        )
+        context["next_payment_date"] = scheduled
+        if scheduled is None:
+            break
+    if _schedule_date(debt["next_payment_date"]) == scheduled:
+        return
+    await conn.execute(
+        """
+        UPDATE debts
+        SET next_payment_date = ?,
+            schedule_token = schedule_token + 1
+        WHERE id = ?
+        """,
+        scheduled.isoformat() if scheduled is not None else None,
+        debt_id,
+    )
+
+
 async def _release_linked_credit_payments(conn, op_id: int, *, void: bool) -> None:
     """Снимает влияние платежа. void оставляет строку для восстановления."""
     rows = await conn.fetch(
@@ -305,6 +363,7 @@ async def _release_linked_credit_payments(conn, op_id: int, *, void: bool) -> No
         """,
         op_id,
     )
+    affected: set[int] = set()
     for payment in rows:
         principal = payment["principal_amount"]
         if not payment["voided"] and principal:
@@ -318,6 +377,10 @@ async def _release_linked_credit_payments(conn, op_id: int, *, void: bool) -> No
             await conn.execute(
                 "DELETE FROM debt_payments WHERE id = ?", payment["id"]
             )
+        if not payment["voided"]:
+            affected.add(int(payment["debt_id"]))
+    for debt_id in affected:
+        await _recompute_loan_schedule(conn, debt_id)
 
 
 async def _reapply_voided_credit_payments(conn, op_id: int) -> None:
@@ -329,6 +392,7 @@ async def _reapply_voided_credit_payments(conn, op_id: int) -> None:
         """,
         op_id,
     )
+    affected: set[int] = set()
     for payment in rows:
         principal = payment["principal_amount"]
         if principal:
@@ -337,6 +401,9 @@ async def _reapply_voided_credit_payments(conn, op_id: int) -> None:
             "UPDATE debt_payments SET voided = 0 WHERE id = ?",
             payment["id"],
         )
+        affected.add(int(payment["debt_id"]))
+    for debt_id in affected:
+        await _recompute_loan_schedule(conn, debt_id)
 
 
 async def _sync_linked_credit_payment(conn, op_id: int, updates: dict) -> None:
@@ -349,12 +416,13 @@ async def _sync_linked_credit_payment(conn, op_id: int, updates: dict) -> None:
         return
     rows = await conn.fetch(
         """
-        SELECT id, amount, principal_amount, voided
+        SELECT id, debt_id, amount, principal_amount, voided
         FROM debt_payments
         WHERE operation_id = ? AND kind = 'payment'
         """,
         op_id,
     )
+    affected: set[int] = set()
     for payment in rows:
         if payment["voided"]:
             continue
@@ -384,3 +452,7 @@ async def _sync_linked_credit_payment(conn, op_id: int, updates: dict) -> None:
             *values,
             payment["id"],
         )
+        if "op_date" in updates:
+            affected.add(int(payment["debt_id"]))
+    for debt_id in affected:
+        await _recompute_loan_schedule(conn, debt_id)
