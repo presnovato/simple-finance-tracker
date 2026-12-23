@@ -93,7 +93,7 @@ export function HistoryFilterSheets({
             </div>
             <div className="history-category-options">
               <TKChip selected={needsReview} onClick={onToggleNeedsReview}>
-                ⚠ Проверить
+                На проверке
               </TKChip>
               <TKChip selected={categoryNull} onClick={onToggleCategoryNull}>
                 Без категории

@@ -38,3 +38,20 @@ async def test_configure_commands_failure_does_not_crash_startup():
             raise RuntimeError("network")
 
     await start.configure_commands(BrokenBot())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("url", ["", "https://example.org/app?source=bot"])
+async def test_start_history_link(monkeypatch, url):
+    from unittest.mock import AsyncMock
+
+    from finance_bot import webapp
+
+    monkeypatch.setattr(webapp, "TMA_URL", url)
+    message = AsyncMock()
+    await start.cmd_start(message)
+    markup = message.answer.await_args.kwargs["reply_markup"]
+    if url:
+        assert markup.inline_keyboard[0][0].web_app.url == f"{url}&tab=history"
+    else:
+        assert markup is None

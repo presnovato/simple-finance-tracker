@@ -33,13 +33,12 @@ export function BudgetCard({
     <TKCard className="overview-budget-card">
       <div className="budget-heading">
         <div>
-          <span className="eyebrow">Недельный бюджет</span>
-          <h2>Лимиты расходов</h2>
+          <h2>Недельный бюджет</h2>
           <span className="budget-week-label">
             {formatDay(budget.week_start)} — {formatDay(budget.week_end)}
           </span>
         </div>
-        {budget.is_current && (
+        {budget.is_current && budget.configured && (
           <TKIconButton
             size="md"
             variant="surface"
@@ -52,7 +51,7 @@ export function BudgetCard({
 
       {!budget.configured ? (
         <div className="budget-empty">
-          <p>Бюджет ещё не создан. Задай общий недельный лимит; категории и их лимиты можно добавить по желанию.</p>
+          <p>Задай лимит на неделю. Лимиты по категориям можно добавить позже.</p>
           {budget.is_current && <TKButton variant="filled" onClick={onConfigure}>Настроить бюджет</TKButton>}
         </div>
       ) : (

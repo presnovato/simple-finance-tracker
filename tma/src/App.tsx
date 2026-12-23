@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { TKProvider } from 'tg-mini-app-uikit'
+import { TKButton, TKProvider, TKSheet } from 'tg-mini-app-uikit'
 import { getCryptoOverviewVisibility } from './api'
 import { isCryptoOverviewVisible, setCryptoOverviewVisible } from './crypto'
 import { haptic } from './telegram'
@@ -39,6 +39,10 @@ export default function App() {
   const [presetVersion, setPresetVersion] = useState(0)
   const [cryptoVisible, setCryptoVisible] = useState(() => isCryptoOverviewVisible())
   const [upcomingFocus, setUpcomingFocus] = useState<UpcomingFocus | null>(null)
+  const [createRequest, setCreateRequest] = useState(0)
+  const [pendingCreateTab, setPendingCreateTab] = useState<Tab | null>(null)
+  const [debtCreateChoice, setDebtCreateChoice] = useState(false)
+  const [debtCreateKind, setDebtCreateKind] = useState<'credit' | 'personal'>('credit')
 
   useEffect(() => {
     let active = true
@@ -56,9 +60,17 @@ export default function App() {
     if (!cryptoVisible && tab === 'crypto') setTab('overview')
   }, [cryptoVisible, tab])
 
+  useEffect(() => {
+    if (pendingCreateTab === tab) {
+      setCreateRequest((value) => value + 1)
+      setPendingCreateTab(null)
+    }
+  }, [pendingCreateTab, tab])
+
   const selectTab = (next: Tab) => {
     if (next === 'crypto' && !cryptoVisible) return
     haptic()
+    if (tab === 'history' && next !== tab) setHistoryPreset({})
     setUpcomingFocus(null)
     setTab(next)
   }
@@ -69,6 +81,25 @@ export default function App() {
     setTab(kind === 'subscription' ? 'subs' : 'debts')
   }
 
+  const create = () => {
+    if (tab === 'overview') {
+      setHistoryPreset({})
+      setPresetVersion((value) => value + 1)
+      setPendingCreateTab('history')
+      setTab('history')
+    } else if (tab === 'debts') {
+      setDebtCreateChoice(true)
+    } else {
+      setCreateRequest((value) => value + 1)
+    }
+  }
+
+  const createDebt = (kind: 'credit' | 'personal') => {
+    setDebtCreateKind(kind)
+    setDebtCreateChoice(false)
+    setCreateRequest((value) => value + 1)
+  }
+
   const openHistory = (preset: HistoryPreset) => {
     setHistoryPreset(preset)
     setPresetVersion((value) => value + 1)
@@ -77,20 +108,32 @@ export default function App() {
 
   return (
     <TKProvider theme="dark" accent={ACCENT} className="app-shell">
-      <div className="app-content">
+      <div key={tab} className="app-content">
         <Suspense fallback={<div className="page-state">Открываю раздел…</div>}>
           {tab === 'overview' && (
             <OverviewPage
+              onRestoreCrypto={cryptoVisible ? undefined : setCryptoVisible}
               openHistory={openHistory}
               openUpcoming={openUpcoming}
             />
           )}
-          {tab === 'history' && <HistoryPage preset={historyPreset} presetVersion={presetVersion} />}
-          {tab === 'debts' && <DebtsPage focus={upcomingFocus} />}
-          {tab === 'crypto' && <CryptoPage onOverviewVisibilityChange={setCryptoVisible} />}
-          {tab === 'subs' && <SubscriptionsPage focus={upcomingFocus} />}
+          {tab === 'history' && <HistoryPage preset={historyPreset} presetVersion={presetVersion} createRequest={createRequest} />}
+          {tab === 'debts' && <DebtsPage focus={upcomingFocus} createRequest={createRequest} createKind={debtCreateKind} />}
+          {tab === 'crypto' && <CryptoPage onOverviewVisibilityChange={setCryptoVisible} createRequest={createRequest} />}
+          {tab === 'subs' && <SubscriptionsPage focus={upcomingFocus} createRequest={createRequest} />}
         </Suspense>
       </div>
+
+      <button className="add-fab" type="button" aria-label="Добавить" onClick={create}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+      </button>
+
+      <TKSheet open={debtCreateChoice} onClose={() => setDebtCreateChoice(false)} title="Что добавить">
+        <div className="add-choice-list">
+          <TKButton full variant="filled" onClick={() => createDebt('credit')}>Кредит или рассрочку</TKButton>
+          <TKButton full variant="tonal" onClick={() => createDebt('personal')}>Личный долг</TKButton>
+        </div>
+      </TKSheet>
 
       <nav className={`bottom-tabs ${cryptoVisible ? '' : 'bottom-tabs--four'}`} aria-label="Разделы приложения">
         {tabs.filter((item) => item.id !== 'crypto' || cryptoVisible).map((item) => (

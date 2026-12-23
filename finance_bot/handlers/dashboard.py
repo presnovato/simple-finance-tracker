@@ -32,7 +32,7 @@ def _keyboard(month_offset: int | None) -> InlineKeyboardMarkup:
             InlineKeyboardButton(text="Неделя", callback_data="dash:w"),
             InlineKeyboardButton(text="Сегодня", callback_data="dash:d"),
         ]
-        rows = [row]
+        rows = [row[:2], row[2:]]
         if TMA_URL:
             rows.append([InlineKeyboardButton(
                 text="📊 Открыть дашборд", web_app=WebAppInfo(url=TMA_URL)
@@ -45,13 +45,16 @@ def _keyboard(month_offset: int | None) -> InlineKeyboardMarkup:
             text=f"◀ {MONTHS_RU[prev_start.month - 1].capitalize()}",
             callback_data=f"dash:m:{month_offset - 1}",
         ),
-        InlineKeyboardButton(text="Неделя", callback_data="dash:w"),
-        InlineKeyboardButton(text="Сегодня", callback_data="dash:d"),
     ]
     if month_offset < 0:
+        next_start, _ = month_bounds(effective_today(), month_offset + 1)
         row.append(InlineKeyboardButton(
-            text="▶", callback_data=f"dash:m:{month_offset + 1}"))
-    rows = [row]
+            text=f"{MONTHS_RU[next_start.month - 1].capitalize()} ▶",
+            callback_data=f"dash:m:{month_offset + 1}"))
+    rows = [row, [
+        InlineKeyboardButton(text="Неделя", callback_data="dash:w"),
+        InlineKeyboardButton(text="Сегодня", callback_data="dash:d"),
+    ]]
     if TMA_URL:
         rows.append([InlineKeyboardButton(
             text="📊 Открыть дашборд", web_app=WebAppInfo(url=TMA_URL)

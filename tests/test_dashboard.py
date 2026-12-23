@@ -192,3 +192,12 @@ async def test_month_button_opens_current_month(sqlite_database, monkeypatch):
     assert any(b.text == "Неделя" for row in month_markup.inline_keyboard for b in row)
     assert callback.answered
 
+
+
+def test_dashboard_month_navigation_labels(monkeypatch):
+    monkeypatch.setattr(dashboard_handlers, "effective_today", lambda: date(2026, 1, 10))
+    rows = dashboard_handlers._keyboard(-1).inline_keyboard
+    assert [(button.text, button.callback_data) for button in rows[0]] == [
+        ("◀ Ноябрь", "dash:m:-2"), ("Январь ▶", "dash:m:0"),
+    ]
+    assert [button.callback_data for button in rows[1]] == ["dash:w", "dash:d"]

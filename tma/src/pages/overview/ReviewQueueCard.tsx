@@ -6,10 +6,9 @@ export function ReviewQueueCard({ count, onOpen }: { count: number; onOpen: () =
     <TKCard className="overview-review-card">
       <div className="chart-heading">
         <div>
-          <span className="eyebrow">Проверка</span>
-          <h2>На ожидании проверки: {count}</h2>
+          <h2>К проверке · {count}</h2>
         </div>
-        <TKButton size="sm" variant="tonal" onClick={onOpen}>Открыть</TKButton>
+        <TKButton size="sm" variant="tonal" onClick={onOpen}>Проверить</TKButton>
       </div>
     </TKCard>
   )

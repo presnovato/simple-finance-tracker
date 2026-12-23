@@ -17,20 +17,20 @@ export function LiquidityMetricTile({
   return (
     <div className="metric-tile liquidity-tile">
       <div className="metric-tile-heading">
-        <span className="metric-label">Ликвидность</span>
+        <span className="metric-label">На руках</span>
         <span className="metric-action">
           <TKIconButton
             size="sm"
             variant="plain"
             icon="edit"
-            label={hasAnchor ? 'Изменить деньги на руках' : 'Задать деньги на руках'}
+            label={hasAnchor ? 'Изменить начальный остаток' : 'Задать начальный остаток'}
             onClick={onOpen}
           />
         </span>
       </div>
       <strong className="metric-value">{hasAnchor ? formatMoney(balance!.amount!) : '—'}</strong>
       <span className="metric-note">
-        {hasAnchor ? `Якорь на ${formatDay(balance!.anchor_date!)}` : 'Задай исходный остаток'}
+        {hasAnchor ? `Остаток задан на ${formatDay(balance!.anchor_date!)}` : 'Задай исходный остаток'}
       </span>
       {error && <span className="metric-error">{error}</span>}
     </div>
