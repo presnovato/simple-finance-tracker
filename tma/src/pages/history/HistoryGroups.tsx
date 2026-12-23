@@ -61,7 +61,7 @@ export function HistoryGroups({
                     <TKCell
                       className={`operation-cell${operation.needs_review ? ' needs-review' : ''}`}
                       title={operation.comment || operation.category || 'Без описания'}
-                      subtitle={[operation.note ? '📝' : null, operation.category, transferLabel, operation.type].filter(Boolean).join(' · ')}
+                      subtitle={[operation.note ? '📝' : null, operation.comment ? operation.category : null, transferLabel, operation.card_effect === 'purchase' ? `Покупка · #кредитка_${operation.card_tag}` : operation.card_effect === 'repayment' ? `Погашение карты · #кредитка_${operation.card_tag}` : null, operation.type].filter(Boolean).join(' · ')}
                       onClick={() => onOpen(operation)}
                       value={<b className={`operation-amount ${operation.type}`} style={{ color }}>{sign}{formatMoney(operation.amount)}</b>}
                     />
@@ -76,7 +76,7 @@ export function HistoryGroups({
       {!loading && !items.length && (
         <TKEmptyState
           title={hasFilters ? 'Ничего не найдено' : 'История пока пуста'}
-          text={hasFilters ? 'Измени или сбрось фильтры.' : 'Добавь первую операцию кнопкой выше или через бота.'}
+          text={hasFilters ? 'Измени или сбрось фильтры.' : 'Нажми «+ Операция» или отправь боту «такси 450».'}
         />
       )}
 

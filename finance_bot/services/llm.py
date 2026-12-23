@@ -96,13 +96,37 @@ def is_available() -> bool:
     return bool(OPENROUTER_API_KEY.strip())
 
 
-def build_extract_prompt(today: date) -> str:
+def _card_prompt(cards: list[dict] | None) -> str:
+    """Список активных карт и правила, когда ставить card_tag / card_effect."""
+    listed: list[str] = []
+    for card in cards or []:
+        tag = str(card.get("tag") or card.get("card_tag") or "").strip().lstrip("#")
+        creditor = str(card.get("creditor") or "").strip()
+        if tag:
+            listed.append(f"{tag} — {creditor}" if creditor else tag)
+    if listed:
+        catalog = "Активные кредитные карты (тег — банк): " + "; ".join(listed) + "."
+    else:
+        catalog = "Активных кредитных карт нет."
+    return f"""{catalog}
+- Покупка или погашение по одной из этих карт: card_tag — тег без префикса #,
+  card_effect = purchase для покупки и repayment для погашения.
+- Пользователь не обязан писать #кредитка_, категорию из списка и слово «погашение».
+  Сопоставляй банк или тег.
+- Слова даты (вчера, сегодня, явная дата) остаются в поле date.
+- Если неясно, какая это карта, оставь card_tag null и needs_review true.
+- Обычный расход наличными или без карты — не карта: card_tag и card_effect null.
+  Не считай картой слово «карта», если это наличные или дебетовый счёт."""
+
+
+def build_extract_prompt(today: date, cards: list[dict] | None = None) -> str:
     return f"""Ты парсер финансовых операций. Пользователь присылает трату/доход \
   текстом или чеком (документ). Верни СТРОГО один JSON-объект без пояснений:
 {{"intent":"operation|subscription", "date": "YYYY-MM-DD", "type": "расход|доход|перевод", "amount": число,
  "category": строка или null, "comment": строка, "account": "карта|нал|null",
  "transfer_direction": "in|out|self|null", "title": строка или null,
  "period": "monthly|yearly|null", "next_charge": "YYYY-MM-DD|null",
+ "card_tag": "тег или null", "card_effect": "purchase|repayment|null",
  "needs_review": true|false}}
 
 Правила:
@@ -132,18 +156,20 @@ def build_extract_prompt(today: date) -> str:
   Фастфуд, кафе и доставка → Еда вне дома.
 - comment: продавец или суть операции, коротко.
 - needs_review=true, если не уверен.
+{_card_prompt(cards)}
 
 Карта MCC → категория:
 {MCC_MAP}"""
 
 
-def build_extract_many_prompt(today: date) -> str:
+def build_extract_many_prompt(today: date, cards: list[dict] | None = None) -> str:
     return f"""Ты парсер списка финансовых операций со скриншота банковского
 приложения или трекера. Верни СТРОГО JSON-массив без пояснений, не более
 20 объектов. Каждый объект имеет структуру:
 {{"date": "YYYY-MM-DD", "type": "расход|доход|перевод", "amount": число,
 "category": строка или null, "comment": строка, "account": "карта|нал|null",
 "transfer_direction": "in|out|self|null",
+"card_tag": "тег или null", "card_effect": "purchase|repayment|null",
 "needs_review": true|false}}
 
 Правила:
@@ -161,6 +187,7 @@ def build_extract_many_prompt(today: date) -> str:
 - Маркетплейсы и платежи в бюджет → Прочее + needs_review=true.
 - comment: продавец или суть операции, коротко.
 - needs_review=true, если какая-либо строка распознана неуверенно.
+{_card_prompt(cards)}
 
 Карта MCC → категория:
 {MCC_MAP}"""
@@ -271,11 +298,28 @@ def _pick_reason(reasons: list[LLMUnavailable]) -> LLMUnavailable:
     return reasons[0]
 
 
+async def _active_cards_for_prompt() -> list[dict]:
+    """Тег и банк активных карт. Без пула БД промпт остаётся без списка."""
+    from finance_bot.database import queries
+
+    try:
+        debts = await queries.list_debts()
+    except RuntimeError as exc:
+        if "не инициализировано" not in str(exc):
+            raise
+        return []
+    return [
+        {"tag": debt["card_tag"], "creditor": debt["creditor"]}
+        for debt in debts
+        if debt.get("kind") == "credit_card" and debt.get("card_tag")
+    ]
+
+
 async def _extract(user_content, today: date, plugins: list | None = None) -> dict:
     """Primary → fallback; сбой разбора → FALLBACK, недоступность → исключение."""
     if not is_available():
         return dict(FALLBACK, date=today)
-    prompt = build_extract_prompt(today)
+    prompt = build_extract_prompt(today, await _active_cards_for_prompt())
     raw, reasons = await _try_models(prompt, user_content, plugins)
     if raw is None:
         if reasons:
@@ -287,7 +331,7 @@ async def _extract(user_content, today: date, plugins: list | None = None) -> di
 async def _extract_many(user_content, today: date) -> list[dict]:
     if not is_available():
         return []
-    prompt = build_extract_many_prompt(today)
+    prompt = build_extract_many_prompt(today, await _active_cards_for_prompt())
     reasons: list[LLMUnavailable] = []
     responded = False
     for model in (PRIMARY_MODEL, FALLBACK_MODEL):
@@ -350,7 +394,7 @@ async def extract_many_from_pdf(
         return []
     uri = f"data:application/pdf;base64,{base64.b64encode(data).decode()}"
     content = [{"type": "file", "file": {"filename": filename, "file_data": uri}}]
-    prompt = build_extract_many_prompt(today)
+    prompt = build_extract_many_prompt(today, await _active_cards_for_prompt())
     reasons: list[LLMUnavailable] = []
     responded = False
     for model in (PRIMARY_MODEL, FALLBACK_MODEL):
@@ -381,7 +425,7 @@ async def extract_from_pdf(data: bytes, filename: str, today: date) -> dict:
         return dict(FALLBACK, date=today)
     uri = f"data:application/pdf;base64,{base64.b64encode(data).decode()}"
     content = [{"type": "file", "file": {"filename": filename, "file_data": uri}}]
-    prompt = build_extract_prompt(today)
+    prompt = build_extract_prompt(today, await _active_cards_for_prompt())
     # mistral-ocr рендерит PDF для модели; native был нужен только Gemini
     reasons: list[LLMUnavailable] = []
     for model, engine in ((PRIMARY_MODEL, "mistral-ocr"),

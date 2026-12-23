@@ -1,4 +1,23 @@
 import { formatMoney } from '../../format'
+import type { BudgetResponse } from '../../types'
+
+/**
+ * API недельного бюджета аддитивно отдаёт расходы вне выбранных категорий.
+ * Поля описаны локально, чтобы не расширять общий тип ответа.
+ */
+type BudgetWithOutside = BudgetResponse & {
+  total_spent?: string
+  outside_spent?: string
+}
+
+/** Расходы недели вне выбранных категорий или null, если API их не прислал. */
+export function outsideSelectedSpent(budget: BudgetResponse): string | null {
+  const extended = budget as BudgetWithOutside
+  if (extended.outside_spent != null) return extended.outside_spent
+  if (extended.total_spent == null) return null
+  const outside = Number(extended.total_spent) - Number(budget.selected_spent ?? 0)
+  return Number.isFinite(outside) ? String(outside) : null
+}
 
 export function periodComparison(current: string, previous?: string): string | undefined {
   if (previous === undefined) return undefined

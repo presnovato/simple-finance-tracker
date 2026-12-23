@@ -24,6 +24,7 @@ async def operations(request: web.Request) -> web.Response:
             raise schemas.ValidationError("неизвестный тип операции")
         needs_review = schemas.query_bool(request.query.get("needs_review"))
         category_null = schemas.query_bool(request.query.get("category_null"))
+        deleted = schemas.query_bool(request.query.get("deleted"))
         date_filter = schemas.iso_date(request.query["date"]) \
             if request.query.get("date") else None
         date_from = schemas.iso_date(request.query["date_from"]) \
@@ -52,10 +53,14 @@ async def operations(request: web.Request) -> web.Response:
         op_date=date_filter,
         date_from=date_from,
         date_to=date_to,
+        deleted=deleted,
         limit=PAGE_SIZE + 1,
     )
     has_more = len(rows) > PAGE_SIZE
     rows = rows[:PAGE_SIZE]
+    annotations = await queries.card_annotations([row["id"] for row in rows])
+    for row in rows:
+        row.update(annotations.get(row["id"], {}))
     next_cursor = schemas.encode_cursor(rows[-1]["op_date"], rows[-1]["id"]) \
         if has_more and rows else None
     totals = await queries.operations_totals(
@@ -67,6 +72,7 @@ async def operations(request: web.Request) -> web.Response:
         op_date=date_filter,
         date_from=date_from,
         date_to=date_to,
+        deleted=deleted,
     )
     return web.json_response({
         "items": [schemas.operation_json(row) for row in rows],
@@ -93,9 +99,12 @@ async def create_operation(request: web.Request) -> web.Response:
             await request.json(), effective_today()
         )
         operation, _ = await operation_service.create_operation(
-            **fields,
-            source="tma-ручной",
+            **fields, source="tma-ручной",
         )
+    except operation_service.MissingCard as exc:
+        return _error(str(exc), 404)
+    except queries.DebtPaymentError as exc:
+        return _error(str(exc), 409)
     except (schemas.ValidationError, ValueError) as exc:
         return _error(str(exc))
     except (web.HTTPBadRequest, TypeError):
@@ -125,7 +134,10 @@ async def patch_operation(request: web.Request) -> web.Response:
     except (web.HTTPBadRequest, TypeError):
         return _error("некорректный JSON")
 
-    updated = await queries.patch_operation(op_id, fields)
+    try:
+        updated = await queries.patch_operation(op_id, fields)
+    except queries.DebtPaymentError as exc:
+        return _error(str(exc), 409)
     if updated is None:
         return _error("операция не найдена", 404)
     return web.json_response(schemas.operation_json(updated))
@@ -147,7 +159,10 @@ async def delete_operation(request: web.Request) -> web.Response:
         op_id = int(request.match_info["id"])
     except ValueError:
         return _error("некорректный id")
-    operation = await queries.soft_delete_operation(op_id)
+    try:
+        operation = await queries.soft_delete_operation(op_id)
+    except queries.DebtPaymentError as exc:
+        return _error(str(exc), 409)
     if operation is None:
         return _error("операция не найдена", 404)
     return web.json_response({"deleted": True, "id": op_id})
@@ -158,7 +173,10 @@ async def restore_operation(request: web.Request) -> web.Response:
         op_id = int(request.match_info["id"])
     except ValueError:
         return _error("некорректный id")
-    operation = await queries.restore_operation(op_id)
+    try:
+        operation = await queries.restore_operation(op_id)
+    except queries.DebtPaymentError as exc:
+        return _error(str(exc), 409)
     if operation is None:
         return _error("операция не найдена", 404)
     return web.json_response(schemas.operation_json(operation))

@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-22T18:51:18.177Z",
+        "reason": "Existing Finance Tracker typography uses Inter with platform fallbacks; this task preserves the established type system."
+      }
+    ]
+  }
+}

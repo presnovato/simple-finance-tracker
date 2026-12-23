@@ -14,15 +14,16 @@ from finance_bot.services import backup as backup_service
 router = Router()
 
 HELP_TEXT = (
-    "Что умеет /backup:\n"
+    "💾 Резервные копии базы\n\n"
     "• /backup — копия за сегодня;\n"
-    "• /backup вчера — за вчера; можно /backup 22.09 "
-    "или /backup 2026-09-22;\n"
+    "• /backup вчера — за вчера;\n"
+    "• /backup 22.09 — за нужный день, можно также "
+    "/backup 22.09.2026 или /backup 2026-09-22;\n"
     "• /backup список — все сохранённые копии;\n"
     "• /backup сейчас — создать свежую копию прямо сейчас."
 )
 
-NO_BACKUPS_TEXT = "Бэкапов пока нет. Создать сейчас: /backup сейчас"
+NO_BACKUPS_TEXT = "📭 Бэкапов пока нет.\nСоздать сейчас: /backup сейчас"
 
 
 def _format_date(value: date) -> str:
@@ -127,6 +128,8 @@ async def cmd_backup(message: Message, command: CommandObject) -> None:
             await _send_backup(
                 message, stored, stored.date, nearest=False
             )
+        else:
+            await message.answer("⚠️ Не смог создать копию — попробуй позже.")
         return
 
     requested = resolve_relative_date(argument, effective_today())

@@ -1,5 +1,6 @@
 """Кредиты и рассрочки."""
 
+import sqlite3
 from decimal import Decimal
 
 from aiohttp import web
@@ -20,6 +21,14 @@ from ._common import _error
 
 
 async def _debt_with_forecast(row: dict) -> dict:
+    if row.get("kind") == "credit_card":
+        result = schemas.operation_json(row)
+        result.update({
+            "maturity_date": None, "forecast_date": None,
+            "payment_count": 0, "history_count": row.get("history_count", 0),
+            "progress": None,
+        })
+        return result
     history = await queries.debt_history(row["id"])
     payments = [item for item in history if item["kind"] == "payment"]
     principal_payments = [
@@ -38,7 +47,7 @@ async def _debt_with_forecast(row: dict) -> dict:
     result["maturity_date"] = result.get("due_date")
     result["forecast_date"] = forecast.isoformat() if forecast else None
     result["payment_count"] = len(payments)
-    result["history_count"] = len(history)
+    result["history_count"] = row.get("history_count", len(history))
     result["progress"] = schemas.money_string(
         progress_percent(row["principal"], row["balance"])
     )
@@ -61,11 +70,15 @@ async def debts(request: web.Request) -> web.Response:
 async def create_debt(request: web.Request) -> web.Response:
     try:
         fields = schemas.debt_create(await request.json())
+        debt = await queries.insert_debt(**fields)
+    except queries.DebtPaymentError as exc:
+        return _error(str(exc), 409)
+    except sqlite3.IntegrityError:
+        return _error("карта с таким тегом уже есть", 409)
     except schemas.ValidationError as exc:
         return _error(str(exc))
     except (web.HTTPBadRequest, TypeError):
         return _error("некорректный JSON")
-    debt = await queries.insert_debt(**fields)
     return web.json_response(await _debt_with_forecast(debt), status=201)
 
 
@@ -186,16 +199,15 @@ async def delete_debt(request: web.Request) -> web.Response:
 
 async def debts_summary(_: web.Request) -> web.Response:
     debt_rows = await queries.list_debts()
+    loans = [row for row in debt_rows if row.get("kind") != "credit_card"]
+    cards = [row for row in debt_rows if row.get("kind") == "credit_card"]
     payment_rows = await queries.list_debt_payments()
-    total_principal = sum(
-        (row["principal"] for row in debt_rows), Decimal("0")
-    )
-    total_balance = sum((row["balance"] for row in debt_rows), Decimal("0"))
+    total_principal = sum((row["principal"] for row in loans), Decimal("0"))
+    loan_balance = sum((row["balance"] for row in loans), Decimal("0"))
+    card_balance = sum((row["balance"] for row in cards), Decimal("0"))
+    total_balance = loan_balance + card_balance
     total_paid = sum(
-        (
-            repaid_principal(row["principal"], row["balance"])
-            for row in debt_rows
-        ),
+        (repaid_principal(row["principal"], row["balance"]) for row in loans),
         Decimal("0"),
     )
     curve = debt_curve(
@@ -210,9 +222,10 @@ async def debts_summary(_: web.Request) -> web.Response:
     return web.json_response({
         "total_principal": schemas.money_string(total_principal),
         "total_balance": schemas.money_string(total_balance),
+        "card_balance": schemas.money_string(card_balance),
         "total_paid": schemas.money_string(total_paid),
         "progress": schemas.money_string(
-            progress_percent(total_principal, total_balance)
+            progress_percent(total_principal, loan_balance)
         ),
         "active_count": sum(row["status"] == "active" for row in debt_rows),
         "closed_count": sum(row["status"] == "closed" for row in debt_rows),

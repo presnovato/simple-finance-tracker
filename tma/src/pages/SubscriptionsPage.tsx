@@ -33,7 +33,8 @@ import type {
 } from '../types'
 import { resolveUpcomingFocus } from './upcomingFocus'
 
-export function SubscriptionsPage({ focus }: { focus?: UpcomingFocus | null }) {
+export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFocus | null; createRequest: number }) {
+  const handledCreateRequest = useRef(createRequest)
   const [data, setData] = useState<SubscriptionsResponse | null>(null)
   const [archive, setArchive] = useState<Subscription[]>([])
   const [archiveOpen, setArchiveOpen] = useState(false)
@@ -46,6 +47,14 @@ export function SubscriptionsPage({ focus }: { focus?: UpcomingFocus | null }) {
   const [removing, setRemoving] = useState<Subscription | null>(null)
   const [removeError, setRemoveError] = useState('')
   const [removingId, setRemovingId] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (handledCreateRequest.current !== createRequest) {
+      handledCreateRequest.current = createRequest
+      setEditing(null)
+      setSheetOpen(true)
+    }
+  }, [createRequest])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -197,12 +206,8 @@ export function SubscriptionsPage({ focus }: { focus?: UpcomingFocus | null }) {
     <div className="page subscriptions-page">
       <header className="page-heading">
         <div>
-          <span className="eyebrow">Регулярные расходы</span>
-          <h1>Подписки</h1>
+          <h1 className="visually-hidden">Подписки</h1>
         </div>
-        <TKButton size="sm" variant="filled" onClick={() => { setEditing(null); setSheetOpen(true) }}>
-          + Подписка
-        </TKButton>
       </header>
 
       {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
@@ -268,7 +273,6 @@ export function SubscriptionsPage({ focus }: { focus?: UpcomingFocus | null }) {
           <section className="subscription-section" aria-labelledby="active-heading">
             <div className="section-heading">
               <div>
-                <span className="eyebrow">Текущие сервисы</span>
                 <h2 id="active-heading">Активные</h2>
               </div>
               <span>{active.length}</span>
@@ -293,30 +297,32 @@ export function SubscriptionsPage({ focus }: { focus?: UpcomingFocus | null }) {
             )}
           </section>
 
-          <section className="subscription-section" aria-labelledby="upcoming-heading">
-            <div className="section-heading">
-              <div>
-                <span className="eyebrow">Следующие 30 дней</span>
-                <h2 id="upcoming-heading">Календарь списаний</h2>
+          {(active.length > 0 || groupedUpcoming.length > 0) && (
+            <section className="subscription-section" aria-labelledby="upcoming-heading">
+              <div className="section-heading">
+                <div>
+                  <span className="eyebrow">Следующие 30 дней</span>
+                  <h2 id="upcoming-heading">Календарь списаний</h2>
+                </div>
+                <span>итого {formatMoney(String(upcomingTotal))}</span>
               </div>
-              <span>итого {formatMoney(String(upcomingTotal))}</span>
-            </div>
-            {groupedUpcoming.length ? (
-              <TKListGroup inset separatorInset={16}>
-                {groupedUpcoming.map(([chargeDate, charges]) => (
-                  <TKCell
-                    key={chargeDate}
-                    title={formatDay(chargeDate)}
-                    subtitle={charges.map((charge) => charge.title).join(' · ')}
-                    value={<b>{formatMoney(String(charges.reduce((sum, item) => sum + Number(item.amount), 0)))}</b>}
-                    wrap
-                  />
-                ))}
-              </TKListGroup>
-            ) : (
-              <TKEmptyState title="Ближайших списаний нет" text="Здесь появятся даты активных подписок на 30 дней вперёд." />
-            )}
-          </section>
+              {groupedUpcoming.length ? (
+                <TKListGroup inset separatorInset={16}>
+                  {groupedUpcoming.map(([chargeDate, charges]) => (
+                    <TKCell
+                      key={chargeDate}
+                      title={formatDay(chargeDate)}
+                      subtitle={charges.map((charge) => charge.title).join(' · ')}
+                      value={<b>{formatMoney(String(charges.reduce((sum, item) => sum + Number(item.amount), 0)))}</b>}
+                      wrap
+                    />
+                  ))}
+                </TKListGroup>
+              ) : (
+                <TKEmptyState title="Ближайших списаний нет" text="Здесь появятся даты активных подписок на 30 дней вперёд." />
+              )}
+            </section>
+          )}
 
           <details
             className="subscription-archive"

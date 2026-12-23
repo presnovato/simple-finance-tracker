@@ -4,6 +4,7 @@ import json
 import httpx
 import pytest
 
+from finance_bot.core.parsing import parse_llm_response, parse_llm_response_many
 from finance_bot.services import llm
 
 
@@ -33,6 +34,76 @@ async def test_correction_prompt_contains_previous_message_context(monkeypatch):
     assert "1947р Расход Прочее" in prompt
     assert corrected["amount"] is not None
     assert str(corrected["amount"]) == "1947"
+
+
+def test_parser_copies_card_effect_and_drops_unknown_effect():
+    today = date(2026, 7, 21)
+    parsed = parse_llm_response(
+        '{"type":"расход","amount":12.5,"category":"Еда дома",'
+        '"card_tag":"#кредитка_Альфа","card_effect":"purchase",'
+        '"date":"2026-07-20"}',
+        today,
+    )
+    assert parsed["card_tag"] == "альфа"
+    assert parsed["card_effect"] == "purchase"
+    assert parsed["date"] == date(2026, 7, 20)
+    assert parsed["type"] == "расход"
+
+    unknown = parse_llm_response(
+        '{"type":"расход","amount":10,"category":"Прочее","card_effect":"refund"}',
+        today,
+    )
+    assert unknown["card_effect"] is None
+    plain = parse_llm_response(
+        '{"type":"расход","amount":10,"category":"Прочее"}', today,
+    )
+    assert plain["card_tag"] is None
+    assert plain["card_effect"] is None
+    many = parse_llm_response_many(
+        '[{"type":"перевод","amount":20,"card_tag":"альфа",'
+        '"card_effect":"repayment"}]',
+        today,
+    )
+    assert many[0]["card_effect"] == "repayment"
+    assert many[0]["card_tag"] == "альфа"
+
+
+def test_extract_prompts_name_active_cards_and_effects():
+    cards = [{"tag": "альфа", "creditor": "Альфа-Банк"}]
+    prompt = llm.build_extract_prompt(date(2026, 7, 21), cards)
+    many = llm.build_extract_many_prompt(date(2026, 7, 21), cards)
+    for text in (prompt, many):
+        assert "альфа — Альфа-Банк" in text
+        assert "card_tag" in text
+        assert "card_effect" in text
+        assert "purchase" in text
+        assert "repayment" in text
+        assert "вчера" in text
+        assert "Обычный расход наличными" in text
+    assert "Активных кредитных карт нет." in llm.build_extract_prompt(date(2026, 7, 21))
+
+
+async def test_extract_copies_parsed_card_effect(monkeypatch):
+    captured = {}
+
+    async def fake_cards():
+        return [{"tag": "альфа", "creditor": "Альфа-Банк"}]
+
+    async def fake_call(model, messages, plugins=None):
+        captured["prompt"] = messages[0]["content"]
+        return (
+            '{"type":"расход","amount":100,"category":"Еда дома",'
+            '"card_tag":"альфа","card_effect":"purchase","date":"2026-07-20"}'
+        )
+
+    monkeypatch.setattr(llm, "OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(llm, "_active_cards_for_prompt", fake_cards)
+    monkeypatch.setattr(llm, "_call", fake_call)
+    parsed = await llm.extract_from_text("вчера в альфе продукты 100", date(2026, 7, 21))
+    assert "альфа — Альфа-Банк" in captured["prompt"]
+    assert parsed["card_effect"] == "purchase"
+    assert parsed["card_tag"] == "альфа"
+    assert parsed["date"] == date(2026, 7, 20)
 
 
 async def test_text_extraction_without_key_does_not_call_network(monkeypatch):

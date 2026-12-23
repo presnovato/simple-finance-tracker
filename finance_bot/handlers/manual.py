@@ -15,7 +15,6 @@ from aiogram.types import (
 
 from finance_bot.api import schemas
 from finance_bot.config import EXPENSE_CATEGORIES, INCOME_CATEGORIES, OPERATION_TYPES
-from finance_bot.core.dashboard import fmt_amount
 from finance_bot.core.dates import effective_today, format_day_month, resolve_relative_date
 from finance_bot.core.parsing import parse_amount
 from finance_bot.database import queries
@@ -33,6 +32,18 @@ COMMENT_STEP = "comment"
 CONFIRM_STEP = "confirm"
 BRIEF_STEP = "brief"
 
+STALE_SESSION_TEXT = "Сценарий устарел. Запусти /manual, чтобы начать заново."
+
+# Что стереть в черновике при возврате на шаг: пользователь вводит поле заново.
+_BACK_CLEAR_FIELDS = {
+    TYPE_STEP: ("type", "category", "transfer_direction"),
+    AMOUNT_STEP: ("amount",),
+    CATEGORY_STEP: ("category",),
+    DIRECTION_STEP: ("transfer_direction",),
+    DATE_STEP: ("op_date",),
+    COMMENT_STEP: ("comment",),
+}
+
 
 def _button(text: str, callback_data: str, style: str | None = None) -> InlineKeyboardButton:
     data = {"text": text, "callback_data": callback_data}
@@ -45,10 +56,17 @@ def _cancel_button() -> list[InlineKeyboardButton]:
     return [_button("❌ Отмена", "manual:cancel", "danger")]
 
 
+def _back_button(step: str) -> list[InlineKeyboardButton]:
+    return [_button("⬅️ Назад", f"manual:back:{step}")]
+
+
 def _keyboard(
     rows: list[list[InlineKeyboardButton]],
+    *,
+    back: str | None = None,
 ) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=rows + [_cancel_button()])
+    extra = [_back_button(back)] if back is not None else []
+    return InlineKeyboardMarkup(inline_keyboard=rows + extra + [_cancel_button()])
 
 
 def _type_keyboard() -> InlineKeyboardMarkup:
@@ -61,44 +79,48 @@ def _type_keyboard() -> InlineKeyboardMarkup:
     ])
 
 
-def _category_keyboard(categories: tuple[str, ...]) -> InlineKeyboardMarkup:
+def _category_keyboard(
+    categories: tuple[str, ...], *, back: str | None = None
+) -> InlineKeyboardMarkup:
     rows = [
         [_button(f"🧾 {category}", f"manual:category:{category}", "primary")]
         for category in categories
     ]
-    return _keyboard(rows)
+    return _keyboard(rows, back=back)
 
 
-def _direction_keyboard() -> InlineKeyboardMarkup:
+def _direction_keyboard(*, back: str | None = None) -> InlineKeyboardMarkup:
     return _keyboard([
         [
             _button("⬅️ Входящий", "manual:direction:in", "primary"),
             _button("➡️ Исходящий", "manual:direction:out", "primary"),
         ],
         [_button("🔁 Между своими", "manual:direction:self", "primary")],
-    ])
+    ], back=back)
 
 
-def _date_keyboard() -> InlineKeyboardMarkup:
+def _date_keyboard(*, back: str | None = None) -> InlineKeyboardMarkup:
     return _keyboard([
         [
             _button("📅 Сегодня", "manual:date:today", "primary"),
             _button("◀️ Вчера", "manual:date:yesterday", "primary"),
         ],
         [_button("🗓 Другая дата", "manual:date:custom", "primary")],
-    ])
+    ], back=back)
 
 
-def _optional_keyboard(field: str) -> InlineKeyboardMarkup:
+def _optional_keyboard(
+    field: str, *, back: str | None = None
+) -> InlineKeyboardMarkup:
     return _keyboard([
         [_button("⏭ Пропустить", f"manual:skip:{field}", "primary")],
-    ])
+    ], back=back)
 
 
-def _confirm_keyboard() -> InlineKeyboardMarkup:
+def _confirm_keyboard(*, back: str | None = None) -> InlineKeyboardMarkup:
     return _keyboard([
         [_button("✅ Записать", "manual:confirm", "success")],
-    ])
+    ], back=back)
 
 
 def parse_manual_brief(text: str, today: date) -> dict:
@@ -189,7 +211,7 @@ def _next_required_step(draft: dict) -> str | None:
     return DATE_STEP if not draft.get("op_date") else None
 
 
-async def _prompt_missing(event: Message | CallbackQuery, user_id: int, draft: dict) -> None:
+def _normalized_draft(draft: dict) -> dict:
     draft = dict(draft)
     if draft.get("type") == "перевод":
         draft["category"] = None
@@ -197,29 +219,89 @@ async def _prompt_missing(event: Message | CallbackQuery, user_id: int, draft: d
         draft.pop("category", None)
     elif draft.get("type") == "доход" and draft.get("category") not in INCOME_CATEGORIES:
         draft.pop("category", None)
-    step = _next_required_step(draft)
-    if step is None:
-        await _show_confirmation(user_id, event, draft)
-        return
+    return draft
+
+
+def _previous_step(step: str, draft: dict) -> str | None:
+    """Шаг, на который ведёт «Назад» с текущего шага."""
+    if step == AMOUNT_STEP:
+        return TYPE_STEP
+    if step in (CATEGORY_STEP, DIRECTION_STEP):
+        return AMOUNT_STEP
+    if step == DATE_STEP:
+        return DIRECTION_STEP if draft.get("type") == "перевод" else CATEGORY_STEP
+    if step == COMMENT_STEP:
+        return DATE_STEP
+    if step == CONFIRM_STEP:
+        return COMMENT_STEP
+    return None
+
+
+def _step_prompt(step: str, draft: dict) -> tuple[str, InlineKeyboardMarkup]:
+    if step == TYPE_STEP:
+        return "Шаг 1/5 · Выбери тип операции", _type_keyboard()
+    if step == AMOUNT_STEP:
+        return (
+            "Шаг 2/5 · Введи сумму, например 1250,50",
+            _keyboard([], back=TYPE_STEP),
+        )
+    if step == CATEGORY_STEP:
+        categories = (
+            EXPENSE_CATEGORIES
+            if draft.get("type") == "расход"
+            else INCOME_CATEGORIES
+        )
+        return (
+            "Шаг 3/5 · Выбери категорию",
+            _category_keyboard(categories, back=AMOUNT_STEP),
+        )
+    if step == DIRECTION_STEP:
+        return (
+            "Шаг 3/5 · Выбери направление перевода",
+            _direction_keyboard(back=AMOUNT_STEP),
+        )
+    if step == DATE_STEP:
+        return (
+            "Шаг 4/5 · Выбери дату операции",
+            _date_keyboard(back=_previous_step(DATE_STEP, draft)),
+        )
+    if step == COMMENT_STEP:
+        return (
+            "Шаг 5/5 · Добавь комментарий или нажми «Пропустить».",
+            _optional_keyboard(COMMENT_STEP, back=DATE_STEP),
+        )
+    raise ValueError(f"Неизвестный шаг ручного ввода: {step}")
+
+
+async def _show_step(
+    event: Message | CallbackQuery,
+    user_id: int,
+    draft: dict,
+    step: str,
+) -> None:
     await _save(user_id, step, draft)
-    prompts = {
-        TYPE_STEP: ("1/4 · Выбери тип операции", _type_keyboard()),
-        CATEGORY_STEP: ("2/4 · Выбери категорию", _category_keyboard(
-            EXPENSE_CATEGORIES if draft.get("type") == "расход" else INCOME_CATEGORIES
-        )),
-        AMOUNT_STEP: ("2/4 · Введи сумму, например 1250,50", _keyboard([])),
-        DIRECTION_STEP: ("2/4 · Выбери направление перевода", _direction_keyboard()),
-        DATE_STEP: ("3/4 · Выбери дату операции", _date_keyboard()),
-    }
-    text, markup = prompts[step]
+    text, markup = _step_prompt(step, draft)
     if isinstance(event, CallbackQuery):
         await _edit_callback(event, text, markup)
     else:
         await event.answer(text, reply_markup=markup)
 
 
+async def _prompt_missing(event: Message | CallbackQuery, user_id: int, draft: dict) -> None:
+    draft = _normalized_draft(draft)
+    step = _next_required_step(draft)
+    if step is None:
+        await _show_confirmation(user_id, event, draft)
+        return
+    await _show_step(event, user_id, draft, step)
+
+
 def parse_manual_date(value: str, today: date) -> date | None:
-    """Разбирает только явные даты и относительные слова, без LLM."""
+    """Разбирает явные даты и относительные слова, без LLM.
+
+    «Завтра» принимаем: запись можно поставить на следующий день. Дальше
+    одного дня вперёд не пускаем, чтобы не плодить далёкие будущие записи.
+    """
     normalized = value.strip().lower().replace("ё", "е")
     if normalized in {"сегодня", "today"}:
         return today
@@ -227,7 +309,7 @@ def parse_manual_date(value: str, today: date) -> date | None:
         return today - timedelta(days=1)
 
     resolved = resolve_relative_date(normalized, today)
-    if resolved is None or resolved > today:
+    if resolved is None or resolved > today + timedelta(days=1):
         return None
     return resolved
 
@@ -258,16 +340,9 @@ async def _save(user_id: int, step: str, draft: dict) -> None:
     await queries.save_manual_capture_session(user_id, step, draft)
 
 
-async def _prompt_comment(message: Message) -> None:
-    await message.answer(
-        "Шаг 6/6. Добавь комментарий или нажми «Пропустить».",
-        reply_markup=_optional_keyboard("comment"),
-    )
-
-
 def _confirmation_text(draft: dict) -> str:
     type_ = draft["type"]
-    text = f"Проверь: {type_} {fmt_amount(Decimal(draft['amount']))}"
+    text = f"Проверь: {type_} {_fmt_saved_amount(Decimal(draft['amount']))}"
     if type_ != "перевод":
         text += f" · {draft['category']}"
     else:
@@ -283,13 +358,27 @@ def _confirmation_text(draft: dict) -> str:
     return text
 
 
+def _fmt_saved_amount(value: Decimal) -> str:
+    """Копейки в подтверждении; общий формат живёт в capture."""
+    from finance_bot.handlers.capture import fmt_saved_amount
+
+    return fmt_saved_amount(value)
+
+
 async def _show_confirmation(user_id: int, event: Message | CallbackQuery, draft: dict) -> None:
     await _save(user_id, CONFIRM_STEP, draft)
     text = _confirmation_text(draft)
     if isinstance(event, CallbackQuery):
-        await _edit_callback(event, text, _confirm_keyboard())
+        await _edit_callback(event, text, _confirm_keyboard(back=COMMENT_STEP))
     else:
-        await event.answer(text, reply_markup=_confirm_keyboard())
+        await event.answer(text, reply_markup=_confirm_keyboard(back=COMMENT_STEP))
+
+
+def _clear_list_mode() -> None:
+    """Любая отмена/команда снимает ожидание скриншота-списка после /list."""
+    from finance_bot.handlers import capture
+
+    capture.clear_list_mode()
 
 
 @router.message(Command("manual"))
@@ -297,6 +386,7 @@ async def cmd_manual(message: Message) -> None:
     user_id = _user_id(message)
     if user_id is None:
         return
+    _clear_list_mode()
     await _save(user_id, BRIEF_STEP, {})
     await message.answer(
         "🧾 Ручная запись без ИИ\n\n"
@@ -314,6 +404,7 @@ async def cmd_cancel(message: Message) -> None:
     user_id = _user_id(message)
     if user_id is None:
         return
+    _clear_list_mode()
     existed = await queries.get_manual_capture_session(user_id)
     await queries.delete_manual_capture_session(user_id)
     await message.answer(
@@ -324,6 +415,7 @@ async def cmd_cancel(message: Message) -> None:
 @router.callback_query(F.data == "manual:cancel")
 async def on_cancel(callback: CallbackQuery) -> None:
     user_id = _user_id(callback)
+    _clear_list_mode()
     if user_id is not None:
         await queries.delete_manual_capture_session(user_id)
     await _edit_callback(callback, "Ручной ввод отменён.")
@@ -336,7 +428,7 @@ async def on_type(callback: CallbackQuery) -> None:
     user_id = _user_id(callback)
     type_ = (callback.data or "").split(":", 2)[-1]
     if not session or user_id is None or session["step"] != TYPE_STEP:
-        await callback.answer("Сценарий устарел", show_alert=True)
+        await callback.answer(STALE_SESSION_TEXT, show_alert=True)
         return
     if type_ not in OPERATION_TYPES:
         await callback.answer("Неизвестный тип", show_alert=True)
@@ -353,7 +445,7 @@ async def on_category(callback: CallbackQuery) -> None:
     user_id = _user_id(callback)
     category = (callback.data or "").split(":", 2)[-1]
     if not session or user_id is None or session["step"] != CATEGORY_STEP:
-        await callback.answer("Сценарий устарел", show_alert=True)
+        await callback.answer(STALE_SESSION_TEXT, show_alert=True)
         return
     categories = (
         EXPENSE_CATEGORIES
@@ -374,7 +466,7 @@ async def on_direction(callback: CallbackQuery) -> None:
     user_id = _user_id(callback)
     direction = (callback.data or "").split(":", 2)[-1]
     if not session or user_id is None or session["step"] != DIRECTION_STEP:
-        await callback.answer("Сценарий устарел", show_alert=True)
+        await callback.answer(STALE_SESSION_TEXT, show_alert=True)
         return
     if direction not in {"in", "out", "self"}:
         await callback.answer("Неизвестное направление", show_alert=True)
@@ -390,10 +482,15 @@ async def on_date(callback: CallbackQuery) -> None:
     user_id = _user_id(callback)
     choice = (callback.data or "").split(":", 2)[-1]
     if not session or user_id is None or session["step"] != DATE_STEP:
-        await callback.answer("Сценарий устарел", show_alert=True)
+        await callback.answer(STALE_SESSION_TEXT, show_alert=True)
         return
     if choice == "custom":
-        await _edit_callback(callback, "Шаг 5/6. Введи дату в формате YYYY-MM-DD или DD.MM.YYYY.", _keyboard([]))
+        _, markup = _step_prompt(DATE_STEP, session["draft"])
+        await _edit_callback(
+            callback,
+            "Шаг 4/5 · Введи дату: 2026-09-01, 01.09 или «завтра».",
+            markup,
+        )
         await callback.answer()
         return
 
@@ -403,21 +500,28 @@ async def on_date(callback: CallbackQuery) -> None:
         await callback.answer("Неизвестная дата", show_alert=True)
         return
     draft = {**session["draft"], "op_date": op_date.isoformat()}
-    await _show_confirmation(user_id, callback, draft)
+    # После даты спрашиваем комментарий (его можно пропустить), потом проверку.
+    await _show_step(callback, user_id, draft, COMMENT_STEP)
     await callback.answer()
 
 
-async def _prompt_comment_for_event(
-    event: Message | CallbackQuery,
-    user_id: int,
-    draft: dict,
-) -> None:
-    await _save(user_id, COMMENT_STEP, draft)
-    text = "Шаг 6/6. Добавь комментарий или нажми «Пропустить»."
-    if isinstance(event, CallbackQuery):
-        await _edit_callback(event, text, _optional_keyboard("comment"))
-    else:
-        await event.answer(text, reply_markup=_optional_keyboard("comment"))
+@router.callback_query(F.data.startswith("manual:back:"))
+async def on_back(callback: CallbackQuery) -> None:
+    session = await _session_for(callback)
+    user_id = _user_id(callback)
+    target = (callback.data or "").split(":", 2)[-1]
+    if (
+        not session
+        or user_id is None
+        or target not in _BACK_CLEAR_FIELDS
+    ):
+        await callback.answer(STALE_SESSION_TEXT, show_alert=True)
+        return
+    draft = dict(session["draft"])
+    for field in _BACK_CLEAR_FIELDS[target]:
+        draft.pop(field, None)
+    await _show_step(callback, user_id, _normalized_draft(draft), target)
+    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("manual:skip:"))
@@ -426,13 +530,10 @@ async def on_skip(callback: CallbackQuery) -> None:
     user_id = _user_id(callback)
     field = (callback.data or "").split(":", 2)[-1]
     if not session or user_id is None or session["step"] != field:
-        await callback.answer("Сценарий устарел", show_alert=True)
+        await callback.answer(STALE_SESSION_TEXT, show_alert=True)
         return
     draft = {**session["draft"], field: None}
-    if field == COMMENT_STEP:
-        await _show_confirmation(user_id, callback, draft)
-    else:
-        await _show_confirmation(user_id, callback, draft)
+    await _show_confirmation(user_id, callback, draft)
     await callback.answer()
 
 
@@ -441,7 +542,7 @@ async def on_confirm(callback: CallbackQuery) -> None:
     session = await _session_for(callback)
     user_id = _user_id(callback)
     if not session or user_id is None or session["step"] != CONFIRM_STEP:
-        await callback.answer("Сценарий устарел", show_alert=True)
+        await callback.answer(STALE_SESSION_TEXT, show_alert=True)
         return
 
     draft = session["draft"]
@@ -468,7 +569,7 @@ async def on_confirm(callback: CallbackQuery) -> None:
         await budget_service.notify_after_new_expense(
             getattr(callback, "bot", None), operation["op_date"]
         )
-    text = f"✅ Записал: {operation['type']} {fmt_amount(operation['amount'])}"
+    text = f"✅ Записал: {operation['type']} {_fmt_saved_amount(operation['amount'])}"
     if operation.get("category"):
         text += f" · {operation['category']}"
     if duplicate_id is not None:
@@ -509,10 +610,13 @@ async def handle_text(message: Message) -> bool:
     if step == DATE_STEP:
         op_date = parse_manual_date(text, effective_today())
         if op_date is None:
-            await message.answer("Не понял дату. Используй сегодня, вчера или YYYY-MM-DD.")
+            await message.answer(
+                "Не понял дату. Используй сегодня, вчера, завтра "
+                "или YYYY-MM-DD."
+            )
             return True
         draft["op_date"] = op_date.isoformat()
-        await _show_confirmation(user_id, message, draft)
+        await _show_step(message, user_id, draft, COMMENT_STEP)
         return True
 
     if step == COMMENT_STEP:

@@ -12,7 +12,6 @@ import {
   TKButton,
   TKCard,
   TKEmptyState,
-  TKIconButton,
   TKNoticeBar,
   TKProgress,
   TKSegmented,
@@ -65,7 +64,6 @@ import {
   errorMessage,
   formatChartAxis,
   formatPercent,
-  formatTime,
   monthLabel,
   rejectedMessages,
   targetTitle,
@@ -73,7 +71,7 @@ import {
 import { resolveUpcomingFocus } from './upcomingFocus'
 
 
-export function DebtsPage({ focus }: { focus?: UpcomingFocus | null }) {
+export function DebtsPage({ focus, createRequest, createKind }: { focus?: UpcomingFocus | null; createRequest: number; createKind: 'credit' | 'personal' }) {
   const [activeCredits, setActiveCredits] = useState<Debt[]>([])
   const [closedCredits, setClosedCredits] = useState<Debt[]>([])
   const [archivedCredits, setArchivedCredits] = useState<Debt[]>([])
@@ -102,10 +100,18 @@ export function DebtsPage({ focus }: { focus?: UpcomingFocus | null }) {
   const [sectionLoading, setSectionLoading] = useState(EMPTY_SECTION_LOADING)
   const [sectionErrors, setSectionErrors] = useState<Partial<Record<DebtLoadSection, string>>>({})
   const [actionError, setActionError] = useState('')
-  const [lastLoadedAt, setLastLoadedAt] = useState<Date | null>(null)
   const [highlightId, setHighlightId] = useState<number | null>(null)
   const handledFocus = useRef(0)
+  const handledCreateRequest = useRef(createRequest)
   const highlightTimer = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (handledCreateRequest.current !== createRequest) {
+      handledCreateRequest.current = createRequest
+      if (createKind === 'credit') setCreating(true)
+      else setCreatingPersonal(true)
+    }
+  }, [createKind, createRequest])
 
   const load = useCallback(async () => {
     const version = requestVersion.current + 1
@@ -166,7 +172,6 @@ export function DebtsPage({ focus }: { focus?: UpcomingFocus | null }) {
     await Promise.allSettled([loadCredits(), loadSummary(), loadPersonal()])
     if (version === requestVersion.current) {
       setLoading(false)
-      setLastLoadedAt(new Date())
     }
   }, [])
 
@@ -229,8 +234,8 @@ export function DebtsPage({ focus }: { focus?: UpcomingFocus | null }) {
       }))
     }
 
-    const currentBalance = Number(summary?.total_balance ?? 0)
-    const monthlyPayment = activeCredits.reduce((total, debt) => (
+    const currentBalance = Number(summary?.total_balance ?? 0) - Number(summary?.card_balance ?? 0)
+    const monthlyPayment = activeCredits.filter((debt) => debt.kind !== 'credit_card').reduce((total, debt) => (
       total + Math.max(0, Number(debt.next_payment_amount ?? debt.min_payment ?? 0))
     ), 0)
     if (!Number.isFinite(currentBalance) || currentBalance <= 0 || monthlyPayment <= 0) return []
@@ -297,14 +302,6 @@ export function DebtsPage({ focus }: { focus?: UpcomingFocus | null }) {
 
   return (
     <div className="page debts-page">
-      <header className="page-heading">
-        <div>
-          <span className="eyebrow">Контур обязательств</span>
-          <h1>Долги</h1>
-          {lastLoadedAt && <span className="debt-freshness">Обновлено в {formatTime(lastLoadedAt)}</span>}
-        </div>
-      </header>
-
       {actionError && <TKNoticeBar tone="red">Не удалось выполнить действие: {actionError}</TKNoticeBar>}
       {(sectionErrors.credits || sectionErrors.summary || sectionErrors.personal) && (
         <TKNoticeBar
@@ -318,13 +315,7 @@ export function DebtsPage({ focus }: { focus?: UpcomingFocus | null }) {
         <PageLoading label="Собираю долги" />
       ) : (
         <>
-          <section className="debt-section" aria-labelledby="credits-heading">
-            <div className="section-heading">
-              <div>
-                <span className="eyebrow">Банки и рассрочки</span>
-                <h2 id="credits-heading">Кредиты</h2>
-              </div>
-            </div>
+          <section className="debt-section" aria-label="Кредиты">
             <TKSegmented
               full
               ariaLabel="Фильтр кредитов"
@@ -377,17 +368,10 @@ export function DebtsPage({ focus }: { focus?: UpcomingFocus | null }) {
                     )}
                     <div className="debt-total-copy">
                       <div>
-                        <TKIconButton
-                          icon="plus"
-                          size={36}
-                          variant="filled"
-                          label="Новый кредит"
-                          title="Новый кредит"
-                          onClick={() => setCreating(true)}
-                        />
                         <strong>{formatMoney(summary.total_balance)}</strong>
                       </div>
                       <small>Погашено тела {formatMoney(summary.total_paid)} ({formatPercent(summary.progress)}%) из {formatMoney(summary.total_principal)}</small>
+                      {Number(summary.card_balance) > 0 && <small>Долг по картам {formatMoney(summary.card_balance)}</small>}
                     </div>
                     <TKProgress
                       value={Number(summary.progress)}
@@ -420,7 +404,6 @@ export function DebtsPage({ focus }: { focus?: UpcomingFocus | null }) {
                       title={creditScope === 'archived' ? 'Архив кредитов пуст' : creditScope === 'closed' ? 'Закрытых кредитов нет' : 'Кредитов пока нет'}
                       text={creditScope === 'active' ? 'Добавь банковский кредит или рассрочку — платежи затем можно записывать сообщением боту.' : 'Здесь появятся записи после изменения их статуса.'}
                     />
-                    {creditScope === 'active' && <TKButton variant="filled" onClick={() => setCreating(true)}>Добавить кредит</TKButton>}
                   </div>
                 )}
 
@@ -432,11 +415,7 @@ export function DebtsPage({ focus }: { focus?: UpcomingFocus | null }) {
           <section className="debt-section personal-section" aria-labelledby="personal-heading">
             <div className="section-heading">
               <div>
-                <span className="eyebrow">Кто кому</span>
                 <h2 id="personal-heading">Личные долги</h2>
-              </div>
-              <div className="section-actions">
-                <TKButton size="sm" variant="surface" onClick={() => setCreatingPersonal(true)}>Добавить</TKButton>
               </div>
             </div>
             {sectionErrors.personal && <TKNoticeBar tone="red">Не удалось загрузить часть личных долгов: {sectionErrors.personal}</TKNoticeBar>}

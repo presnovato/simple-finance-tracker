@@ -33,8 +33,7 @@ export function UpcomingPaymentsCard({
         onClick={() => setOpen((value) => !value)}
       >
         <span className="category-disclosure-copy">
-          <span className="eyebrow">Обязательства</span>
-          <span className="category-disclosure-title">Ближайшие платежи</span>
+          <span className="category-disclosure-title">Платежи на 7 дней</span>
         </span>
         <span className="category-disclosure-summary">
           {items.length > 0 && <b className="upcoming-count">{items.length}</b>}
@@ -49,7 +48,8 @@ export function UpcomingPaymentsCard({
       {open && (
         <div className="upcoming-payments-list">
           {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
-          {!error && items.length === 0 && (
+          {!data && !error && <p role="status">Загружаю платежи…</p>}
+          {data && !error && items.length === 0 && (
             <p className="category-breakdown-empty">Известных платежей на ближайшие 7 дней нет.</p>
           )}
           {items.map((item) => (

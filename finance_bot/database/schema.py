@@ -6,7 +6,7 @@
 
 import re
 
-SCHEMA = """
+_TABLES_AND_INDEXES = """
 CREATE TABLE IF NOT EXISTS operations (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   created_at    TEXT    NOT NULL
@@ -74,9 +74,17 @@ CREATE TABLE IF NOT EXISTS debts (
   due_date    TEXT,
   status      TEXT    NOT NULL DEFAULT 'active',
   archived    INTEGER NOT NULL DEFAULT 0,
+  kind        TEXT    NOT NULL DEFAULT 'loan',
+  card_tag    TEXT,
+  schedule_base_date TEXT,
+  schedule_base_payment_id INTEGER,
+  schedule_manual INTEGER NOT NULL DEFAULT 0,
+  schedule_token INTEGER NOT NULL DEFAULT 0,
   created_at  TEXT    NOT NULL
               DEFAULT (strftime('%Y-%m-%dT%H:%M:%S+00:00','now'))
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_debts_card_tag
+  ON debts (card_tag) WHERE card_tag IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS debt_payments (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -90,9 +98,19 @@ CREATE TABLE IF NOT EXISTS debt_payments (
   cash_effect  TEXT    NOT NULL DEFAULT 'movement'
                CHECK (cash_effect IN ('movement','already_in_balance')),
   reason       TEXT,
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  voided       INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_debt_payments_debt_id ON debt_payments (debt_id);
+
+CREATE TABLE IF NOT EXISTS card_movements (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  debt_id      INTEGER NOT NULL REFERENCES debts(id),
+  operation_id INTEGER NOT NULL UNIQUE REFERENCES operations(id),
+  effect       TEXT NOT NULL CHECK (effect IN ('purchase','repayment')),
+  amount       INTEGER NOT NULL CHECK (amount > 0),
+  voided       INTEGER NOT NULL DEFAULT 0
+);
 
 CREATE TABLE IF NOT EXISTS personal_debts (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -243,6 +261,23 @@ CREATE TABLE IF NOT EXISTS balance_snapshots (
   created_at    TEXT NOT NULL
                 DEFAULT (strftime('%Y-%m-%dT%H:%M:%S+00:00','now'))
 );
+
+-- Ручная правка даты платежа помечает расписание как переопределённое.
+-- Штатные пересчёты расписания меняют schedule_token и триггер не задевают.
+"""
+
+SCHEDULE_TRIGGER = """
+CREATE TRIGGER IF NOT EXISTS trg_debts_schedule_manual
+AFTER UPDATE OF next_payment_date, payment_day ON debts
+WHEN (NEW.next_payment_date IS NOT OLD.next_payment_date
+      OR NEW.payment_day IS NOT OLD.payment_day)
+ AND NEW.schedule_token = OLD.schedule_token
+BEGIN
+  UPDATE debts
+  SET schedule_manual = 1,
+      schedule_token = schedule_token + 1
+  WHERE id = NEW.id;
+END;
 """
 
 
@@ -259,4 +294,5 @@ def _without_indexes(schema: str) -> str:
 # При старте приложения сначала создаются только таблицы, затем миграции и
 # индексы. Так старая БД не падает на индексе, который ссылается на новую
 # колонку, пока эта колонка ещё не добавлена.
-BASE_SCHEMA = _without_indexes(SCHEMA)
+BASE_SCHEMA = _without_indexes(_TABLES_AND_INDEXES)
+SCHEMA = _TABLES_AND_INDEXES + SCHEDULE_TRIGGER

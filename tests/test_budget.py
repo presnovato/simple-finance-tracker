@@ -11,18 +11,6 @@ from finance_bot.database import connection, queries
 from finance_bot.services import budget as budget_service
 
 
-@pytest.fixture
-async def sqlite_database(tmp_path, monkeypatch):
-    await connection.close_pool()
-    monkeypatch.setattr(connection, "DB_PATH", str(tmp_path / "finance.db"))
-    monkeypatch.setattr(connection, "DB_REQUIRE_PERSISTENT_DIR", False)
-    await connection.init_pool()
-    try:
-        yield tmp_path / "finance.db"
-    finally:
-        await connection.close_pool()
-
-
 def _at(y, m, d, hh, mm=0):
     return TZ.localize(datetime(y, m, d, hh, mm))
 
@@ -114,6 +102,32 @@ async def test_budget_counts_only_selected_active_expenses(sqlite_database):
         "Еда дома": Decimal("100.00"),
         "Прочее": Decimal("0.00"),
     }
+
+
+async def test_budget_reports_expenses_outside_selected_categories(
+    sqlite_database,
+):
+    today = date(2026, 9, 16)
+    await budget_service.save_settings(
+        Decimal("5000"),
+        [{"category": "Еда дома", "limit": Decimal("3000")}],
+        today=today,
+    )
+    await _expense("1000", op_date=today, category="Еда дома")
+    await _expense("400", op_date=today, category="Транспорт")
+    await _expense("50", op_date=today, category=None)
+
+    report = await budget_service.get_budget(today=today)
+    rows = {item["category"]: item for item in report["categories"]}
+
+    assert report["selected_spent"] == Decimal("1000.00")
+    assert report["total_spent"] == Decimal("1450.00")
+    assert report["outside_spent"] == Decimal("450.00")
+    # Траты вне выбранных категорий не попадают ни в лимит категории,
+    # ни в остаток общего лимита: выбранная категория считается отдельно.
+    assert rows["Еда дома"]["remaining"] == Decimal("2000.00")
+    assert report["overall"]["spent"] == Decimal("1000.00")
+    assert report["overall"]["remaining"] == Decimal("4000.00")
 
 
 async def test_budget_snapshot_history_and_no_rollover(sqlite_database):
@@ -332,6 +346,34 @@ async def test_budget_api_auth_and_validation_are_owner_only(sqlite_database, mo
         assert response.status == 400
         settings = await client.get("/api/budget/settings")
         assert (await settings.json())["categories"] == []
+    finally:
+        await client.close()
+
+
+async def test_budget_api_exposes_outside_spending(sqlite_database, monkeypatch):
+    today = date(2026, 9, 16)
+    monkeypatch.setattr(
+        "finance_bot.api.routes.budget.effective_today", lambda: today
+    )
+    await budget_service.save_settings(
+        Decimal("5000"),
+        [{"category": "Еда дома", "limit": Decimal("3000")}],
+        today=today,
+    )
+    await _expense("1000", op_date=today, category="Еда дома")
+    await _expense("400", op_date=today, category="Транспорт")
+
+    client = TestClient(TestServer(create_app(AllowAuthenticator())))
+    await client.start_server()
+    try:
+        response = await client.get("/api/budget")
+        assert response.status == 200
+        payload = await response.json()
+        assert payload["selected_spent"] == "1000.00"
+        assert payload["total_spent"] == "1400.00"
+        assert payload["outside_spent"] == "400.00"
+        assert payload["overall"]["spent"] == "1000.00"
+        assert payload["overall"]["remaining"] == "4000.00"
     finally:
         await client.close()
 

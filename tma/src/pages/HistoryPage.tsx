@@ -10,7 +10,7 @@ import {
 
 import { api, queryString } from '../api'
 import { PageError } from '../components/PageState'
-import { formatDay } from '../format'
+import { formatDay, formatMoney } from '../format'
 import { haptic } from '../telegram'
 import type {
   Categories,
@@ -21,11 +21,16 @@ import type {
 } from '../types'
 import { HistoryFilterSheets } from './history/HistoryFilterSheets'
 import { HistoryGroups } from './history/HistoryGroups'
+import { claimHistoryCreateRequest } from './history/historyCreateRequest'
 import { OperationEditor } from './history/OperationEditor'
+import { ReviewQueueCard } from './overview/ReviewQueueCard'
 
 interface Props {
   preset: HistoryPreset
   presetVersion: number
+  createRequest: number
+  pendingCreate?: boolean
+  onPendingCreateHandled?: () => void
 }
 
 const TYPE_OPTIONS = [
@@ -35,7 +40,13 @@ const TYPE_OPTIONS = [
   { value: 'перевод', label: 'Перевод' },
 ]
 
-export function HistoryPage({ preset, presetVersion }: Props) {
+export function HistoryPage({
+  preset,
+  presetVersion,
+  createRequest,
+  pendingCreate = false,
+  onPendingCreateHandled,
+}: Props) {
   const [items, setItems] = useState<Operation[]>([])
   const [categories, setCategories] = useState<Categories>({ expense: [], income: [], archived_expense: [] })
   const [category, setCategory] = useState('')
@@ -49,10 +60,12 @@ export function HistoryPage({ preset, presetVersion }: Props) {
   const [filterSheetOpen, setFilterSheetOpen] = useState(false)
   const [periodSheetOpen, setPeriodSheetOpen] = useState(false)
   const [needsReview, setNeedsReview] = useState(false)
+  const [showDeleted, setShowDeleted] = useState(false)
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
   const [cursor, setCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [reviewCount, setReviewCount] = useState(0)
   const [error, setError] = useState('')
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [editing, setEditing] = useState<Operation | null>(null)
@@ -61,10 +74,29 @@ export function HistoryPage({ preset, presetVersion }: Props) {
   const undoTimer = useRef<number | null>(null)
   const requestVersion = useRef(0)
   const sentinel = useRef<HTMLDivElement | null>(null)
+  const handledCreateRequest = useRef(createRequest)
+
+  useEffect(() => {
+    const claim = claimHistoryCreateRequest(
+      handledCreateRequest.current,
+      createRequest,
+      pendingCreate,
+    )
+    if (!claim.open) return
+    handledCreateRequest.current = claim.handledRequest
+    setCreating(true)
+    if (pendingCreate) onPendingCreateHandled?.()
+  }, [createRequest, onPendingCreateHandled, pendingCreate])
 
   useEffect(() => {
     api<Categories>('/api/categories').then(setCategories).catch(() => undefined)
   }, [])
+
+  useEffect(() => {
+    api<{ review_count: number }>('/api/summary')
+      .then((summary) => setReviewCount(summary.review_count))
+      .catch(() => undefined)
+  }, [refreshVersion])
 
   useEffect(() => {
     const presetCategory = preset.category || ''
@@ -95,10 +127,13 @@ export function HistoryPage({ preset, presetVersion }: Props) {
     date_to: dateTo || undefined,
     q: search || undefined,
     needs_review: needsReview ? true : undefined,
-  }), [category, categoryNull, type, date, dateFrom, dateTo, search, needsReview])
+    deleted: showDeleted ? true : undefined,
+  }), [category, categoryNull, type, date, dateFrom, dateTo, search, needsReview, showDeleted])
 
   useEffect(() => {
     const version = ++requestVersion.current
+    setItems([])
+    setCursor(null)
     setLoading(true)
     setError('')
     api<OperationPage>(`/api/operations${queryString(filterQuery)}`)
@@ -112,7 +147,7 @@ export function HistoryPage({ preset, presetVersion }: Props) {
   }, [filterQuery, refreshVersion])
 
   const loadMore = useCallback(async () => {
-    if (!cursor || loading) return
+    if (!cursor || loading || error) return
     const version = requestVersion.current
     setLoading(true)
     try {
@@ -131,7 +166,7 @@ export function HistoryPage({ preset, presetVersion }: Props) {
     } finally {
       if (version === requestVersion.current) setLoading(false)
     }
-  }, [cursor, filterQuery, loading])
+  }, [cursor, filterQuery, loading, error])
 
   useEffect(() => {
     const node = sentinel.current
@@ -201,6 +236,21 @@ export function HistoryPage({ preset, presetVersion }: Props) {
     }
   }
 
+  const restoreDeleted = async (operation: Operation) => {
+    try {
+      await api<Operation>(`/api/operations/${operation.id}/restore`, { method: 'POST' })
+      if (undo?.id === operation.id) {
+        setUndo(null)
+        if (undoTimer.current !== null) window.clearTimeout(undoTimer.current)
+      }
+      setEditing(null)
+      refreshHistory()
+      haptic('medium')
+    } catch (reason) {
+      setError((reason as Error).message)
+    }
+  }
+
   const clearFilters = () => {
     setCategory('')
     setCategoryNull(false)
@@ -209,11 +259,25 @@ export function HistoryPage({ preset, presetVersion }: Props) {
     setDateFrom('')
     setDateTo('')
     setNeedsReview(false)
+    setShowDeleted(false)
     setSearchInput('')
     setSearch('')
   }
+
+  const openReviewQueue = () => {
+    setCategory('')
+    setCategoryNull(false)
+    setType('')
+    setDate('')
+    setDateFrom('')
+    setDateTo('')
+    setShowDeleted(false)
+    setSearchInput('')
+    setSearch('')
+    setNeedsReview(true)
+  }
   const hasFilters = Boolean(
-    category || categoryNull || type || date || dateFrom || dateTo || needsReview || searchInput,
+    category || categoryNull || type || date || dateFrom || dateTo || needsReview || showDeleted || searchInput,
   )
 
   const openPeriodSheet = () => {
@@ -247,7 +311,9 @@ export function HistoryPage({ preset, presetVersion }: Props) {
       .map((value) => ({ value, label: value })),
   ]
   const periodLabel = dateFrom || dateTo
-    ? `${formatDay(dateFrom || dateTo)}${dateFrom && dateTo ? ` — ${formatDay(dateTo)}` : ''}`
+    ? dateFrom && dateTo
+      ? `${formatDay(dateFrom)} — ${formatDay(dateTo)}`
+      : `${dateFrom ? 'С' : 'По'} ${formatDay(dateFrom || dateTo)}`
     : ''
   const activeFilterCount = Number(needsReview)
     + Number(Boolean(dateFrom || dateTo))
@@ -259,13 +325,9 @@ export function HistoryPage({ preset, presetVersion }: Props) {
     <div className="page history-page">
       <header className="page-heading">
         <div>
-          <span className="eyebrow">Архив</span>
-          <h1>История</h1>
+          <h1 className="visually-hidden">История</h1>
         </div>
         <div className="page-heading-actions">
-          <TKButton size="sm" variant="filled" onClick={() => setCreating(true)}>
-            + Операция
-          </TKButton>
           {hasFilters && (
             <TKButton size="sm" variant="plain" onClick={clearFilters}>Сбросить</TKButton>
           )}
@@ -276,7 +338,7 @@ export function HistoryPage({ preset, presetVersion }: Props) {
         <TKSearch
           value={searchInput}
           onChange={setSearchInput}
-          placeholder="Поиск по комментарию"
+          placeholder="Комментарий"
           showCancelAction={false}
         />
         <TKButton size="sm" variant="tonal" onClick={() => setFilterSheetOpen(true)}>
@@ -292,6 +354,15 @@ export function HistoryPage({ preset, presetVersion }: Props) {
           value={type}
           onChange={(value) => setType(value as OperationType | '')}
         />
+        <TKChip
+          selected={showDeleted}
+          onClick={() => {
+            setEditing(null)
+            setShowDeleted((value) => !value)
+          }}
+        >
+          Удалённые
+        </TKChip>
         {activeFilterCount > 0 && (
           <div className="history-active-filters">
             {needsReview && (
@@ -301,7 +372,7 @@ export function HistoryPage({ preset, presetVersion }: Props) {
                 onClick={() => setNeedsReview(false)}
                 onRemove={() => setNeedsReview(false)}
               >
-                ⚠ Проверить
+                На проверке
               </TKChip>
             )}
             {periodLabel && (
@@ -328,19 +399,30 @@ export function HistoryPage({ preset, presetVersion }: Props) {
         )}
       </div>
 
+      <ReviewQueueCard count={reviewCount} onOpen={openReviewQueue} />
+
       {error && !items.length && (
         <PageError message={error} onRetry={refreshHistory} />
       )}
-      {error && items.length > 0 && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
+      {error && items.length > 0 && (
+        <TKNoticeBar
+          tone="red"
+          action={<TKButton size="sm" variant="plain" onClick={refreshHistory}>Обновить</TKButton>}
+        >
+          {error}
+        </TKNoticeBar>
+      )}
 
-      <HistoryGroups
-        items={items}
-        loading={loading}
-        cursor={cursor}
-        hasFilters={hasFilters}
-        onOpen={setEditing}
-        sentinelRef={sentinel}
-      />
+      {(!error || items.length > 0) && (
+        <HistoryGroups
+          items={items}
+          loading={loading}
+          cursor={cursor}
+          hasFilters={hasFilters}
+          onOpen={setEditing}
+          sentinelRef={sentinel}
+        />
+      )}
 
       <HistoryFilterSheets
         filterOpen={filterSheetOpen}
@@ -370,8 +452,30 @@ export function HistoryPage({ preset, presetVersion }: Props) {
         onClearFilters={clearFilters}
       />
 
-      <TKSheet open={Boolean(editing)} onClose={() => setEditing(null)} title="Редактировать">
-        {editing && (
+      <TKSheet
+        open={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        title={showDeleted ? 'Удалённая операция' : 'Редактировать'}
+      >
+        {editing && showDeleted && (
+          <div className="history-editor-form">
+            <p>
+              {formatMoney(editing.amount)}
+              {' · '}
+              {editing.type}
+              {editing.type === 'перевод' && editing.transfer_direction === 'in' ? ' · входящий' : ''}
+              {editing.type === 'перевод' && editing.transfer_direction === 'out' ? ' · исходящий' : ''}
+              {editing.type === 'перевод' && editing.transfer_direction === 'self' ? ' · между своими' : ''}
+              {editing.category ? ` · ${editing.category}` : ''}
+            </p>
+            {editing.comment && <p>{editing.comment}</p>}
+            <p>{formatDay(editing.op_date)}</p>
+            <TKButton full variant="filled" onClick={() => void restoreDeleted(editing)}>
+              Вернуть
+            </TKButton>
+          </div>
+        )}
+        {editing && !showDeleted && (
           <OperationEditor
             key={editing.id}
             operation={editing}

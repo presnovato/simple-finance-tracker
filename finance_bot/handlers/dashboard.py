@@ -28,10 +28,11 @@ def _keyboard(month_offset: int | None) -> InlineKeyboardMarkup:
     if month_offset is None:
         row = [
             InlineKeyboardButton(text="Период", callback_data="dash:p"),
+            InlineKeyboardButton(text="Месяц", callback_data="dash:m:0"),
             InlineKeyboardButton(text="Неделя", callback_data="dash:w"),
             InlineKeyboardButton(text="Сегодня", callback_data="dash:d"),
         ]
-        rows = [row]
+        rows = [row[:2], row[2:]]
         if TMA_URL:
             rows.append([InlineKeyboardButton(
                 text="📊 Открыть дашборд", web_app=WebAppInfo(url=TMA_URL)
@@ -44,13 +45,16 @@ def _keyboard(month_offset: int | None) -> InlineKeyboardMarkup:
             text=f"◀ {MONTHS_RU[prev_start.month - 1].capitalize()}",
             callback_data=f"dash:m:{month_offset - 1}",
         ),
-        InlineKeyboardButton(text="Неделя", callback_data="dash:w"),
-        InlineKeyboardButton(text="Сегодня", callback_data="dash:d"),
     ]
     if month_offset < 0:
+        next_start, _ = month_bounds(effective_today(), month_offset + 1)
         row.append(InlineKeyboardButton(
-            text="▶", callback_data=f"dash:m:{month_offset + 1}"))
-    rows = [row]
+            text=f"{MONTHS_RU[next_start.month - 1].capitalize()} ▶",
+            callback_data=f"dash:m:{month_offset + 1}"))
+    rows = [row, [
+        InlineKeyboardButton(text="Неделя", callback_data="dash:w"),
+        InlineKeyboardButton(text="Сегодня", callback_data="dash:d"),
+    ]]
     if TMA_URL:
         rows.append([InlineKeyboardButton(
             text="📊 Открыть дашборд", web_app=WebAppInfo(url=TMA_URL)
@@ -87,6 +91,7 @@ async def render_month(offset: int) -> str:
         total["expense"],
         total.get("transfer_in", 0),
         total.get("transfer_out", 0),
+        card_purchase=total.get("card_purchase", 0),
     )]
     return "\n".join(parts)
 
@@ -114,16 +119,47 @@ async def render_period(snapshot: dict) -> str:
         total["expense"],
         total.get("transfer_in", 0),
         total.get("transfer_out", 0),
+        card_purchase=total.get("card_purchase", 0),
     )]
     return "\n".join(parts)
+
+
+def _render_transfers(total: dict) -> str:
+    """Строка переводов за период: приход и расход отдельно.
+
+    Переводы не входят в расходы по категориям, поэтому показываем их явно:
+    они двигают дельту, но не категории.
+    """
+    transfer_in = total.get("transfer_in") or 0
+    transfer_out = total.get("transfer_out") or 0
+    moves = []
+    if transfer_in:
+        moves.append(f"＋{fmt_amount(transfer_in)}")
+    if transfer_out:
+        moves.append(f"－{fmt_amount(transfer_out)}")
+    if not moves:
+        return "Переводы: нет"
+    return "Переводы: " + " / ".join(moves)
 
 
 async def render_range(start, end, title: str) -> str:
     cats = await queries.expenses_by_category(start, end)
     total = await queries.totals(start, end)
-    return "\n".join([title, "",
-                      f"Расходы: {fmt_amount(total['expense'])}",
-                      views.render_categories(cats)])
+    return "\n".join([
+        title,
+        "",
+        f"Расходы: {fmt_amount(total['expense'])}",
+        views.render_categories(cats),
+        "",
+        _render_transfers(total),
+        views.render_balance(
+            total["income"],
+            total["expense"],
+            total.get("transfer_in", 0),
+            total.get("transfer_out", 0),
+            card_purchase=total.get("card_purchase", 0),
+        ),
+    ])
 
 
 @router.message(Command("dashboard"))

@@ -18,6 +18,7 @@ def test_sqlite_schema_is_idempotent_and_complete():
         "operations",
         "debts",
         "debt_payments",
+        "card_movements",
         "personal_debts",
         "personal_debt_payments",
         "subscriptions",
@@ -48,7 +49,7 @@ def test_sqlite_schema_is_idempotent_and_complete():
     assert debt_columns["rate"] == "INTEGER"
     assert {
         "status", "created_at", "loan_name", "contract_ref", "opened_at",
-        "next_payment_amount", "next_payment_date", "payment_day",
+        "next_payment_amount", "next_payment_date", "payment_day", "kind", "card_tag",
     } <= debt_columns.keys()
 
     debt_payment_columns = {
@@ -56,7 +57,7 @@ def test_sqlite_schema_is_idempotent_and_complete():
         for row in connection.execute("PRAGMA table_info(debt_payments)")
     }
     assert {
-        "payment_type", "reason", "cash_effect", "principal_amount",
+        "payment_type", "reason", "cash_effect", "principal_amount", "voided",
     } <= debt_payment_columns.keys()
 
     personal_debt_payment_columns = {
@@ -75,6 +76,7 @@ def test_sqlite_schema_is_idempotent_and_complete():
     }
     assert {
         "idx_operations_active_date",
+        "idx_debts_card_tag",
         "idx_debt_payments_debt_id",
         "idx_personal_debts_status",
         "idx_personal_debt_payments_debt_id",

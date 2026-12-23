@@ -1,5 +1,7 @@
 """Недельный бюджет."""
 
+from decimal import Decimal
+
 from aiohttp import web
 
 from finance_bot.api import schemas
@@ -29,6 +31,12 @@ def _budget_json(report: dict) -> dict:
         return result
     result.update({
         "selected_spent": schemas.money_string(report["selected_spent"]),
+        "total_spent": schemas.money_string(
+            report.get("total_spent", Decimal("0.00"))
+        ),
+        "outside_spent": schemas.money_string(
+            report.get("outside_spent", Decimal("0.00"))
+        ),
         "category_limits_total": schemas.money_string(
             report["category_limits_total"]
         ),
@@ -113,7 +121,7 @@ async def update_budget_settings(request: web.Request) -> web.Response:
         fields = schemas.budget_settings(await request.json())
     except schemas.ValidationError as exc:
         return _error(str(exc))
-    except (web.HTTPBadRequest, TypeError):
+    except (ValueError, TypeError):
         return _error("некорректный JSON")
 
     # Существующие архивные лимиты можно сохранить/удалить, но новый лимит —

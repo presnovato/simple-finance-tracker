@@ -19,30 +19,33 @@ logger = logging.getLogger(__name__)
 router = Router()
 
 DELETE_WORDS = {"удали", "удалить", "убери", "delete", "del"}
+LLM_CORRECTION_UNAVAILABLE_TEXT = (
+    "Операцию не изменил: ИИ сейчас недоступен. "
+    "Ответь ещё раз на исходное подтверждение или используй /manual."
+)
 
 
 async def _correct(message: Message, record: dict, context: str | None):
-    """Правка через LLM; недоступность ИИ не роняет хендлер."""
+    """Правка через LLM. Черновик при этом не создаём."""
     try:
         return await llm.correct_operation(
             record, message.text, effective_today(), context=context
         )
-    except llm.LLMUnavailable as error:
-        await message.reply(
-            capture.LLM_UNAVAILABLE_TEXT.format(reason=error.reason)
-        )
+    except llm.LLMUnavailable:
+        await message.reply(LLM_CORRECTION_UNAVAILABLE_TEXT)
         return None
 
 
 @router.message(F.text, F.reply_to_message, F.reply_to_message.from_user.is_bot)
 async def on_correction(message: Message) -> None:
+    # Правка reply-ем — тоже текстовое сообщение: снимает режим списка.
+    capture.clear_list_mode()
     reply = message.reply_to_message
     op = await queries.get_by_tg_message_id(reply.message_id)
     if op is None:
         pending = await queries.get_pending_capture(reply.message_id)
         if pending is None:
-            await message.reply("Не нашёл операцию по этому сообщению — "
-                                "оно не про запись или запись уже удалена.")
+            await capture.on_text(message)
             return
         if message.text.strip().lower() in DELETE_WORDS:
             await queries.delete_pending_capture(reply.message_id)
@@ -63,18 +66,21 @@ async def on_correction(message: Message) -> None:
             )
             return
 
-        await capture.save_and_confirm(
-            message,
-            corrected,
-            pending["source"],
-        )
+        for key in ("card_tag", "card_effect"):
+            if not corrected.get(key) and pending["draft"].get(key):
+                corrected[key] = pending["draft"][key]
+        await capture._save_parsed_or_card(message, corrected, pending["source"])
         await queries.delete_pending_capture(reply.message_id)
         return
 
     if message.text.strip().lower() in DELETE_WORDS:
-        await message.reply(await capture.delete_operation_from_bot(
+        text, deleted = await capture.delete_operation_from_bot(
             op["id"], f"{op['type']} {fmt_amount(op['amount'])}"
-        ))
+        )
+        await message.reply(
+            text,
+            reply_markup=capture.undo_markup(op["id"]) if deleted else None,
+        )
         return
 
     corrected = await _correct(
@@ -95,18 +101,23 @@ async def on_correction(message: Message) -> None:
         if corrected["type"] == "перевод"
         else None
     )
-    await queries.update_operation(op["id"], {
-        "op_date": corrected["date"],
-        "type": corrected["type"],
-        "amount": corrected["amount"],
-        "category": corrected["category"],
-        "comment": corrected["comment"],
-        "account": corrected["account"],
-        "transfer_direction": transfer_direction,
-        "needs_review": False,  # раз пользователь поправил — запись выверена
-    })
+    try:
+        await queries.update_operation(op["id"], {
+            "op_date": corrected["date"],
+            "type": corrected["type"],
+            "amount": corrected["amount"],
+            "category": corrected["category"],
+            "comment": corrected["comment"],
+            "account": corrected["account"],
+            "transfer_direction": transfer_direction,
+            "needs_review": False,  # раз пользователь поправил — запись выверена
+        })
+    except queries.DebtPaymentError as exc:
+        await message.reply(f"⚠️ Не изменил операцию: {exc}")
+        return
 
-    text = f"✏️ Исправил: {corrected['type']} {fmt_amount(corrected['amount'])}"
+    text = (f"✏️ Исправил: {corrected['type']} "
+            f"{capture.fmt_saved_amount(corrected['amount'])}")
     if corrected["type"] != "перевод" and corrected["category"]:
         text += f" · {corrected['category']}"
     if corrected["comment"]:

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { TKIconButton, TKNoticeBar, TKSheet } from 'tg-mini-app-uikit'
+import { TKButton, TKIconButton, TKNoticeBar, TKSheet } from 'tg-mini-app-uikit'
 
-import { api, getBudget, queryString } from '../api'
+import { api, getBudget, queryString, updateCryptoOverviewVisibility } from '../api'
+import { setCryptoOverviewVisible } from '../crypto'
 import { PageError, PageLoading } from '../components/PageState'
 import { formatDay, formatMoney, monthTitle, shiftMonth, todayMonth } from '../format'
 import type {
@@ -17,7 +18,6 @@ import { BudgetSettingsForm } from './overview/BudgetSettingsForm'
 import { CategoryBreakdown } from './overview/CategoryBreakdown'
 import { LiquidityMetricTile } from './overview/LiquidityMetricTile'
 import { MetricTile } from './overview/MetricTile'
-import { ReviewQueueCard } from './overview/ReviewQueueCard'
 import { RhythmChart } from './overview/RhythmChart'
 import { UpcomingPaymentsCard } from './overview/UpcomingPaymentsCard'
 import { periodComparison } from './overview/overviewHelpers'
@@ -25,11 +25,29 @@ import { periodComparison } from './overview/overviewHelpers'
 const SHOW_CATEGORY_BREAKDOWN = true
 
 interface Props {
+  onRestoreCrypto?: (visible: boolean) => void
   openHistory: (preset: HistoryPreset) => void
   openUpcoming: (kind: 'subscription' | 'debt', id: number) => void
 }
 
-export function OverviewPage({ openHistory, openUpcoming }: Props) {
+export function OverviewPage({ openHistory, openUpcoming, onRestoreCrypto }: Props) {
+  const [restoringCrypto, setRestoringCrypto] = useState(false)
+  const [cryptoError, setCryptoError] = useState('')
+
+  async function restoreCrypto() {
+    setRestoringCrypto(true)
+    setCryptoError('')
+    try {
+      const { overview_visible } = await updateCryptoOverviewVisibility(true)
+      setCryptoOverviewVisible(overview_visible)
+      onRestoreCrypto?.(overview_visible)
+    } catch (reason) {
+      setCryptoError((reason as Error).message)
+    } finally {
+      setRestoringCrypto(false)
+    }
+  }
+
   const [month, setMonth] = useState(todayMonth())
   const [summary, setSummary] = useState<Summary | null>(null)
   const [previousSummary, setPreviousSummary] = useState<Summary | null>(null)
@@ -82,15 +100,15 @@ export function OverviewPage({ openHistory, openUpcoming }: Props) {
 
   const categoryTotal = Number(summary?.expense || 0)
 
-  if (loading && !summary) {
+  if (loading) {
     return (
       <div className="page overview-page">
         <OverviewHeading />
-        <PageLoading label="Собираю цифры" />
+        <PageLoading label="Загружаю сводку" />
       </div>
     )
   }
-  if (error && !summary) {
+  if (error) {
     return (
       <div className="page overview-page">
         <OverviewHeading />
@@ -106,7 +124,7 @@ export function OverviewPage({ openHistory, openUpcoming }: Props) {
 
       {summary.period_mode === 'anchor' ? (
         <div className="period-heading">
-          <span className="eyebrow">Период по якорю</span>
+          <span className="eyebrow">С начального остатка</span>
           <strong>С {formatDay(summary.period_start)} по {formatDay(summary.period_end)}</strong>
         </div>
       ) : (
@@ -119,7 +137,6 @@ export function OverviewPage({ openHistory, openUpcoming }: Props) {
             onClick={() => setMonth(shiftMonth(month, -1))}
           />
           <div className="month-period-title">
-            <span className="eyebrow">Месяц</span>
             <strong>{monthTitle(month)}</strong>
           </div>
           <TKIconButton
@@ -132,24 +149,6 @@ export function OverviewPage({ openHistory, openUpcoming }: Props) {
           />
         </div>
       )}
-
-      {budgetLoading && !budget && (
-        <div className="overview-budget-loading"><PageLoading label="Загружаю бюджет" /></div>
-      )}
-      {budgetError && !budget && <TKNoticeBar tone="red">{budgetError}</TKNoticeBar>}
-      {budget && (
-        <BudgetCard
-          budget={budget}
-          onConfigure={() => setBudgetSheetOpen(true)}
-        />
-      )}
-
-      <ReviewQueueCard
-        count={summary.review_count}
-        onOpen={() => openHistory({ needs_review: true })}
-      />
-
-      <UpcomingPaymentsCard onOpen={(kind, id) => openUpcoming(kind, id)} />
 
       <div className="summary-metrics">
         <MetricTile
@@ -179,6 +178,19 @@ export function OverviewPage({ openHistory, openUpcoming }: Props) {
         />
       </div>
 
+      {budgetLoading && !budget && (
+        <div className="overview-budget-loading"><PageLoading label="Загружаю бюджет" /></div>
+      )}
+      {budgetError && !budget && <TKNoticeBar tone="red">{budgetError}</TKNoticeBar>}
+      {budget && (
+        <BudgetCard
+          budget={budget}
+          onConfigure={() => setBudgetSheetOpen(true)}
+        />
+      )}
+
+      <UpcomingPaymentsCard onOpen={(kind, id) => openUpcoming(kind, id)} />
+
       <TKSheet
         open={budgetSheetOpen}
         onClose={() => setBudgetSheetOpen(false)}
@@ -197,7 +209,7 @@ export function OverviewPage({ openHistory, openUpcoming }: Props) {
       <TKSheet
         open={anchorSheetOpen}
         onClose={() => setAnchorSheetOpen(false)}
-        title={cashBalance?.has_anchor ? 'Изменить якорь' : 'Задать деньги на руках'}
+        title={cashBalance?.has_anchor ? 'Изменить начальный остаток' : 'Задать начальный остаток'}
       >
         <AnchorForm
           key={`${cashBalance?.anchor_amount ?? ''}-${cashBalance?.anchor_date ?? ''}`}
@@ -223,6 +235,14 @@ export function OverviewPage({ openHistory, openUpcoming }: Props) {
       )}
 
       <AnalyticsBlock month={month} />
+      {onRestoreCrypto && (
+        <>
+          {cryptoError && <TKNoticeBar tone="red">{cryptoError}</TKNoticeBar>}
+          <TKButton variant="plain" loading={restoringCrypto} onClick={restoreCrypto}>
+            Вернуть вкладку «Крипта»
+          </TKButton>
+        </>
+      )}
     </div>
   )
 }
@@ -231,8 +251,7 @@ function OverviewHeading() {
   return (
     <header className="page-heading">
       <div>
-        <span className="eyebrow">Обзор</span>
-        <h1>Деньги в фокусе</h1>
+        <h1 className="visually-hidden">Обзор</h1>
       </div>
     </header>
   )

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   TKButton,
   TKCell,
@@ -23,9 +23,11 @@ type CryptoKind = 'buy' | 'sell'
 
 interface Props {
   onOverviewVisibilityChange: (visible: boolean) => void
+  createRequest: number
 }
 
-export function CryptoPage({ onOverviewVisibilityChange }: Props) {
+export function CryptoPage({ onOverviewVisibilityChange, createRequest }: Props) {
+  const handledCreateRequest = useRef(createRequest)
   const [data, setData] = useState<CryptoPageData | null>(null)
   const [creating, setCreating] = useState(false)
   const [adjusting, setAdjusting] = useState<CryptoHolding | null>(null)
@@ -56,6 +58,13 @@ export function CryptoPage({ onOverviewVisibilityChange }: Props) {
   }, [onOverviewVisibilityChange])
 
   useEffect(() => { void load() }, [load])
+
+  useEffect(() => {
+    if (handledCreateRequest.current !== createRequest) {
+      handledCreateRequest.current = createRequest
+      setCreating(true)
+    }
+  }, [createRequest])
 
   const remove = (transaction: CryptoTransaction) => {
     setRemoving(transaction)
@@ -97,20 +106,12 @@ export function CryptoPage({ onOverviewVisibilityChange }: Props) {
 
   return (
     <div className="page crypto-page">
-      <header className="page-heading crypto-page-heading">
-        <div>
-          <span className="eyebrow">Другие активы</span>
-          <h1>Крипта</h1>
-        </div>
-        <div className="crypto-page-actions">
-          <TKButton size="sm" variant="surface" loading={savingOverview} onClick={() => void toggleOverview()}>
-            {showOnOverview ? 'Скрыть с обзора' : 'Показывать на обзоре'}
-          </TKButton>
-          <TKButton size="sm" variant="filled" onClick={() => setCreating(true)}>
-            + Операция
-          </TKButton>
-        </div>
-      </header>
+      <h1 className="visually-hidden">Крипта</h1>
+      <div className="crypto-page-actions">
+        <TKButton size="sm" variant="surface" loading={savingOverview} onClick={() => void toggleOverview()}>
+          {showOnOverview ? 'Скрыть вкладку' : 'Показать вкладку'}
+        </TKButton>
+      </div>
 
       {error && data && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
       {error && !data && <PageError message={error} onRetry={() => void load()} />}
@@ -121,7 +122,6 @@ export function CryptoPage({ onOverviewVisibilityChange }: Props) {
           <section className="crypto-section" aria-labelledby="crypto-holdings-heading">
             <div className="section-heading">
               <div>
-                <span className="eyebrow">Остатки</span>
                 <h2 id="crypto-holdings-heading">Кошельки</h2>
               </div>
               <TKButton size="sm" variant="surface" onClick={() => setAdjusting({ asset: '', quantity: '', updated_at: '' })}>
@@ -150,45 +150,46 @@ export function CryptoPage({ onOverviewVisibilityChange }: Props) {
             )}
           </section>
 
-          <section className="crypto-section" aria-labelledby="crypto-history-heading">
-            <div className="section-heading">
-              <div>
-                <span className="eyebrow">Движения</span>
-                <h2 id="crypto-history-heading">История операций</h2>
+          {(data.items.length > 0 || data.transactions.length > 0) && (
+            <section className="crypto-section" aria-labelledby="crypto-history-heading">
+              <div className="section-heading">
+                <div>
+                  <h2 id="crypto-history-heading">История операций</h2>
+                </div>
               </div>
-            </div>
-            {data.transactions.length ? (
-              <TKListGroup inset separatorInset={16}>
-                {data.transactions.map((transaction) => (
-                  <TKCell
-                    key={transaction.id}
-                    className="crypto-history-cell"
-                    title={`${transaction.asset} · ${transaction.quantity_delta.startsWith('-') ? 'Продажа' : 'Покупка'}`}
-                    subtitle={(
-                      <small>
-                        {formatDay(transaction.op_date)} · {formatMoney(transaction.rub_amount)}
-                        {transaction.comment ? ` · ${transaction.comment}` : ''}
-                      </small>
-                    )}
-                    after={(
-                      <div style={{ display: 'grid', justifyItems: 'end', gap: 5 }}>
-                        <strong className="crypto-quantity">
-                          {transaction.quantity_delta.startsWith('-') ? '−' : '+'}
-                          {formatCryptoQuantity(transaction.quantity_delta.replace(/^-/, ''))}
-                        </strong>
-                        <TKButton size="sm" variant="plain" onClick={() => void remove(transaction)}>
-                          Удалить
-                        </TKButton>
-                      </div>
-                    )}
-                    wrap
-                  />
-                ))}
-              </TKListGroup>
-            ) : (
-              <TKEmptyState title="Операций пока нет" text="Покупки и продажи появятся здесь." />
-            )}
-          </section>
+              {data.transactions.length ? (
+                <TKListGroup inset separatorInset={16}>
+                  {data.transactions.map((transaction) => (
+                    <TKCell
+                      key={transaction.id}
+                      className="crypto-history-cell"
+                      title={`${transaction.asset} · ${transaction.quantity_delta.startsWith('-') ? 'Продажа' : 'Покупка'}`}
+                      subtitle={(
+                        <small>
+                          {formatDay(transaction.op_date)} · {formatMoney(transaction.rub_amount)}
+                          {transaction.comment ? ` · ${transaction.comment}` : ''}
+                        </small>
+                      )}
+                      after={(
+                        <div style={{ display: 'grid', justifyItems: 'end', gap: 5 }}>
+                          <strong className="crypto-quantity">
+                            {transaction.quantity_delta.startsWith('-') ? '−' : '+'}
+                            {formatCryptoQuantity(transaction.quantity_delta.replace(/^-/, ''))}
+                          </strong>
+                          <TKButton size="sm" variant="plain" onClick={() => void remove(transaction)}>
+                            Удалить
+                          </TKButton>
+                        </div>
+                      )}
+                      wrap
+                    />
+                  ))}
+                </TKListGroup>
+              ) : (
+                <TKEmptyState title="Операций пока нет" text="Покупки и продажи появятся здесь." />
+              )}
+            </section>
+          )}
         </>
       )}
 

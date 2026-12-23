@@ -1,8 +1,11 @@
 """aiohttp-сервер API и собранной статики TMA."""
 
 import asyncio
+import html
 import logging
 import os
+import re
+import time
 from pathlib import Path
 
 from aiogram import Bot
@@ -54,6 +57,42 @@ async def health(_: web.Request) -> web.Response:
     )
 
 
+_NO_CACHE_HEADERS = {
+    "Cache-Control": "no-cache, no-store, must-revalidate",
+    "Pragma": "no-cache",
+    "Expires": "0",
+}
+
+# Плашка стоит в потоке над приложением, а не поверх него: шапку не закрывает.
+_STALE_BANNER_STYLE = (
+    "padding:10px 14px;background:#3b2314;color:#ffd9b0;"
+    "font:13px/1.35 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;"
+    "text-align:center;"
+)
+# Короткий текст: полное объяснение с датой сборки бот присылает в чат при старте.
+_STALE_BANNER_TEXT = (
+    "⚠️ Открыта устаревшая сборка мини-приложения — "
+    "правки из исходников ещё не собраны"
+)
+_STALE_CHECK_TTL_SECONDS = 60
+_stale_check: tuple[float, bool] | None = None
+
+
+async def _stale_bundle_banner() -> str:
+    global _stale_check
+    now = time.monotonic()
+    if _stale_check is None or now - _stale_check[0] >= _STALE_CHECK_TTL_SECONDS:
+        # Хеш читает 57 файлов: считаем вне event loop и не на каждый запрос.
+        stale = await asyncio.to_thread(bundle.freshness_notice) is not None
+        _stale_check = (now, stale)
+    if not _stale_check[1]:
+        return ""
+    return (
+        f'<div id="stale-bundle" style="{_STALE_BANNER_STYLE}">'
+        f"{html.escape(_STALE_BANNER_TEXT)}</div>"
+    )
+
+
 async def index(request: web.Request) -> web.Response:
     if request.path.startswith("/api/"):
         raise web.HTTPNotFound()
@@ -65,11 +104,20 @@ async def index(request: web.Request) -> web.Response:
     # Имена ассетов хешированы и неизменяемы, а index.html — точка входа:
     # если WebView Telegram закеширует его, приложение навсегда останется
     # на старом бандле. Явно запрещаем кеширование.
-    return web.FileResponse(index_file, headers={
-        "Cache-Control": "no-cache, no-store, must-revalidate",
-        "Pragma": "no-cache",
-        "Expires": "0",
-    })
+    banner = await _stale_bundle_banner()
+    if not banner:
+        return web.FileResponse(index_file, headers=_NO_CACHE_HEADERS)
+    # Сам dist не трогаем: плашку добавляем в отдаваемый HTML на лету.
+    try:
+        markup = index_file.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return web.FileResponse(index_file, headers=_NO_CACHE_HEADERS)
+    markup, inserted = re.subn(r"<body[^>]*>", lambda m: m.group(0) + banner, markup, count=1)
+    if not inserted:
+        logger.warning("В tma/dist/index.html не найден <body>: плашка не показана")
+    return web.Response(
+        text=markup, content_type="text/html", headers=_NO_CACHE_HEADERS
+    )
 
 
 def create_app(

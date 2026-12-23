@@ -1,6 +1,11 @@
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
+import pytest
+
+from finance_bot.api.schemas._common import ValidationError
+from finance_bot.api.schemas.debts import debt_adjust
 from finance_bot.core.debts import (
     debt_curve,
     forecast_closure_date,
@@ -10,6 +15,8 @@ from finance_bot.core.debts import (
     progress_percent,
     repaid_principal,
 )
+from finance_bot.handlers import debts as debts_handler
+from finance_bot.services import budget as budget_service
 from finance_bot.services import llm
 
 TODAY = date(2026, 7, 21)
@@ -86,6 +93,27 @@ def test_progress_and_monthly_curve():
     ]
 
 
+def test_card_adjustment_schema_allows_balance_above_principal():
+    card = {
+        "kind": "credit_card",
+        "principal": Decimal("1000.00"),
+        "balance": Decimal("1000.00"),
+    }
+    adjusted = debt_adjust(
+        {"balance": "2500.50", "reason": "Сверил в банке"}, TODAY, card,
+    )
+    assert adjusted["balance"] == Decimal("2500.50")
+    loan = {
+        "kind": "loan",
+        "principal": Decimal("1000.00"),
+        "balance": Decimal("800.00"),
+    }
+    with pytest.raises(ValidationError):
+        debt_adjust(
+            {"balance": "2500", "reason": "Сверил в банке"}, TODAY, loan,
+        )
+
+
 def test_prompts_fix_credit_payment_as_expense():
     extract_prompt = llm.build_extract_prompt(TODAY)
     intent_prompt = llm.build_debt_intent_prompt(TODAY)
@@ -129,3 +157,304 @@ def test_estimate_principal_subtracts_monthly_interest():
     assert estimate_principal(
         Decimal("100"), Decimal("120000"), Decimal("12")
     ) == Decimal("0")
+
+
+# --- сценарий «сначала вопрос, потом запись» -------------------------------
+
+
+class FakeMessage:
+    def __init__(self, text: str | None = None):
+        self.text = text
+        self.message_id = 501
+        self.replies: list[str] = []
+        self.reply_markups: list = []
+        self.edits: list[str] = []
+
+    async def reply(self, text, **kwargs):
+        self.replies.append(text)
+        self.reply_markups.append(kwargs.get("reply_markup"))
+        return SimpleNamespace(message_id=900 + len(self.replies))
+
+    async def edit_text(self, text, **kwargs):
+        self.edits.append(text)
+
+
+class FakeCallback:
+    def __init__(self, data: str, message: FakeMessage):
+        self.data = data
+        self.message = message
+        self.answers: list[tuple] = []
+
+    async def answer(self, text: str = "", **kwargs):
+        self.answers.append((text, kwargs))
+
+
+def _buttons(markup):
+    if markup is None:
+        return []
+    return [button for row in markup.inline_keyboard for button in row]
+
+
+def _intent(**overrides) -> dict:
+    intent = {
+        "intent": "debt_payment",
+        "amount": Decimal("1250.50"),
+        "creditor": None,
+        "person": None,
+        "direction": None,
+        "date": TODAY,
+        "due_date": None,
+        "comment": None,
+        "needs_review": False,
+    }
+    intent.update(overrides)
+    return intent
+
+
+@pytest.fixture(autouse=True)
+def _clear_pending_choices():
+    debts_handler._pending_choices.clear()
+    yield
+    debts_handler._pending_choices.clear()
+
+
+@pytest.fixture
+def writes(monkeypatch):
+    calls = {"insert": [], "budget": [], "record_credit": [], "record_personal": []}
+
+    async def insert_operation(**kwargs):
+        calls["insert"].append(kwargs)
+        return 42
+
+    async def notify_after_new_expense(_bot, op_date):
+        calls["budget"].append(op_date)
+
+    async def record_debt_payment(debt_id, operation_id, pay_date, amount, **kwargs):
+        calls["record_credit"].append((debt_id, operation_id, pay_date, amount))
+        return {
+            "id": debt_id,
+            "creditor": "Альфа Банк",
+            "loan_name": None,
+            "contract_ref": None,
+            "balance": Decimal("98765.40"),
+            "status": "active",
+        }
+
+    async def record_personal_debt_payment(debt_id, operation_id, pay_date, amount):
+        calls["record_personal"].append((debt_id, operation_id, pay_date, amount))
+        return {
+            "id": debt_id,
+            "person": "Вася",
+            "balance": Decimal("3749.50"),
+            "status": "open",
+        }
+
+    async def noop(*_args, **_kwargs):
+        return None
+
+    async def confirm_operation(operation_id):
+        return {"id": operation_id}
+
+    monkeypatch.setattr(debts_handler.queries, "insert_operation", insert_operation)
+    monkeypatch.setattr(
+        debts_handler.queries, "record_debt_payment", record_debt_payment
+    )
+    monkeypatch.setattr(
+        debts_handler.queries, "record_personal_debt_payment",
+        record_personal_debt_payment,
+    )
+    monkeypatch.setattr(debts_handler.queries, "set_tg_message_id", noop)
+    monkeypatch.setattr(debts_handler.queries, "confirm_operation", confirm_operation)
+    monkeypatch.setattr(
+        budget_service, "notify_after_new_expense", notify_after_new_expense
+    )
+    return calls
+
+
+async def test_ambiguous_credit_waits_for_button(monkeypatch, writes):
+    active = [
+        {"id": 1, "creditor": "Альфа Банк", "loan_name": None},
+        {"id": 2, "creditor": "Альфа-Кредит", "loan_name": None},
+    ]
+
+    async def list_debts(_status=None):
+        return active
+
+    async def extract_debt_intent(_text, _today):
+        return _intent(creditor="Альфа")
+
+    monkeypatch.setattr(debts_handler.queries, "list_debts", list_debts)
+    monkeypatch.setattr(debts_handler.llm, "extract_debt_intent", extract_debt_intent)
+
+    message = FakeMessage("платёж по кредиту Альфа 1250.50")
+    assert await debts_handler.try_handle_debt_message(message, TODAY) is True
+
+    # Операция ещё не создана, бюджет не тронут — сначала вопрос.
+    assert writes["insert"] == []
+    assert writes["budget"] == []
+    assert "пока ничего не записал" in message.replies[-1]
+    buttons = _buttons(message.reply_markups[-1])
+    assert buttons and buttons[0].callback_data.startswith("crd:p")
+
+    callback = FakeCallback(buttons[0].callback_data, message)
+    await debts_handler.choose_credit(callback)
+
+    assert len(writes["insert"]) == 1
+    assert writes["insert"][0]["type_"] == "расход"
+    assert writes["insert"][0]["amount"] == Decimal("1250.50")
+    assert len(writes["budget"]) == 1
+    assert writes["record_credit"][0][0] == 1
+    assert "1 250,50₽" in message.edits[-1]
+
+
+async def test_credit_card_is_not_offered_as_loan_payment(monkeypatch, writes):
+    active = [
+        {"id": 1, "creditor": "Альфа Банк", "loan_name": None, "kind": "loan"},
+        {"id": 3, "creditor": "Озон", "loan_name": None, "kind": "credit_card"},
+    ]
+
+    async def list_debts(_status=None):
+        return active
+
+    async def extract_debt_intent(_text, _today):
+        return _intent(creditor="Озон")
+
+    monkeypatch.setattr(debts_handler.queries, "list_debts", list_debts)
+    monkeypatch.setattr(debts_handler.llm, "extract_debt_intent", extract_debt_intent)
+
+    message = FakeMessage("Кредитка Озон 5848р Техника")
+    assert await debts_handler.try_handle_debt_message(message, TODAY) is True
+
+    assert writes["insert"] == []
+    assert "кредитная карта" in message.replies[-1]
+    assert "#кредитка_тег" in message.replies[-1]
+    assert not message.reply_markups or message.reply_markups[-1] is None
+
+
+async def test_ambiguous_personal_repayment_waits_for_button(monkeypatch, writes):
+    active = [
+        {"id": 10, "person": "Вася", "direction": "owed_to_me"},
+        {"id": 11, "person": "Валера", "direction": "owed_to_me"},
+    ]
+
+    async def list_personal_debts(_status=None):
+        return active
+
+    async def extract_debt_intent(_text, _today):
+        return _intent(
+            intent="personal_debt_repay", person="Ва", direction="owed_to_me",
+        )
+
+    monkeypatch.setattr(
+        debts_handler.queries, "list_personal_debts", list_personal_debts
+    )
+    monkeypatch.setattr(debts_handler.llm, "extract_debt_intent", extract_debt_intent)
+
+    message = FakeMessage("Вася вернул долг 1250.50")
+    assert await debts_handler.try_handle_debt_message(message, TODAY) is True
+
+    # Никакого перевода-расхода до выбора человека.
+    assert writes["insert"] == []
+    assert writes["record_personal"] == []
+    assert "пока ничего не записал" in message.replies[-1]
+    buttons = _buttons(message.reply_markups[-1])
+    assert buttons and buttons[0].callback_data.startswith("prd:p")
+
+    callback = FakeCallback(buttons[0].callback_data, message)
+    await debts_handler.choose_personal_debt(callback)
+
+    assert len(writes["insert"]) == 1
+    assert writes["insert"][0]["type_"] == "перевод"
+    assert writes["insert"][0]["transfer_direction"] == "in"
+    assert writes["record_personal"][0][0] == 10
+    assert "3 749,50₽" in message.edits[-1]
+
+
+async def test_exact_credit_match_records_immediately(monkeypatch, writes):
+    async def list_debts(_status=None):
+        return [{"id": 5, "creditor": "Сбер", "loan_name": None}]
+
+    async def extract_debt_intent(_text, _today):
+        return _intent(creditor="Сбер")
+
+    monkeypatch.setattr(debts_handler.queries, "list_debts", list_debts)
+    monkeypatch.setattr(debts_handler.llm, "extract_debt_intent", extract_debt_intent)
+
+    message = FakeMessage("платёж по кредиту Сбер 1250.50")
+    assert await debts_handler.try_handle_debt_message(message, TODAY) is True
+
+    assert len(writes["insert"]) == 1
+    assert len(writes["budget"]) == 1
+    assert writes["record_credit"][0][0] == 5
+    assert message.reply_markups[-1] is None
+    assert debts_handler._pending_choices == {}
+
+
+async def test_confirmation_keeps_kopecks(monkeypatch, writes):
+    async def list_debts(_status=None):
+        return [{"id": 5, "creditor": "Сбер", "loan_name": None}]
+
+    async def extract_debt_intent(_text, _today):
+        return _intent(creditor="Сбер", amount=Decimal("1250.50"))
+
+    monkeypatch.setattr(debts_handler.queries, "list_debts", list_debts)
+    monkeypatch.setattr(debts_handler.llm, "extract_debt_intent", extract_debt_intent)
+
+    message = FakeMessage("платёж по кредиту Сбер 1250.50")
+    await debts_handler.try_handle_debt_message(message, TODAY)
+
+    # 1250.50 не превращается в округлённые 1 251₽; остаток — тоже с копейками.
+    assert "1 250,50₽" in message.replies[-1]
+    assert "1 251₽" not in message.replies[-1]
+    assert "98 765,40₽" in message.replies[-1]
+
+
+async def test_never_chosen_nothing_written(monkeypatch, writes):
+    async def list_personal_debts(_status=None):
+        return [
+            {"id": 10, "person": "Вася", "direction": "owed_to_me"},
+            {"id": 11, "person": "Валера", "direction": "owed_to_me"},
+        ]
+
+    async def extract_debt_intent(_text, _today):
+        return _intent(
+            intent="personal_debt_repay", person="Ва", direction="owed_to_me",
+        )
+
+    monkeypatch.setattr(
+        debts_handler.queries, "list_personal_debts", list_personal_debts
+    )
+    monkeypatch.setattr(debts_handler.llm, "extract_debt_intent", extract_debt_intent)
+
+    message = FakeMessage("Вася вернул долг 1250.50")
+    await debts_handler.try_handle_debt_message(message, TODAY)
+
+    assert writes["insert"] == []
+    assert writes["record_personal"] == []
+
+
+async def test_chosen_debt_sets_transfer_direction(monkeypatch, writes):
+    active = [
+        {"id": 10, "person": "Вася", "direction": "owed_to_me"},
+        {"id": 11, "person": "Валера", "direction": "i_owe"},
+    ]
+
+    async def list_personal_debts(_status=None):
+        return active
+
+    async def extract_debt_intent(_text, _today):
+        return _intent(intent="personal_debt_repay", person=None, direction=None)
+
+    monkeypatch.setattr(
+        debts_handler.queries, "list_personal_debts", list_personal_debts
+    )
+    monkeypatch.setattr(debts_handler.llm, "extract_debt_intent", extract_debt_intent)
+
+    message = FakeMessage("вернули долг 1250.50")
+    assert await debts_handler.try_handle_debt_message(message, TODAY) is True
+    buttons = _buttons(message.reply_markups[-1])
+    vasya = next(button for button in buttons if button.callback_data.endswith(":10"))
+
+    await debts_handler.choose_personal_debt(FakeCallback(vasya.callback_data, message))
+
+    assert writes["insert"][0]["transfer_direction"] == "in"

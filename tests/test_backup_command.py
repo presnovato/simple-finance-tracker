@@ -145,7 +145,8 @@ async def test_unparseable_argument_shows_help(backup_dir):
 
     assert message.documents == []
     assert message.answers == [backup_handler.HELP_TEXT]
-    assert "/backup" in message.answers[0]
+    assert message.answers[0].startswith("💾 Резервные копии базы")
+    assert "/backup 22.09" in message.answers[0]
 
 
 async def test_list_shows_dates_newest_first(backup_dir):

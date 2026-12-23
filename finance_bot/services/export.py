@@ -89,7 +89,7 @@ def _snapshot_identity(item: dict) -> str:
     if not name:
         name = f"Долг #{item.get('id', '?')}"
     details = []
-    if item.get("kind") == "credit" and item.get("creditor"):
+    if item.get("kind") in {"credit", "credit_card"} and item.get("creditor"):
         if item.get("creditor") != name:
             details.append(str(item["creditor"]))
         if item.get("contract_ref"):
@@ -128,12 +128,15 @@ def _paid_line(item: dict) -> str:
 
 
 def _debt_line(item: dict) -> str:
-    details = [
-        f"остаток {_snapshot_money(item.get('balance'))}",
-        f"первоначально {_snapshot_money(item.get('principal'))}",
-        _paid_line(item),
-        f"начало {_snapshot_date(item.get('opened_at'))}",
-    ]
+    details = [f"остаток {_snapshot_money(item.get('balance'))}"]
+    if item.get("kind") == "credit_card":
+        details.append(_md_text(f"#кредитка_{item.get('card_tag')}"))
+    else:
+        details.extend([
+            f"первоначально {_snapshot_money(item.get('principal'))}",
+            _paid_line(item),
+            f"начало {_snapshot_date(item.get('opened_at'))}",
+        ])
     if item.get("kind") == "credit":
         details.append(_payment_line(item))
         rate = item.get("rate")
@@ -141,7 +144,7 @@ def _debt_line(item: dict) -> str:
             f"ставка {_snapshot_percent(rate)}" if rate is not None
             else "ставка: нет данных"
         )
-    else:
+    elif item.get("kind") == "personal":
         details.append(
             f"срок {_snapshot_date(item.get('due_date'))}"
             if item.get("due_date") is not None else "срок: нет данных"
@@ -163,7 +166,10 @@ def render_finance_snapshot(snapshot: dict) -> str:
     cash = snapshot.get("cash") or {}
     totals = snapshot.get("totals") or {}
     debts = snapshot.get("debts") or []
-    credits = [item for item in debts if item.get("kind") == "credit"]
+    credits = [
+        item for item in debts
+        if item.get("kind") in {"credit", "credit_card"}
+    ]
     personal_liabilities = [
         item for item in debts
         if item.get("kind") == "personal" and item.get("direction") == "i_owe"

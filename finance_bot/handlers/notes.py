@@ -33,5 +33,7 @@ async def cmd_note(message: Message, command: CommandObject) -> None:
 
     await queries.patch_operation(op["id"], {"note": note or None})
     text = "📝 Заметка сохранена." if note else "📝 Заметка очищена."
-    sent = await message.reply(text)
-    await queries.set_tg_message_id(op["id"], sent.message_id)
+    # Цель reply-правок остаётся на исходном подтверждении операции: статус
+    # заметки не должен перетягивать её на себя (иначе следующий reply
+    # пользователя уйдёт не к той операции).
+    await message.reply(text)

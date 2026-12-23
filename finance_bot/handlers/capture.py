@@ -2,6 +2,7 @@
 
 import logging
 from datetime import datetime, timedelta, timezone
+from decimal import ROUND_HALF_UP, Decimal
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Command
@@ -9,7 +10,7 @@ from aiogram.types import (CallbackQuery, InlineKeyboardButton,
                            InlineKeyboardMarkup, Message)
 from aiogram.utils.chat_action import ChatActionSender
 
-from finance_bot.core.dashboard import fmt_amount
+from finance_bot.config import plural_ru
 from finance_bot.core.dates import (effective_today, format_day_month,
                                     resolve_relative_date,
                                     split_explicit_date_prefix)
@@ -19,7 +20,7 @@ from finance_bot.core.subscriptions import (
     next_charge_after,
 )
 from finance_bot.database import queries
-from finance_bot.handlers import debts
+from finance_bot.handlers import credit_cards, debts
 from finance_bot.handlers import manual
 from finance_bot.services import budget as budget_service
 from finance_bot.services import llm
@@ -38,7 +39,30 @@ LLM_UNAVAILABLE_TEXT = (
     "ИИ сейчас недоступен ({reason}). Сохранил черновик — ответь на это "
     "сообщение суммой/категорией или используй /manual."
 )
+EMPTY_SCREENSHOT_TEXT = (
+    "🤷 Ничего не распознал на скриншоте — ни одной операции, ничего не записал.\n"
+    "Пришли другой скриншот (чётче и целиком) или ответь на это сообщение "
+    "суммой и категорией — например: «450 еда вне дома»."
+)
+EMPTY_SCREENSHOT_LIST_TEXT = (
+    "🤷 Ничего не распознал на скриншоте — ни одной операции, ничего не записал.\n"
+    "Пришли другой скриншот (чётче, целиком, без обрезки списка) или введи "
+    "траты текстом — например: «450 еда вне дома»."
+)
 _awaiting_many_shot = False
+
+
+def fmt_saved_amount(value: Decimal | int | float) -> str:
+    """Сумма сохранённой операции с копейками: 1250.50 → «1 250,50₽».
+
+    В отличие от ``core.dashboard.fmt_amount`` копейки не теряются: именно
+    эту сумму пользователь только что записал. Целые рубли идут без «,00».
+    """
+    amount = Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    formatted = f"{amount:,.2f}".replace(",", " ").replace(".", ",")
+    if formatted.endswith(",00"):
+        formatted = formatted[:-3]
+    return f"{formatted}₽"
 
 
 def is_many_caption(caption: str | None) -> bool:
@@ -80,7 +104,7 @@ async def handle_llm_unavailable(
 
 
 def confirmation_text(op: dict, duplicate: bool = False) -> str:
-    amount = fmt_amount(op["amount"])
+    amount = fmt_saved_amount(op["amount"])
     if op["type"] == "перевод" and op.get("transfer_direction") == "in":
         amount = f"+{amount}"
     parts = [f"✅ Записал: {op['type']} {amount}"]
@@ -114,9 +138,10 @@ async def save_and_confirm(
         await save_subscription_and_confirm(message, parsed)
         return None
     if parsed["amount"] is None or parsed["amount"] <= 0:
-        amount = fmt_amount(parsed["amount"]) if parsed["amount"] else "?"
+        amount = fmt_saved_amount(parsed["amount"]) if parsed["amount"] else "?"
         sent = await message.reply(
-            "⚠️ Не разобрал уверенно — допиши вручную.\n"
+            "⚠️ Не разобрал уверенно.\n"
+            "Ответь на это сообщение: сумма и категория.\n"
             f"Понял так: {amount} / {parsed['type'] or '?'}"
         )
         await queries.create_pending_capture(
@@ -167,7 +192,9 @@ async def save_and_confirm(
     if duplicate:
         markup = InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text="❌ Это дубль, удалить",
-                                 callback_data=f"del:{op_id}")
+                                 callback_data=f"del:{op_id}"),
+            InlineKeyboardButton(text="Оставить",
+                                 callback_data=f"keep:{op_id}"),
         ]])
     sent = await message.reply(
         confirmation_text(op, duplicate=duplicate),
@@ -243,16 +270,17 @@ async def _is_suspected(parsed: dict) -> bool:
 
 async def save_many_and_confirm(
     message: Message, parsed_items: list[dict], source: str
-) -> None:
+) -> bool:
+    """True — если что-то сохранили; False — ждём подтверждения или отказ."""
     if not parsed_items:
-        await message.reply("⚠️ Не смог разобрать список операций.")
-        return
+        await message.reply(EMPTY_SCREENSHOT_LIST_TEXT)
+        return False
     if len(parsed_items) > MAX_SCREENSHOT_OPERATIONS:
         await message.reply(
             f"⚠️ На скриншоте больше {MAX_SCREENSHOT_OPERATIONS} операций. "
             "Раздели список на несколько снимков."
         )
-        return
+        return False
 
     suspected = 0
     for parsed in parsed_items:
@@ -279,68 +307,192 @@ async def save_many_and_confirm(
                 ),
             ]]),
         )
-        return
+        return False
 
     await message.reply(f"Разобрал {len(parsed_items)} операций.")
     for position, parsed in enumerate(parsed_items):
-        await save_and_confirm(
+        await _save_parsed_or_card(
             message, parsed, source, check_duplicate=False,
             source_item_index=position,
             suspected_duplicate=await _is_suspected(parsed),
         )
+    return True
+
+
+_BATCH_GONE_TEXT = "Этого списка уже нет. Пришли скриншот ещё раз."
+_EMPTY_KEYBOARD = InlineKeyboardMarkup(inline_keyboard=[])
+
+
+_CARD_POST_KEYS = ("source_chat_id", "source_message_id", "source_item_index")
+
+
+async def _try_post_parsed_card(
+    message: Message, parsed: dict, source: str, **kwargs
+) -> str:
+    """«posted», если карточный разбор уже ответил; иначе обычное сохранение.
+
+    Проводку карты делает credit_cards.try_post_parsed_card. Пока функции нет,
+    строка идёт в обычную запись.
+    """
+    poster = getattr(credit_cards, "try_post_parsed_card", None)
+    if poster is None:
+        return "skip"
+    card_kwargs = {
+        key: kwargs[key] for key in _CARD_POST_KEYS if key in kwargs
+    }
+    result = await poster(message, parsed, source=source, **card_kwargs)
+    return "posted" if result == "posted" else "skip"
+
+
+async def _save_parsed_or_card(
+    message: Message, parsed: dict, source: str, **kwargs
+) -> bool:
+    if await _try_post_parsed_card(message, parsed, source, **kwargs) == "posted":
+        return True
+    op_id = await save_and_confirm(message, parsed, source, **kwargs)
+    if op_id is not None:
+        return True
+    return parsed.get("intent") == "subscription"
 
 
 @router.callback_query(F.data.startswith("many:save:"))
 async def on_many_save(callback: CallbackQuery) -> None:
     token = int(callback.data.split(":")[2])
-    batch = _pending_batches.pop(token, None)
+    batch = _pending_batches.get(token)
     if batch is None or callback.message is None:
-        await callback.answer("Список уже обработан", show_alert=True)
+        if batch is None:
+            if callback.message is not None:
+                await callback.message.edit_text(
+                    _BATCH_GONE_TEXT, reply_markup=_EMPTY_KEYBOARD
+                )
+            await callback.answer(_BATCH_GONE_TEXT, show_alert=True)
         return
+    _pending_batches.pop(token, None)
     parsed_items, chat_id, message_id = batch
+    saved = 0
     for position, parsed in enumerate(parsed_items):
-        await save_and_confirm(
+        if await _save_parsed_or_card(
             callback.message, parsed, "бот-список", check_duplicate=False,
-            source_item_index=position, suspected_duplicate=True,
+            source_item_index=position,
+            suspected_duplicate=await _is_suspected(parsed),
             source_chat_id=chat_id, source_message_id=message_id,
-        )
+        ):
+            saved += 1
+    noun = plural_ru(saved, ("операцию", "операции", "операций"))
+    await callback.message.edit_text(
+        f"Сохранил {saved} {noun}.",
+        reply_markup=_EMPTY_KEYBOARD,
+    )
     await callback.answer("Сохранил")
 
 
 @router.callback_query(F.data.startswith("many:cancel:"))
 async def on_many_cancel(callback: CallbackQuery) -> None:
     token = int(callback.data.split(":")[2])
-    _pending_batches.pop(token, None)
+    batch = _pending_batches.pop(token, None)
+    if batch is None:
+        if callback.message is not None:
+            await callback.message.edit_text(
+                _BATCH_GONE_TEXT, reply_markup=_EMPTY_KEYBOARD
+            )
+        await callback.answer(_BATCH_GONE_TEXT, show_alert=True)
+        return
     if callback.message is not None:
-        await callback.message.edit_text("Отменил — ничего не записал.")
+        await callback.message.edit_text(
+            "Отменил — ничего не записал.",
+            reply_markup=_EMPTY_KEYBOARD,
+        )
     await callback.answer()
 
 
-async def delete_operation_from_bot(op_id: int, what: str = "") -> str:
-    """Мягко удаляет операцию из бота и возвращает текст ответа.
+_REVERSED_LINKS = ("платёж по кредиту", "операция кредитной карты")
+_UNREVERSED_LINKS = ("личный долг", "возврат личного долга", "крипто-операция")
+
+
+def undo_markup(op_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="Вернуть", callback_data=f"undo:{op_id}"),
+    ]])
+
+
+def _operation_view(op: dict) -> dict:
+    return {
+        "type": op["type"],
+        "amount": op["amount"],
+        "category": op.get("category"),
+        "comment": op.get("comment"),
+        "date": op.get("op_date") or op.get("date"),
+        "needs_review": op.get("needs_review"),
+        "transfer_direction": op.get("transfer_direction"),
+    }
+
+
+async def delete_operation_from_bot(op_id: int, what: str = "") -> tuple[str, bool]:
+    """Мягко удаляет операцию и возвращает текст ответа и флаг успеха.
 
     Жёсткий DELETE падал на операциях, на которые ссылаются долги или крипта
-    (foreign keys включены), и не давал восстановить запись из TMA.
+    (foreign keys включены). Какие остатки пересчитались, решает soft_delete:
+    здесь только называем уже известные связи.
     """
     links = await queries.operation_links(op_id)
-    await queries.soft_delete_operation(op_id)
+    try:
+        await queries.soft_delete_operation(op_id)
+    except queries.DebtPaymentError as exc:
+        return f"⚠️ Не удалил операцию: {exc}", False
     head = f"🗑 Удалил: {what}." if what else "🗑 Удалил."
-    text = f"{head} Вернуть можно в TMA → История."
-    if links:
-        text += (
-            f"\n⚠️ Операция была привязана: {', '.join(links)}. "
-            "Остатки там не изменились — поправь их в TMA."
-        )
-    return text
+    lines = [
+        head,
+        "Вернуть — кнопка под этим сообщением или История → фильтр «Удалённые».",
+    ]
+    reversed_labels = [label for label in links if label in _REVERSED_LINKS]
+    kept_labels = [label for label in links if label in _UNREVERSED_LINKS]
+    if reversed_labels:
+        lines.append("Пересчитал остатки: " + ", ".join(reversed_labels) + ".")
+    if kept_labels:
+        lines.append("Не пересчитал остатки: " + ", ".join(kept_labels) + ".")
+    return "\n".join(lines), True
 
 
 @router.callback_query(F.data.startswith("del:"))
 async def on_delete(callback: CallbackQuery) -> None:
     op_id = int(callback.data.split(":")[1])
-    text = await delete_operation_from_bot(op_id)
+    text, deleted = await delete_operation_from_bot(op_id)
     if callback.message is not None:
-        await callback.message.edit_text(text)
+        markup = undo_markup(op_id) if deleted else None
+        await callback.message.edit_text(text, reply_markup=markup)
     await callback.answer()
+
+
+@router.callback_query(F.data.startswith("keep:"))
+async def on_keep(callback: CallbackQuery) -> None:
+    op_id = int(callback.data.split(":")[1])
+    op = await queries.get_operation(op_id)
+    if op is None:
+        await callback.answer("Операция уже удалена", show_alert=True)
+        return
+    if callback.message is not None:
+        await callback.message.edit_text(
+            confirmation_text(_operation_view(op), duplicate=False),
+            reply_markup=_EMPTY_KEYBOARD,
+        )
+    await callback.answer("Оставил")
+
+
+@router.callback_query(F.data.startswith("undo:"))
+async def on_undo(callback: CallbackQuery) -> None:
+    op_id = int(callback.data.split(":")[1])
+    restored = await queries.restore_operation(op_id)
+    if restored is None:
+        await callback.answer("Не нашёл удалённую операцию", show_alert=True)
+        return
+    view = _operation_view(restored)
+    text = f"✅ Вернул: {view['type']} {fmt_saved_amount(view['amount'])}"
+    if view["type"] != "перевод" and view.get("category"):
+        text += f" · {view['category']}"
+    if callback.message is not None:
+        await callback.message.edit_text(text, reply_markup=_EMPTY_KEYBOARD)
+        await queries.set_tg_message_id(op_id, callback.message.message_id)
+    await callback.answer("Вернул")
 
 
 @router.message(Command("список", "list"))
@@ -366,6 +518,16 @@ def _consume_many_mode(caption: str | None) -> bool:
         _awaiting_many_shot = False
         return True
     return False
+
+
+def clear_list_mode() -> None:
+    """Снимает ожидание скриншота-списка после /list.
+
+    Режим живёт ровно одно следующее сообщение: фото/документ его
+    используют, любой другой текст или отмена — сбрасывают.
+    """
+    global _awaiting_many_shot
+    _awaiting_many_shot = False
 
 
 _pending_files: dict[int, dict] = {}
@@ -398,6 +560,40 @@ async def _confirm_repeat_file(
     return True
 
 
+def is_empty_parsed(parsed: dict | None) -> bool:
+    """Пустой разбор: суммы нет — значит, операций на снимке не распознали."""
+    if not parsed:
+        return True
+    amount = parsed.get("amount")
+    return amount is None or amount <= 0
+
+
+async def reply_empty_screenshot(
+    message: Message, source: str, *, many: bool = False,
+    parsed: dict | None = None,
+) -> None:
+    """Пустой скриншот: честно говорим, что не распознали, и что делать дальше.
+
+    Для одиночного снимка оставляем черновик на своё сообщение: пользователь
+    может ответить суммой и категорией, и операция запишется без нового фото.
+    Частично распознанные дата, категория и комментарий в черновик сохраняем.
+    """
+    if many:
+        await message.reply(EMPTY_SCREENSHOT_LIST_TEXT)
+        return
+    sent = await message.reply(EMPTY_SCREENSHOT_TEXT)
+    draft = dict(llm.FALLBACK)
+    draft.update(parsed or {})
+    draft["amount"] = None
+    draft["date"] = draft.get("date") or effective_today()
+    await queries.create_pending_capture(
+        tg_message_id=sent.message_id,
+        source=source,
+        draft=draft,
+        context=message.caption,
+    )
+
+
 async def _process_file(
     message: Message,
     bot: Bot,
@@ -409,7 +605,8 @@ async def _process_file(
     *,
     source_chat_id: int | None = None,
     source_message_id: int | None = None,
-) -> None:
+) -> bool:
+    """Разбирает файл; True — если распознали хотя бы одну операцию."""
     action = (
         ChatActionSender.upload_document
         if mime == "application/pdf"
@@ -437,19 +634,28 @@ async def _process_file(
                     )
     except llm.LLMUnavailable as error:
         await handle_llm_unavailable(message, error, source=source)
-        return
+        return False
     if many:
-        await save_many_and_confirm(message, parsed_items, source)
-    else:
-        await save_and_confirm(
-            message, parsed, source,
-            source_chat_id=source_chat_id,
-            source_message_id=source_message_id,
-        )
+        if not parsed_items:
+            # Пустой список: не уходим в «не смог разобрать список», а
+            # объясняем, что на снимке ничего нет, и как быть.
+            await reply_empty_screenshot(message, source, many=True)
+            return False
+        return await save_many_and_confirm(message, parsed_items, source)
+    if is_empty_parsed(parsed):
+        await reply_empty_screenshot(message, source, parsed=parsed)
+        return False
+    await _save_parsed_or_card(
+        message, parsed, source,
+        source_chat_id=source_chat_id,
+        source_message_id=source_message_id,
+    )
+    return True
 
 
 @router.message(F.photo)
 async def on_photo(message: Message, bot: Bot) -> None:
+    many = _consume_many_mode(message.caption)
     if not llm.is_available():
         await message.reply(
             "Для разбора чека нужен OPENROUTER_API_KEY. "
@@ -463,7 +669,6 @@ async def on_photo(message: Message, bot: Bot) -> None:
             "Пришли чек меньшего размера."
         )
         return
-    many = _consume_many_mode(message.caption)
     source = "бот-список" if many else "бот-чек"
     repeat = await _confirm_repeat_file(message, photo.file_unique_id, {
         "file_id": photo.file_id,
@@ -475,12 +680,29 @@ async def on_photo(message: Message, bot: Bot) -> None:
     if repeat:
         return
     file = await bot.download(photo)
-    await _process_file(message, bot, file.read(), "image/jpeg", None, many, source)
-    await queries.remember_capture_file(photo.file_unique_id)
+    recognized = await _process_file(
+        message, bot, file.read(), "image/jpeg", None, many, source
+    )
+    if recognized:
+        # Пустой снимок не запоминаем: пусть его можно прислать ещё раз
+        # без вопроса «уже присылали».
+        await queries.remember_capture_file(photo.file_unique_id)
+
+
+UNSUPPORTED_FILE_TEXT = (
+    "⚠️ Такой файл не разберу — принимаю только PDF-чеки и картинки.\n\n"
+    "Что подойдёт:\n"
+    "• PDF-чек из банка (Сбер, Т-Банк, Альфа): открой чек в приложении "
+    "банка, сохрани файлом и пришли сюда;\n"
+    "• фото или скриншот чека — подойдёт и для ВТБ.\n\n"
+    "Word, Excel, архивы и другие документы не открываю. "
+    "Если чека нет — напиши трату текстом: «такси 450» или используй /manual."
+)
 
 
 @router.message(F.document)
 async def on_document(message: Message, bot: Bot) -> None:
+    many = _consume_many_mode(message.caption)
     if not llm.is_available():
         await message.reply(
             "Для разбора чека нужен OPENROUTER_API_KEY. "
@@ -490,7 +712,7 @@ async def on_document(message: Message, bot: Bot) -> None:
     doc = message.document
     mime = doc.mime_type or ""
     if mime != "application/pdf" and not mime.startswith("image/"):
-        await message.reply("⚠️ Принимаю только PDF-чеки и картинки.")
+        await message.reply(UNSUPPORTED_FILE_TEXT)
         return
     if doc.file_size and doc.file_size > MAX_TELEGRAM_FILE_BYTES:
         await message.reply(
@@ -498,7 +720,6 @@ async def on_document(message: Message, bot: Bot) -> None:
             "Пришли чек меньшего размера."
         )
         return
-    many = _consume_many_mode(message.caption)
     source = "бот-список" if many else "бот-чек"
     repeat = await _confirm_repeat_file(message, doc.file_unique_id, {
         "file_id": doc.file_id,
@@ -510,10 +731,11 @@ async def on_document(message: Message, bot: Bot) -> None:
     if repeat:
         return
     file = await bot.download(doc)
-    await _process_file(
+    recognized = await _process_file(
         message, bot, file.read(), mime, doc.file_name, many, source
     )
-    await queries.remember_capture_file(doc.file_unique_id)
+    if recognized:
+        await queries.remember_capture_file(doc.file_unique_id)
 
 
 @router.callback_query(F.data.startswith("file:save:"))
@@ -525,13 +747,13 @@ async def on_file_save(callback: CallbackQuery) -> None:
         return
     bot = callback.bot
     file = await bot.download(payload["file_id"])
-    await _process_file(
+    recognized = await _process_file(
         callback.message, bot, file.read(), payload["mime"],
         payload.get("filename"), payload["many"], payload["source"],
         source_chat_id=callback.message.chat.id,
         source_message_id=token,
     )
-    await callback.answer("Записал")
+    await callback.answer("Записал" if recognized else "Не записал")
 
 
 @router.callback_query(F.data.startswith("file:skip:"))
@@ -543,8 +765,16 @@ async def on_file_skip(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
+def _has_card_tag(text: str | None) -> bool:
+    folded = (text or "").casefold().replace("ё", "е")
+    return "#кредитка_" in folded
+
+
 @router.message(F.text)
 async def on_text(message: Message) -> None:
+    # Любой текст снимает ожидание скриншота-списка после /list: режим
+    # живёт ровно одно сообщение. Скриншот ловится раньше, в photo/document.
+    clear_list_mode()
     if await manual.handle_text(message):
         return
     today = effective_today()
@@ -567,27 +797,48 @@ async def on_text(message: Message) -> None:
         )
         return
     if not llm.is_available():
+        if await credit_cards.try_handle_credit_card(message):
+            return
         await message.reply(
             "ИИ-захват не настроен. Для пошагового ввода без ИИ используй /manual."
         )
         return
-    if await debts.try_handle_debt_message(message, today):
+    # «кредитка» содержит маркер «кредит», поэтому тег карты не отдаём
+    # долговому классификатору — его должен увидеть разбор операции.
+    if not _has_card_tag(message.text) \
+            and await debts.try_handle_debt_message(message, today):
         return
     explicit_date, text_for_llm = split_explicit_date_prefix(message.text, today)
     try:
         parsed = await llm.extract_from_text(text_for_llm or message.text, today)
     except llm.LLMUnavailable as error:
+        if await credit_cards.try_handle_credit_card(message):
+            return
         await handle_llm_unavailable(message, error, source="бот-текст")
         return
     if parsed.get("intent") == "subscription":
         if explicit_date is not None:
             parsed["next_charge"] = explicit_date
+    else:
+        resolved_date = explicit_date or resolve_relative_date(message.text, today)
+        if resolved_date is not None:
+            parsed["date"], date_needs_review = validate_operation_date(
+                resolved_date, today
+            )
+            parsed["needs_review"] = parsed["needs_review"] or date_needs_review
+    if await _try_post_parsed_card(message, parsed, "бот-текст") == "posted":
+        return
+    # Модель могла не проставить card_effect. Явный тег всё равно не пишем в наличные.
+    if _has_card_tag(message.text) and await credit_cards.try_handle_credit_card(message):
+        return
+    if parsed.get("intent") == "subscription":
         await save_subscription_and_confirm(message, parsed)
         return
-    resolved_date = explicit_date or resolve_relative_date(message.text, today)
-    if resolved_date is not None:
-        parsed["date"], date_needs_review = validate_operation_date(
-            resolved_date, today
-        )
-        parsed["needs_review"] = parsed["needs_review"] or date_needs_review
     await save_and_confirm(message, parsed, source="бот-текст")
+
+
+@router.message()
+async def on_other_message(message: Message) -> None:
+    """Голос, стикер, видео и прочее — не скриншот: режим /list снимаем."""
+    clear_list_mode()
+

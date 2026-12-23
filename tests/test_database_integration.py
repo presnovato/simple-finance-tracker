@@ -8,18 +8,6 @@ from finance_bot.core.balance import movement_totals
 from finance_bot.database import connection, queries
 
 
-@pytest.fixture
-async def sqlite_database(tmp_path, monkeypatch):
-    await connection.close_pool()
-    monkeypatch.setattr(connection, "DB_PATH", str(tmp_path / "finance.db"))
-    monkeypatch.setattr(connection, "DB_REQUIRE_PERSISTENT_DIR", False)
-    await connection.init_pool()
-    try:
-        yield tmp_path / "finance.db"
-    finally:
-        await connection.close_pool()
-
-
 async def _insert_expense(
     amount: str,
     *,
@@ -79,6 +67,7 @@ async def test_aggregates_and_daily_dates_keep_contract(sqlite_database):
 
     assert totals == {
         "expense": Decimal("600.00"),
+        "card_purchase": Decimal("0.00"),
         "income": Decimal("1000.00"),
         "transfer_in": Decimal("0.00"),
         "transfer_out": Decimal("0.00"),
@@ -278,6 +267,7 @@ async def test_soft_delete_excludes_and_restore_returns_operation(
         date(2026, 7, 1), date(2026, 7, 31)
     ) == {
         "expense": Decimal("0.00"),
+        "card_purchase": Decimal("0.00"),
         "income": Decimal("0.00"),
         "transfer_in": Decimal("0.00"),
         "transfer_out": Decimal("0.00"),
@@ -1044,6 +1034,8 @@ async def test_schema_migration_history_is_recorded(sqlite_database):
         {"version": 9, "name": "source_idempotency"},
         {"version": 10, "name": "balance_snapshots"},
         {"version": 11, "name": "subscription_billing_day"},
+        {"version": 12, "name": "credit_cards"},
+        {"version": 13, "name": "loan_payment_schedule"},
     ]
 
 
@@ -1082,11 +1074,14 @@ async def test_legacy_schema_is_migrated_before_indexes(tmp_path, monkeypatch):
         "  payment_day INTEGER,\n",
         "  principal_amount INTEGER,\n",
         "  archived    INTEGER NOT NULL DEFAULT 0,\n",
+        "  kind        TEXT    NOT NULL DEFAULT 'loan',\n",
+        "  card_tag    TEXT,\n",
         "  cash_effect  TEXT    NOT NULL DEFAULT 'movement'\n"
         "               CHECK (cash_effect IN ('movement','already_in_balance')),\n",
         "  cash_effect      TEXT    NOT NULL DEFAULT 'movement'\n"
         "                   CHECK (cash_effect IN ('movement','already_in_balance')),\n",
         "  idempotency_key TEXT\n",
+        "  voided       INTEGER NOT NULL DEFAULT 0\n",
         "  payment_type TEXT NOT NULL DEFAULT 'regular',\n",
         "  reason       TEXT,\n",
         "  idempotency_key  TEXT\n",
@@ -1115,12 +1110,13 @@ async def test_legacy_schema_is_migrated_before_indexes(tmp_path, monkeypatch):
         }
         assert {
             "payment_type", "reason", "idempotency_key", "cash_effect",
-            "principal_amount",
+            "principal_amount", "voided",
         } <= columns
         assert {
             "idx_debt_payments_idempotency",
             "idx_personal_debt_payments_idempotency",
             "idx_operations_subscription_id",
+            "idx_debts_card_tag",
         } <= indexes
     finally:
         await connection.close_pool()

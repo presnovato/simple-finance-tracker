@@ -31,6 +31,7 @@ from .budget import (
     weekly_budget_neighbor_starts,
     weekly_budget_spent,
 )
+from .cards import card_annotations, find_credit_card, post_card_operation
 from .crypto import (
     delete_crypto_transaction,
     insert_crypto_transaction,
@@ -127,6 +128,7 @@ __all__ = [
     "archived_expense_categories",
     "BOOL_COLUMNS",
     "cancel_subscription",
+    "card_annotations",
     "CENTS",
     "charge_subscription",
     "claim_weekly_budget_notification",
@@ -153,6 +155,7 @@ __all__ = [
     "expenses_by_category",
     "expenses_by_day",
     "find_possible_duplicates",
+    "find_credit_card",
     "from_cents",
     "get_by_tg_message_id",
     "get_capture_file",
@@ -189,6 +192,7 @@ __all__ = [
     "operation_counts_for_period",
     "operations_totals",
     "patch_crypto_holding",
+    "post_card_operation",
     "patch_debt",
     "patch_operation",
     "patch_personal_debt",

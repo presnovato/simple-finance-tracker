@@ -18,6 +18,29 @@ export function CreditCard({
   onMore: () => void
   onRestore: () => void
 }) {
+  if (debt.kind === 'credit_card') {
+    return (
+      <TKCard className="credit-card">
+        <div className="credit-card-head">
+          <div>
+            <span className="eyebrow">Кредитная карта</span>
+            <h3>{debt.creditor}</h3>
+            <span className="credit-card-subtitle">#кредитка_{debt.card_tag}</span>
+          </div>
+          <strong>{formatMoney(debt.balance)}</strong>
+        </div>
+        <p className="sheet-hint">Покупки и погашения записывай сообщением с тегом карты. Покупка не списывает наличные.</p>
+        {!debt.archived ? (
+          <div className="credit-actions"><TKButton size="sm" variant="surface" onClick={onMore}>Ещё</TKButton></div>
+        ) : (
+          <div className="credit-actions">
+            <TKButton size="sm" variant="surface" onClick={onRestore}>Восстановить</TKButton>
+            <TKButton size="sm" variant="surface" onClick={onMore}>Ещё</TKButton>
+          </div>
+        )}
+      </TKCard>
+    )
+  }
   const paymentAmount = debt.next_payment_amount ?? debt.min_payment
   const paymentDue = debt.next_payment_date && debt.status === 'active'
     ? dueStatus(debt.next_payment_date)

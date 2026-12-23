@@ -45,7 +45,7 @@ export function AnchorForm({
       <TKNativeField type="date" label="Дата пересчёта" value={anchorDate} onChange={setAnchorDate} />
       <p className="sheet-hint">Укажи фактический остаток на эту дату. Операции после неё будут добавляться и вычитаться автоматически.</p>
       {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
-      <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>Сохранить якорь</TKButton>
+      <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>Сохранить остаток</TKButton>
     </div>
   )
 }

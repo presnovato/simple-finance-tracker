@@ -126,11 +126,13 @@ def test_mock_server_refuses_production_like_environment():
     environment = dict(os.environ)
     environment.pop(MOCK_FLAG, None)
     environment["BOT_TOKEN"] = "123456789:real-token"
+    environment["PYTHONIOENCODING"] = "utf-8"
 
     result = subprocess.run(
         [sys.executable, "tools/mock_tma_server.py"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         env=environment,
         cwd=REPO_ROOT,
         timeout=60,

@@ -65,9 +65,17 @@ async def get_budget(
         return result
 
     categories = _ordered_categories(snapshot["categories"])
-    spent_by_category = await queries.weekly_budget_spent(
-        snapshot["week_start"], snapshot["week_end"],
-        [item["category"] for item in categories],
+    # Один запрос по всем категориям: нужны и суммы выбранных категорий,
+    # и общий расход недели, из которого видно траты вне лимитов.
+    spent_week = await queries.weekly_budget_spent(
+        snapshot["week_start"], snapshot["week_end"], []
+    )
+    spent_by_category = (
+        {
+            item["category"]: spent_week.get(item["category"], Decimal("0.00"))
+            for item in categories
+        }
+        if categories else spent_week
     )
     category_rows = [
         budget_line(
@@ -82,8 +90,13 @@ async def get_budget(
         if categories
         else sum(spent_by_category.values(), Decimal("0.00"))
     )
+    # Общий лимит по-прежнему считается только по выбранным категориям, но
+    # расходы вне их не должны пропадать из отчёта о неделе.
+    total_spent = sum(spent_week.values(), Decimal("0.00"))
     result.update({
         "selected_spent": selected_spent,
+        "total_spent": total_spent,
+        "outside_spent": total_spent - selected_spent,
         "category_limits_total": sum(
             (
                 item["limit"] for item in category_rows
@@ -172,7 +185,17 @@ def render_budget(report: dict) -> str:
         f"{'Расходы выбранных категорий' if report['categories'] else 'Расходы за неделю'}: "
         f"{fmt_amount(report['selected_spent'])}"
     )
+    if report.get("outside_spent", Decimal("0.00")) > 0:
+        lines.append(
+            "Вне выбранных категорий: "
+            f"{fmt_amount(report['outside_spent'])}"
+        )
     for category in report["categories"]:
+        if category["limit"] is None:
+            lines.append(
+                f"• {category['category']}: {fmt_amount(category['spent'])} · без лимита"
+            )
+            continue
         lines.append(
             f"• {category['category']}: {fmt_amount(category['spent'])} из "
             f"{fmt_amount(category['limit'])} · "

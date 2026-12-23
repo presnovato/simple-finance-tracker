@@ -52,7 +52,12 @@ async def list_debts(
         f"""
         SELECT d.*,
                (SELECT count(*) FROM debt_payments p
-                WHERE p.debt_id = d.id AND p.kind = 'payment') AS payment_count
+                WHERE p.debt_id = d.id
+                  AND p.kind = 'payment' AND p.voided = 0) AS payment_count,
+               (SELECT count(*) FROM debt_payments p
+                WHERE p.debt_id = d.id) +
+               (SELECT count(*) FROM card_movements m
+                WHERE m.debt_id = d.id) AS history_count
         FROM debts d
         WHERE {' AND '.join(conditions)}
         ORDER BY (d.status = 'active') DESC, d.priority NULLS LAST, d.id
@@ -67,7 +72,12 @@ async def get_debt(debt_id: int) -> dict | None:
         """
         SELECT d.*,
                (SELECT count(*) FROM debt_payments p
-                WHERE p.debt_id = d.id AND p.kind = 'payment') AS payment_count
+                WHERE p.debt_id = d.id
+                  AND p.kind = 'payment' AND p.voided = 0) AS payment_count,
+               (SELECT count(*) FROM debt_payments p
+                WHERE p.debt_id = d.id) +
+               (SELECT count(*) FROM card_movements m
+                WHERE m.debt_id = d.id) AS history_count
         FROM debts d WHERE d.id = ?
         """,
         debt_id,
@@ -88,7 +98,9 @@ async def delete_debt(debt_id: int) -> bool:
     async with pool.acquire() as conn:
         async with conn.transaction():
             row = await conn.fetchrow(
-                "SELECT COUNT(*) AS count FROM debt_payments WHERE debt_id = ?",
+                "SELECT (SELECT COUNT(*) FROM debt_payments WHERE debt_id = ?) + "
+                "(SELECT COUNT(*) FROM card_movements WHERE debt_id = ?) AS count",
+                debt_id,
                 debt_id,
             )
             if row is None or row["count"]:
@@ -112,7 +124,15 @@ async def insert_debt(
     opened_at: date | None = None,
     next_payment_amount: Decimal | None = None,
     next_payment_date: date | None = None,
+    kind: str = "loan",
+    card_tag: str | None = None,
 ) -> dict:
+    if kind not in {"loan", "credit_card"}:
+        raise DebtPaymentError("неизвестный вид долга")
+    if kind == "credit_card" and not card_tag:
+        raise DebtPaymentError("у кредитной карты нужен тег")
+    if kind != "credit_card":
+        card_tag = None
     principal_cents = to_cents(principal)
     planned_payment = (
         next_payment_amount if next_payment_amount is not None else min_payment
@@ -122,9 +142,9 @@ async def insert_debt(
         INSERT INTO debts (
           creditor, loan_name, contract_ref, principal, balance, rate,
           min_payment, next_payment_amount, opened_at, next_payment_date,
-          payment_day, priority, due_date
+          payment_day, priority, due_date, kind, card_tag
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         RETURNING *
         """,
         creditor,
@@ -140,6 +160,8 @@ async def insert_debt(
         next_payment_date.day if next_payment_date is not None else None,
         priority,
         _date_value(due_date),
+        kind,
+        card_tag,
     )
     if row is None:
         raise RuntimeError("SQLite не вернул добавленный кредит")
@@ -185,7 +207,7 @@ async def debt_payment_history(
     rows = await get_pool().fetch(
         f"""
         SELECT * FROM debt_payments
-        WHERE debt_id = ? AND kind = 'payment'
+        WHERE debt_id = ? AND kind = 'payment' AND voided = 0
         ORDER BY pay_date DESC, id DESC {limit_clause}
         """,
         *args,
@@ -199,13 +221,19 @@ async def debt_history(debt_id: int) -> list[dict]:
         SELECT id, debt_id, operation_id, pay_date, amount, principal_amount,
                CASE WHEN kind = 'payment' AND principal_amount IS NOT NULL
                     THEN amount - principal_amount END AS interest_amount,
-               kind,
-               payment_type, cash_effect, reason
+               kind, NULL AS card_effect, payment_type, cash_effect, reason
         FROM debt_payments
-        WHERE debt_id = ?
+        WHERE debt_id = ? AND voided = 0
+        UNION ALL
+        SELECT m.id, m.debt_id, m.operation_id, o.op_date AS pay_date,
+               m.amount, NULL AS principal_amount, NULL AS interest_amount,
+               'card_movement' AS kind, m.effect AS card_effect,
+               NULL AS payment_type, 'movement' AS cash_effect, o.comment AS reason
+        FROM card_movements m JOIN operations o ON o.id = m.operation_id
+        WHERE m.debt_id = ? AND m.voided = 0 AND o.deleted_at IS NULL
         ORDER BY pay_date DESC, id DESC
         """,
-        debt_id,
+        debt_id, debt_id,
     )
     return _rows(rows)
 
@@ -215,7 +243,7 @@ async def list_debt_payments() -> list[dict]:
         """
         SELECT p.* FROM debt_payments p
         JOIN debts d ON d.id = p.debt_id
-        WHERE p.kind = 'payment' AND d.archived = 0
+        WHERE p.kind = 'payment' AND p.voided = 0 AND d.archived = 0
         ORDER BY p.pay_date, p.id
         """
     )
@@ -256,6 +284,10 @@ async def record_debt_payment(
             debt = _row(debt_raw)
             if debt["archived"]:
                 raise DebtPaymentError("архивный долг нельзя оплачивать")
+            if debt.get("kind") == "credit_card":
+                raise DebtPaymentError(
+                    "кредитную карту оплачивают через покупку или погашение"
+                )
             if debt["status"] != "active":
                 raise DebtPaymentError("закрытый долг нельзя оплачивать")
             if amount <= 0:
@@ -279,6 +311,18 @@ async def record_debt_payment(
                 principal_amount if principal_amount is not None else Decimal("0")
             )
             new_balance = debt["balance"] - applied_principal
+            schedule_base_date = debt.get("schedule_base_date")
+            schedule_base_payment_id = debt.get("schedule_base_payment_id")
+            if debt.get("schedule_manual") or schedule_base_payment_id is None:
+                previous = await conn.fetchrow(
+                    """
+                    SELECT COALESCE(MAX(id), 0) AS max_id
+                    FROM debt_payments WHERE debt_id = ?
+                    """,
+                    debt_id,
+                )
+                schedule_base_date = _date_value(debt.get("next_payment_date"))
+                schedule_base_payment_id = int(previous["max_id"]) if previous else 0
             next_payment_date = _next_payment_after(debt, payment_type, pay_date)
             await conn.execute(
                 """
@@ -300,13 +344,19 @@ async def record_debt_payment(
                 UPDATE debts
                 SET balance = ?,
                     next_payment_date = ?,
-                    status = CASE WHEN ? <= 0 THEN 'closed' ELSE 'active' END
+                    status = CASE WHEN ? <= 0 THEN 'closed' ELSE 'active' END,
+                    schedule_base_date = ?,
+                    schedule_base_payment_id = ?,
+                    schedule_manual = 0,
+                    schedule_token = schedule_token + 1
                 WHERE id = ?
                 RETURNING *
                 """,
                 balance_cents,
                 _date_value(next_payment_date),
                 balance_cents,
+                schedule_base_date,
+                schedule_base_payment_id,
                 debt_id,
             )
             if row is None:
@@ -359,6 +409,10 @@ async def create_debt_payment(
             debt = _row(debt_raw)
             if debt["archived"]:
                 raise DebtPaymentError("архивный долг нельзя оплачивать")
+            if debt.get("kind") == "credit_card":
+                raise DebtPaymentError(
+                    "кредитную карту оплачивают через покупку или погашение"
+                )
             if debt["status"] != "active":
                 raise DebtPaymentError("закрытый долг нельзя оплачивать")
             if amount <= 0:
@@ -376,6 +430,18 @@ async def create_debt_payment(
                     raise DebtPaymentError(
                         "часть платежа в тело не может быть больше остатка"
                     )
+            schedule_base_date = debt.get("schedule_base_date")
+            schedule_base_payment_id = debt.get("schedule_base_payment_id")
+            if debt.get("schedule_manual") or schedule_base_payment_id is None:
+                previous = await conn.fetchrow(
+                    """
+                    SELECT COALESCE(MAX(id), 0) AS max_id
+                    FROM debt_payments WHERE debt_id = ?
+                    """,
+                    debt_id,
+                )
+                schedule_base_date = _date_value(debt.get("next_payment_date"))
+                schedule_base_payment_id = int(previous["max_id"]) if previous else 0
             next_payment_date = _next_payment_after(debt, payment_type, pay_date)
             payment_label = (
                 "Досрочное погашение" if payment_type == "early" else "Платёж"
@@ -422,13 +488,19 @@ async def create_debt_payment(
                 UPDATE debts
                 SET balance = ?,
                     next_payment_date = ?,
-                    status = CASE WHEN ? <= 0 THEN 'closed' ELSE 'active' END
+                    status = CASE WHEN ? <= 0 THEN 'closed' ELSE 'active' END,
+                    schedule_base_date = ?,
+                    schedule_base_payment_id = ?,
+                    schedule_manual = 0,
+                    schedule_token = schedule_token + 1
                 WHERE id = ?
                 RETURNING *
                 """,
                 to_cents(new_balance),
                 _date_value(next_payment_date),
                 to_cents(new_balance),
+                schedule_base_date,
+                schedule_base_payment_id,
                 debt_id,
             )
             if row is None:
@@ -453,14 +525,20 @@ async def adjust_debt_balance(
     async with pool.acquire() as conn:
         async with conn.transaction():
             debt = await conn.fetchrow(
-                "SELECT id, principal, archived FROM debts WHERE id = ?", debt_id
+                "SELECT id, principal, archived, kind FROM debts WHERE id = ?",
+                debt_id,
             )
             if debt is None:
                 return None
             if debt["archived"]:
                 raise DebtPaymentError("архивный долг нельзя корректировать")
             balance_cents = to_cents(new_balance)
-            if new_balance > from_cents(debt["principal"]):
+            # У карты долг растёт покупками и может превысить зарегистрированный
+            # стартовый остаток. У кредита потолок — первоначальная сумма.
+            if (
+                debt["kind"] != "credit_card"
+                and new_balance > from_cents(debt["principal"])
+            ):
                 raise DebtPaymentError(
                     "остаток не может быть больше первоначальной суммы"
                 )
@@ -478,7 +556,7 @@ async def adjust_debt_balance(
                 """
                 UPDATE debts
                 SET balance = ?,
-                    status = CASE WHEN ? <= 0 THEN 'closed' ELSE 'active' END
+                    status = CASE WHEN kind = 'loan' AND ? <= 0 THEN 'closed' ELSE 'active' END
                 WHERE id = ?
                 RETURNING *
                 """,

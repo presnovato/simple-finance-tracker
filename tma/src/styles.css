@@ -31,8 +31,9 @@ button { color: inherit; }
 .page {
   width: min(100%, 780px);
   margin: 0 auto;
-  padding: calc(24px + env(safe-area-inset-top)) 16px calc(104px + env(safe-area-inset-bottom));
+  padding: calc(24px + env(safe-area-inset-top)) 16px 24px;
 }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .page-heading, .panel-title, .day-heading, .category-label, .sheet-header {
   display: flex;
   align-items: center;
@@ -40,7 +41,8 @@ button { color: inherit; }
   gap: 16px;
 }
 .page-heading-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.page-heading { align-items: flex-start; margin-bottom: 22px; }
+.page-heading { align-items: center; margin-bottom: 10px; }
+.overview-page > .page-heading { height: 0; margin: 0; }
 .page h1 { margin: 4px 0 0; font-size: 30px; line-height: 1; letter-spacing: -.04em; }
 .eyebrow { color: var(--green); font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
 .status-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 6px rgba(119, 230, 182, .1); }
@@ -117,19 +119,20 @@ button { color: inherit; }
   box-shadow: var(--tk-shadow-sm);
 }
 .metric-label { color: var(--tk-text-2); font-size: var(--tk-fz-caption); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-.metric-value { display: block; max-width: 100%; font-size: clamp(16px, 5.5vw, 22px); line-height: 1.2; letter-spacing: -.03em; white-space: nowrap; }
+.metric-value { font-variant-numeric: tabular-nums; display: block; max-width: 100%; font-size: clamp(16px, 5.5vw, 22px); line-height: 1.2; letter-spacing: -.03em; overflow-wrap: anywhere; }
 .metric-income .metric-value { color: var(--green); }
 .metric-expense .metric-value { color: var(--red); }
 .metric-tile-heading { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 8px; }
 .metric-tile-heading .metric-action { position: absolute; top: 8px; right: 8px; }
 .liquidity-tile .metric-tile-heading { padding-right: 30px; }
-.metric-note { display: block; overflow: hidden; color: var(--tk-text-2); font-size: 10px; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.metric-note { display: block; color: var(--tk-text-2); font-size: 12px; line-height: 1.35; }
 .metric-error { color: var(--red); font-size: 10px; line-height: 1.35; }
 
 .overview-chart-card { margin-bottom: 18px; }
 .chart-heading { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .chart-heading > div:first-child { min-width: 0; }
-.chart-heading h2 { overflow: hidden; margin: 2px 0 0; font-size: 17px; text-overflow: ellipsis; white-space: nowrap; }
+.chart-heading h2 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+.overview-review-card .chart-heading { margin-bottom: 0; }
 .chart-averages { display: grid; flex: none; gap: 3px; color: var(--tk-text-2); font-size: 11px; text-align: right; }
 .chart-averages span { display: flex; align-items: center; justify-content: flex-end; gap: 5px; white-space: nowrap; }
 .chart-averages i { width: 7px; height: 7px; flex: none; border-radius: 50%; }
@@ -206,7 +209,11 @@ button { color: inherit; }
 .history-toolbar > button { min-height: 46px; white-space: nowrap; }
 .search-box { display: flex; align-items: center; gap: 9px; height: 46px; padding: 0 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--muted); }
 .search-box input { width: 100%; border: 0; outline: 0; background: transparent; color: #fff; }
-.history-filter-options { display: grid; gap: 10px; margin-top: 14px; }
+.history-filter-options > button { justify-self: start; }
+.history-filter-options > :first-child { min-width: 0; }
+/* TKSegmented задаёт отступы кнопок в style. */
+.history-filter-options [role="radio"], .debts-page [role="radio"] { min-width: 0; padding-inline: 4px !important; }
+.history-filter-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 14px; }
 .history-active-filters { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 0 16px 2px; scrollbar-width: none; }
 .history-active-filters::-webkit-scrollbar { display: none; }
 .history-active-filters > * { flex: 0 0 auto; white-space: nowrap; }
@@ -218,6 +225,8 @@ button { color: inherit; }
 .history-category-options { display: flex; flex-wrap: wrap; gap: 8px; }
 .history-period-form, .history-editor-form { display: grid; gap: 14px; padding-bottom: 8px; }
 .history-period-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.history-editor-form :is(input, textarea, select) { color-scheme: dark; }
+.history-editor-form :is(input, textarea, select):focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .history-editor-note { display: grid; gap: 4px; }
 .history-editor-note > span { color: var(--tk-text-2); font-size: 12px; }
 .confirm-sheet { display: grid; gap: 16px; padding-bottom: 8px; }
@@ -270,26 +279,24 @@ button { color: inherit; }
 .page-state.error { color: var(--red); }
 
 .bottom-tabs {
-  position: fixed;
-  z-index: 10;
-  right: 12px;
-  bottom: calc(10px + env(safe-area-inset-bottom));
-  left: 12px;
+  flex: none;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  max-width: 540px;
-  margin: auto;
-  padding: 6px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  width: min(calc(100% - 12px), 540px);
+  margin: 6px auto calc(8px + env(safe-area-inset-bottom));
+  padding: 4px;
   border: 1px solid var(--tk-sep);
   border-radius: 20px;
-  background: color-mix(in srgb, var(--tk-bg) 92%, transparent);
-  box-shadow: 0 12px 40px rgba(0,0,0,.45);
-  backdrop-filter: blur(18px);
+  background: var(--tk-surface);
+  font-weight: 500;
 }
 .bottom-tabs--four { grid-template-columns: repeat(4, 1fr); }
-.bottom-tabs button { display: grid; min-height: 44px; min-width: 0; gap: 3px; place-items: center; padding: 6px 3px; border: 0; border-radius: 14px; background: transparent; color: var(--tk-text-3); font-size: 9px; white-space: nowrap; }
+.bottom-tabs button { display: grid; min-height: 44px; min-width: 0; gap: 3px; place-items: center; padding: 6px 3px; border: 0; border-radius: 14px; background: transparent; color: var(--tk-text-2); font-size: clamp(11px, 3vw, 12px); white-space: nowrap; }
 .bottom-tabs .tab-icon { display: block; width: 20px; height: 20px; }
 .bottom-tabs button.active { background: var(--tk-accent-12); color: var(--tk-accent); }
+.add-fab { position: fixed; z-index: 12; right: 23px; bottom: calc(84px + env(safe-area-inset-bottom)); display: grid; width: 50.4px; height: 50.4px; place-items: center; border: 0; border-radius: 50%; background: var(--green); color: #0b0d12; box-shadow: 0 8px 24px rgba(0,0,0,.32); }
+.add-fab svg { width: 25.2px; height: 25.2px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.add-choice-list { display: grid; gap: 10px; padding-bottom: 8px; }
 
 .sheet-backdrop { position: fixed; z-index: 30; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: rgba(3,4,7,.7); backdrop-filter: blur(5px); }
 .sheet { width: min(100%, 640px); max-height: calc(94vh - env(safe-area-inset-top)); overflow-y: auto; padding: 8px 18px calc(20px + env(safe-area-inset-bottom)); border: 1px solid #343a48; border-bottom: 0; border-radius: 24px 24px 0 0; background: #151820; box-shadow: 0 -20px 70px rgba(0,0,0,.5); animation: sheet-in .22s ease-out; }
@@ -439,7 +446,9 @@ button { color: inherit; }
 }
 
 @media (max-width: 419px) {
+  .debts-page [role="radio"] { white-space: normal !important; font-size: 12px !important; }
   .debt-form-grid { grid-template-columns: 1fr; }
+  .subscription-actions { flex-direction: column; align-items: stretch; }
   .section-actions { flex-wrap: wrap; justify-content: flex-end; }
   .credit-actions { justify-content: flex-start; }
   .credit-actions button { flex: 1 1 auto; }
@@ -448,7 +457,6 @@ button { color: inherit; }
   .debt-obligation-grid > div, .personal-debt-totals > div { padding-right: 7px; padding-left: 7px; }
   .upcoming-payment-row { grid-template-columns: minmax(0, 1fr) auto; }
   .upcoming-payment-row > button { grid-column: 1 / -1; justify-self: stretch; }
-  .crypto-page-heading { flex-wrap: wrap; }
   .crypto-page-actions { width: 100%; justify-content: flex-start; }
   .crypto-page-actions button { flex: 1 1 auto; }
 }

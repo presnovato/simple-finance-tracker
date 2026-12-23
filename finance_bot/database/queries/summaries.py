@@ -128,6 +128,10 @@ async def totals(
         f"""
         SELECT
           coalesce(sum(amount) FILTER (WHERE type = 'расход'), 0) AS expense,
+          coalesce(sum(amount) FILTER (WHERE type = 'расход' AND EXISTS (
+            SELECT 1 FROM card_movements m WHERE m.operation_id = operations.id
+              AND m.effect = 'purchase' AND m.voided = 0
+          )), 0) AS card_purchase,
           coalesce(sum(amount) FILTER (WHERE type = 'доход'), 0)  AS income,
           coalesce(sum(amount) FILTER (
             WHERE type = 'перевод' AND transfer_direction = 'in'
@@ -171,7 +175,10 @@ async def totals_since(anchor_date: date, anchor_ts: datetime) -> dict:
     row = await get_pool().fetchrow(
         """
         SELECT
-          coalesce(sum(amount) FILTER (WHERE type = 'расход'), 0) AS expense,
+          coalesce(sum(amount) FILTER (WHERE type = 'расход' AND NOT EXISTS (
+            SELECT 1 FROM card_movements m WHERE m.operation_id = operations.id
+              AND m.effect = 'purchase' AND m.voided = 0
+          )), 0) AS expense,
           coalesce(sum(amount) FILTER (WHERE type = 'доход'), 0)  AS income,
           coalesce(sum(amount) FILTER (
             WHERE type = 'перевод' AND transfer_direction = 'in'
@@ -181,9 +188,13 @@ async def totals_since(anchor_date: date, anchor_ts: datetime) -> dict:
               AND coalesce(transfer_direction, 'out') = 'out'
           ), 0) AS transfer_out,
           count(*) FILTER (
-            WHERE type IN ('расход', 'доход')
+            WHERE (type IN ('расход', 'доход')
                OR (type = 'перевод'
-                   AND coalesce(transfer_direction, 'out') IN ('in', 'out'))
+                   AND coalesce(transfer_direction, 'out') IN ('in', 'out')))
+              AND NOT EXISTS (
+                SELECT 1 FROM card_movements m WHERE m.operation_id = operations.id
+                  AND m.effect = 'purchase' AND m.voided = 0
+              )
           ) AS movement_count
         FROM operations
         WHERE deleted_at IS NULL
