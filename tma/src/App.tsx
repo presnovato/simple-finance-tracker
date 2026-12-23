@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { TKButton, TKProvider, TKSheet } from 'tg-mini-app-uikit'
 import { getCryptoOverviewVisibility } from './api'
 import { isCryptoOverviewVisible, setCryptoOverviewVisible } from './crypto'
@@ -60,16 +60,12 @@ export default function App() {
     if (!cryptoVisible && tab === 'crypto') setTab('overview')
   }, [cryptoVisible, tab])
 
-  useEffect(() => {
-    if (pendingCreateTab === tab) {
-      setCreateRequest((value) => value + 1)
-      setPendingCreateTab(null)
-    }
-  }, [pendingCreateTab, tab])
+  const clearPendingCreate = useCallback(() => setPendingCreateTab(null), [])
 
   const selectTab = (next: Tab) => {
     if (next === 'crypto' && !cryptoVisible) return
     haptic()
+    if (next !== 'history') setPendingCreateTab(null)
     if (tab === 'history' && next !== tab) setHistoryPreset({})
     setUpcomingFocus(null)
     setTab(next)
@@ -117,7 +113,15 @@ export default function App() {
               openUpcoming={openUpcoming}
             />
           )}
-          {tab === 'history' && <HistoryPage preset={historyPreset} presetVersion={presetVersion} createRequest={createRequest} />}
+          {tab === 'history' && (
+            <HistoryPage
+              preset={historyPreset}
+              presetVersion={presetVersion}
+              createRequest={createRequest}
+              pendingCreate={pendingCreateTab === 'history'}
+              onPendingCreateHandled={clearPendingCreate}
+            />
+          )}
           {tab === 'debts' && <DebtsPage focus={upcomingFocus} createRequest={createRequest} createKind={debtCreateKind} />}
           {tab === 'crypto' && <CryptoPage onOverviewVisibilityChange={setCryptoVisible} createRequest={createRequest} />}
           {tab === 'subs' && <SubscriptionsPage focus={upcomingFocus} createRequest={createRequest} />}

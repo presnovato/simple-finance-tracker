@@ -21,6 +21,7 @@ import type {
 } from '../types'
 import { HistoryFilterSheets } from './history/HistoryFilterSheets'
 import { HistoryGroups } from './history/HistoryGroups'
+import { claimHistoryCreateRequest } from './history/historyCreateRequest'
 import { OperationEditor } from './history/OperationEditor'
 import { ReviewQueueCard } from './overview/ReviewQueueCard'
 
@@ -28,6 +29,8 @@ interface Props {
   preset: HistoryPreset
   presetVersion: number
   createRequest: number
+  pendingCreate?: boolean
+  onPendingCreateHandled?: () => void
 }
 
 const TYPE_OPTIONS = [
@@ -37,7 +40,13 @@ const TYPE_OPTIONS = [
   { value: 'перевод', label: 'Перевод' },
 ]
 
-export function HistoryPage({ preset, presetVersion, createRequest }: Props) {
+export function HistoryPage({
+  preset,
+  presetVersion,
+  createRequest,
+  pendingCreate = false,
+  onPendingCreateHandled,
+}: Props) {
   const [items, setItems] = useState<Operation[]>([])
   const [categories, setCategories] = useState<Categories>({ expense: [], income: [], archived_expense: [] })
   const [category, setCategory] = useState('')
@@ -68,11 +77,16 @@ export function HistoryPage({ preset, presetVersion, createRequest }: Props) {
   const handledCreateRequest = useRef(createRequest)
 
   useEffect(() => {
-    if (handledCreateRequest.current !== createRequest) {
-      handledCreateRequest.current = createRequest
-      setCreating(true)
-    }
-  }, [createRequest])
+    const claim = claimHistoryCreateRequest(
+      handledCreateRequest.current,
+      createRequest,
+      pendingCreate,
+    )
+    if (!claim.open) return
+    handledCreateRequest.current = claim.handledRequest
+    setCreating(true)
+    if (pendingCreate) onPendingCreateHandled?.()
+  }, [createRequest, onPendingCreateHandled, pendingCreate])
 
   useEffect(() => {
     api<Categories>('/api/categories').then(setCategories).catch(() => undefined)
