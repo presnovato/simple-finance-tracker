@@ -1,5 +1,10 @@
 """Операции записи для MCP: валидация, дубли, карты, уведомления."""
 
+import asyncio
+import hashlib
+import json
+import re
+from contextlib import asynccontextmanager
 from decimal import InvalidOperation
 
 from finance_bot.api import schemas
@@ -15,10 +20,102 @@ PATCH_FIELDS = {
     "transfer_direction",
 }
 INPUT_ERRORS = (schemas.ValidationError, ValueError, InvalidOperation)
+IDEMPOTENCY_KEY_RE = re.compile(r"[A-Za-z0-9._:-]{8,100}")
+FINGERPRINT_EXCLUDED_FIELDS = {"idempotency_key", "dry_run"}
+_key_locks: dict[str, list] = {}
 
 
 def _invalid(exc: ValueError) -> dict:
     return {"error": "invalid_tool_request", "detail": str(exc)}
+
+
+def _fingerprint(arguments: dict) -> str:
+    filtered = {
+        key: value for key, value in arguments.items()
+        if key not in FINGERPRINT_EXCLUDED_FIELDS
+    }
+    canonical = json.dumps(
+        filtered,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        default=str,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+@asynccontextmanager
+async def _locked_key(key: str):
+    entry = _key_locks.get(key)
+    if entry is None:
+        entry = [asyncio.Lock(), 0]
+        _key_locks[key] = entry
+    entry[1] += 1
+    try:
+        async with entry[0]:
+            yield
+    finally:
+        entry[1] -= 1
+        if entry[1] == 0:
+            _key_locks.pop(key, None)
+
+
+async def _replay_or_conflict(db_key: str, fingerprint: str) -> dict | None:
+    stored = await queries.get_idempotent_response(db_key)
+    if stored is None:
+        return None
+    _, payload = stored
+    if (
+        not isinstance(payload, dict)
+        or payload.get("fingerprint") != fingerprint
+        or not isinstance(payload.get("result"), dict)
+    ):
+        return {"error": "idempotency_conflict"}
+    return {**payload["result"], "replayed": True}
+
+
+async def _idempotent_write(
+    tool: str,
+    idempotency_key: object,
+    arguments: dict,
+    *,
+    dry_run: bool,
+    action,
+) -> dict:
+    if (
+        not isinstance(idempotency_key, str)
+        or IDEMPOTENCY_KEY_RE.fullmatch(idempotency_key) is None
+    ):
+        return _invalid(
+            schemas.ValidationError(
+                "idempotency_key должен быть строкой 8-100 символов "
+                "[A-Za-z0-9._:-]"
+            )
+        )
+    if dry_run:
+        return await action()
+    fingerprint = _fingerprint(arguments)
+    db_key = f"mcp:{tool}:{idempotency_key}"
+    async with _locked_key(db_key):
+        await queries.purge_expired_idempotency()
+        replay = await _replay_or_conflict(db_key, fingerprint)
+        if replay is not None:
+            return replay
+        if not await queries.reserve_idempotency_key(db_key):
+            replay = await _replay_or_conflict(db_key, fingerprint)
+            return replay or {"error": "idempotency_conflict"}
+        try:
+            result = await action()
+        except BaseException:
+            await queries.delete_idempotency_key(db_key)
+            raise
+        if "error" in result:
+            await queries.delete_idempotency_key(db_key)
+            return result
+        await queries.complete_idempotency_response(
+            db_key, 200, {"fingerprint": fingerprint, "result": result}
+        )
+        return result
 
 
 def _debt_error(exc: queries.DebtPaymentError) -> dict:
@@ -126,6 +223,34 @@ async def _card_preview(fields: dict) -> dict:
 async def create(
     payload: object,
     *,
+    idempotency_key: object = None,
+    dry_run: bool = False,
+    allow_duplicate: bool = False,
+    bot=None,
+) -> dict:
+    if isinstance(payload, dict):
+        arguments = dict(payload)
+    else:
+        arguments = {"payload": payload}
+    if allow_duplicate is True:
+        arguments["allow_duplicate"] = True
+    return await _idempotent_write(
+        "finance_create_operation",
+        idempotency_key,
+        arguments,
+        dry_run=dry_run,
+        action=lambda: _create(
+            payload,
+            dry_run=dry_run,
+            allow_duplicate=allow_duplicate,
+            bot=bot,
+        ),
+    )
+
+
+async def _create(
+    payload: object,
+    *,
     dry_run: bool = False,
     allow_duplicate: bool = False,
     bot=None,
@@ -179,6 +304,28 @@ async def update(
     op_id: object,
     changes: object,
     *,
+    idempotency_key: object = None,
+    expected: object = None,
+    dry_run: bool = False,
+) -> dict:
+    arguments = {"id": op_id, "changes": changes}
+    if expected is not None:
+        arguments["expected"] = expected
+    return await _idempotent_write(
+        "finance_update_operation",
+        idempotency_key,
+        arguments,
+        dry_run=dry_run,
+        action=lambda: _update(
+            op_id, changes, expected=expected, dry_run=dry_run
+        ),
+    )
+
+
+async def _update(
+    op_id: object,
+    changes: object,
+    *,
     expected: object = None,
     dry_run: bool = False,
 ) -> dict:
@@ -211,7 +358,17 @@ async def update(
     return result
 
 
-async def confirm(op_id: object) -> dict:
+async def confirm(op_id: object, *, idempotency_key: object = None) -> dict:
+    return await _idempotent_write(
+        "finance_confirm_operation",
+        idempotency_key,
+        {"id": op_id},
+        dry_run=False,
+        action=lambda: _confirm(op_id),
+    )
+
+
+async def _confirm(op_id: object) -> dict:
     if not _valid_id(op_id):
         return _not_found()
     operation = await queries.confirm_operation(op_id)
@@ -220,7 +377,22 @@ async def confirm(op_id: object) -> dict:
     return {"confirmed": True, "operation": schemas.operation_json(operation)}
 
 
-async def delete(op_id: object, *, confirm: object = None) -> dict:
+async def delete(
+    op_id: object,
+    *,
+    idempotency_key: object = None,
+    confirm: object = None,
+) -> dict:
+    return await _idempotent_write(
+        "finance_delete_operation",
+        idempotency_key,
+        {"id": op_id, "confirm": confirm},
+        dry_run=False,
+        action=lambda: _delete(op_id, confirm=confirm),
+    )
+
+
+async def _delete(op_id: object, *, confirm: object = None) -> dict:
     if not _valid_id(op_id):
         return _not_found()
     current = await queries.get_operation(op_id, include_deleted=True)
@@ -252,7 +424,17 @@ async def delete(op_id: object, *, confirm: object = None) -> dict:
     return result
 
 
-async def restore(op_id: object) -> dict:
+async def restore(op_id: object, *, idempotency_key: object = None) -> dict:
+    return await _idempotent_write(
+        "finance_restore_operation",
+        idempotency_key,
+        {"id": op_id},
+        dry_run=False,
+        action=lambda: _restore(op_id),
+    )
+
+
+async def _restore(op_id: object) -> dict:
     if not _valid_id(op_id):
         return _not_found()
     current = await queries.get_operation(op_id, include_deleted=True)

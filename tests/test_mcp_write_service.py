@@ -1,3 +1,4 @@
+import itertools
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -13,6 +14,11 @@ from finance_bot.services import budget as budget_service
 from finance_bot.services import mcp_operations
 
 TODAY = date(2026, 9, 21)
+_key_counter = itertools.count(1)
+
+
+def _key() -> str:
+    return f"test-key-{next(_key_counter)}"
 
 
 class AllowAuthenticator:
@@ -111,7 +117,7 @@ async def test_create_matches_tma_route_except_source(
         await client.close()
     assert response.status == 201
 
-    result = await mcp_operations.create(payload, allow_duplicate=True)
+    result = await mcp_operations.create(payload, allow_duplicate=True, idempotency_key=_key())
     assert result["created"] is True
     operation = result["operation"]
     assert operation["source"] == "mcp"
@@ -127,14 +133,14 @@ async def test_create_matches_tma_route_except_source(
     "amount", ["0", "-1", 10000000000, 10.5, True, "abc", "NaN"]
 )
 async def test_create_rejects_invalid_amount(sqlite_database, today, amount):
-    result = await mcp_operations.create(_expense(amount=amount))
+    result = await mcp_operations.create(_expense(amount=amount), idempotency_key=_key())
     assert result["error"] == "invalid_tool_request"
     assert "detail" in result
     assert await queries.list_operations() == []
 
 
 async def test_create_rounds_amount_to_kopecks(sqlite_database, today):
-    result = await mcp_operations.create(_expense(amount="10.005"))
+    result = await mcp_operations.create(_expense(amount="10.005"), idempotency_key=_key())
     assert result["created"] is True
     assert result["operation"]["amount"] == "10.01"
     stored = await queries.get_operation(result["operation"]["id"])
@@ -147,7 +153,7 @@ async def test_create_rounds_amount_to_kopecks(sqlite_database, today):
 async def test_create_rejects_bad_and_future_dates(
     sqlite_database, today, op_date
 ):
-    result = await mcp_operations.create(_expense(op_date=op_date))
+    result = await mcp_operations.create(_expense(op_date=op_date), idempotency_key=_key())
     assert result["error"] == "invalid_tool_request"
     assert await queries.list_operations() == []
 
@@ -155,7 +161,7 @@ async def test_create_rejects_bad_and_future_dates(
 async def test_create_defaults_to_effective_today(sqlite_database, today):
     payload = _expense()
     payload.pop("op_date")
-    result = await mcp_operations.create(payload)
+    result = await mcp_operations.create(payload, idempotency_key=_key())
     assert result["created"] is True
     assert result["operation"]["op_date"] == TODAY.isoformat()
 
@@ -165,10 +171,12 @@ async def test_day_boundary_uses_effective_today(sqlite_database, monkeypatch):
     before_boundary = tz.localize(datetime(2026, 9, 18, 2, 59))
     monkeypatch.setattr(date_utils, "now_local", lambda: before_boundary)
     yesterday_ok = await mcp_operations.create(
-        _expense(op_date="2026-09-17")
+        _expense(op_date="2026-09-17"),
+        idempotency_key=_key(),
     )
     today_rejected = await mcp_operations.create(
-        _expense(op_date="2026-09-18")
+        _expense(op_date="2026-09-18"),
+        idempotency_key=_key(),
     )
     assert yesterday_ok["created"] is True
     assert today_rejected["error"] == "invalid_tool_request"
@@ -176,7 +184,8 @@ async def test_day_boundary_uses_effective_today(sqlite_database, monkeypatch):
     after_boundary = tz.localize(datetime(2026, 9, 18, 3, 0))
     monkeypatch.setattr(date_utils, "now_local", lambda: after_boundary)
     today_ok = await mcp_operations.create(
-        _expense(op_date="2026-09-18", amount="101")
+        _expense(op_date="2026-09-18", amount="101"),
+        idempotency_key=_key(),
     )
     assert today_ok["created"] is True
 
@@ -196,7 +205,7 @@ async def test_day_boundary_uses_effective_today(sqlite_database, monkeypatch):
 async def test_create_rejects_bad_categories_and_directions(
     sqlite_database, today, overrides
 ):
-    result = await mcp_operations.create(_expense(**overrides))
+    result = await mcp_operations.create(_expense(**overrides), idempotency_key=_key())
     assert result["error"] == "invalid_tool_request"
     assert await queries.list_operations() == []
 
@@ -213,14 +222,15 @@ async def test_create_rejects_bad_categories_and_directions(
 async def test_create_rejects_limit_violations(
     sqlite_database, today, overrides
 ):
-    result = await mcp_operations.create(_expense(**overrides))
+    result = await mcp_operations.create(_expense(**overrides), idempotency_key=_key())
     assert result["error"] == "invalid_tool_request"
     assert await queries.list_operations() == []
 
 
 async def test_create_accepts_limit_boundaries(sqlite_database, today):
     result = await mcp_operations.create(
-        _expense(comment="x" * 500, account="a" * 100)
+        _expense(comment="x" * 500, account="a" * 100),
+        idempotency_key=_key(),
     )
     assert result["created"] is True
     assert result["operation"]["comment"] == "x" * 500
@@ -230,9 +240,9 @@ async def test_create_accepts_limit_boundaries(sqlite_database, today):
 async def test_duplicate_returns_candidate_and_allow_duplicate_creates(
     sqlite_database, today
 ):
-    first = await mcp_operations.create(_expense(comment="первый"))
+    first = await mcp_operations.create(_expense(comment="первый"), idempotency_key=_key())
     assert first["created"] is True
-    second = await mcp_operations.create(_expense(comment="второй"))
+    second = await mcp_operations.create(_expense(comment="второй"), idempotency_key=_key())
     assert second["error"] == "possible_duplicate"
     assert second["duplicate_id"] == first["operation"]["id"]
     assert second["duplicate"]["id"] == first["operation"]["id"]
@@ -240,7 +250,8 @@ async def test_duplicate_returns_candidate_and_allow_duplicate_creates(
     assert len(await queries.list_operations()) == 1
 
     third = await mcp_operations.create(
-        _expense(comment="третий"), allow_duplicate=True
+        _expense(comment="третий"), allow_duplicate=True,
+        idempotency_key=_key(),
     )
     assert third["created"] is True
     assert len(await queries.list_operations()) == 2
@@ -249,14 +260,16 @@ async def test_duplicate_returns_candidate_and_allow_duplicate_creates(
 async def test_dry_run_checks_duplicates_without_writing(
     sqlite_database, today
 ):
-    first = await mcp_operations.create(_expense(comment="первый"))
+    first = await mcp_operations.create(_expense(comment="первый"), idempotency_key=_key())
     duplicate_dry = await mcp_operations.create(
-        _expense(comment="второй"), dry_run=True
+        _expense(comment="второй"), dry_run=True,
+        idempotency_key=_key(),
     )
     assert duplicate_dry["error"] == "possible_duplicate"
     assert duplicate_dry["duplicate_id"] == first["operation"]["id"]
     allowed_dry = await mcp_operations.create(
-        _expense(comment="второй"), dry_run=True, allow_duplicate=True
+        _expense(comment="второй"), dry_run=True, allow_duplicate=True,
+        idempotency_key=_key(),
     )
     assert allowed_dry["dry_run"] is True
     assert allowed_dry["created"] is False
@@ -266,7 +279,8 @@ async def test_dry_run_checks_duplicates_without_writing(
 async def test_card_purchase_moves_debt_once(sqlite_database, today):
     card = await _card()
     result = await mcp_operations.create(
-        _expense(amount="500", comment="#кредитка_альфа")
+        _expense(amount="500", comment="#кредитка_альфа"),
+        idempotency_key=_key(),
     )
     assert result["created"] is True
     operation = result["operation"]
@@ -283,18 +297,21 @@ async def test_card_purchase_moves_debt_once(sqlite_database, today):
 async def test_card_unknown_tag_and_bad_combination(sqlite_database, today):
     await _card()
     missing = await mcp_operations.create(
-        _expense(amount="50", comment="#кредитка_втб")
+        _expense(amount="50", comment="#кредитка_втб"),
+        idempotency_key=_key(),
     )
     assert missing["error"] == "card_not_found"
     bad = await mcp_operations.create(
-        _expense(amount="50", comment="Погашение #кредитка_альфа")
+        _expense(amount="50", comment="Погашение #кредитка_альфа"),
+        idempotency_key=_key(),
     )
     assert bad["error"] == "debt_rule_violation"
     bad_purchase = await mcp_operations.create(
         _expense(
             type="доход", category="Зарплата", amount="50",
             comment="#кредитка_альфа",
-        )
+        ),
+        idempotency_key=_key(),
     )
     assert bad_purchase["error"] == "debt_rule_violation"
     assert await queries.list_operations() == []
@@ -306,7 +323,8 @@ async def test_dry_run_card_validates_and_writes_nothing(
     card = await _card()
     before = await _table_rows("operations", "debts", "card_movements")
     preview = await mcp_operations.create(
-        _expense(amount="300", comment="#кредитка_альфа"), dry_run=True
+        _expense(amount="300", comment="#кредитка_альфа"), dry_run=True,
+        idempotency_key=_key(),
     )
     assert preview["dry_run"] is True
     assert preview["operation"]["type"] == "расход"
@@ -315,17 +333,20 @@ async def test_dry_run_card_validates_and_writes_nothing(
     assert await _table_rows("operations", "debts", "card_movements") == before
 
     missing = await mcp_operations.create(
-        _expense(amount="50", comment="#кредитка_втб"), dry_run=True
+        _expense(amount="50", comment="#кредитка_втб"), dry_run=True,
+        idempotency_key=_key(),
     )
     assert missing["error"] == "card_not_found"
     bad = await mcp_operations.create(
         _expense(amount="50", comment="Погашение #кредитка_альфа"),
         dry_run=True,
+        idempotency_key=_key(),
     )
     assert bad["error"] == "debt_rule_violation"
 
     created = await mcp_operations.create(
-        _expense(amount="300", comment="#кредитка_альфа")
+        _expense(amount="300", comment="#кредитка_альфа"),
+        idempotency_key=_key(),
     )
     assert created["created"] is True
     before_repay = await _table_rows("operations", "debts", "card_movements")
@@ -338,6 +359,7 @@ async def test_dry_run_card_validates_and_writes_nothing(
             "op_date": "2026-09-21",
         },
         dry_run=True,
+        idempotency_key=_key(),
     )
     assert repay_preview["operation"]["type"] == "перевод"
     assert repay_preview["operation"]["category"] is None
@@ -351,6 +373,7 @@ async def test_dry_run_card_validates_and_writes_nothing(
             "op_date": "2026-09-21",
         },
         dry_run=True,
+        idempotency_key=_key(),
     )
     assert too_much["error"] == "debt_rule_violation"
     assert await _table_rows("operations", "debts", "card_movements") == before_repay
@@ -370,6 +393,7 @@ async def test_update_changes_fields_and_review_flag(sqlite_database, today):
             "account": "Карта",
             "category": "Транспорт",
         },
+        idempotency_key=_key(),
     )
     assert result["updated"] is True
     operation = result["operation"]
@@ -381,7 +405,7 @@ async def test_update_changes_fields_and_review_flag(sqlite_database, today):
     assert operation["needs_review"] is False
 
     note_id = await _insert(amount="200", needs_review=True)
-    noted = await mcp_operations.update(note_id, {"note": "пометка"})
+    noted = await mcp_operations.update(note_id, {"note": "пометка"}, idempotency_key=_key())
     assert noted["updated"] is True
     assert noted["operation"]["needs_review"] is True
 
@@ -403,7 +427,7 @@ async def test_update_rejects_invalid_final_state(
     sqlite_database, today, changes
 ):
     op_id = await _insert(amount="100", comment="исходная")
-    result = await mcp_operations.update(op_id, changes)
+    result = await mcp_operations.update(op_id, changes, idempotency_key=_key())
     assert result["error"] == "invalid_tool_request"
     stored = await queries.get_operation(op_id)
     assert stored["amount"] == Decimal("100.00")
@@ -417,7 +441,8 @@ async def test_update_type_change_to_transfer_clears_category(
 ):
     op_id = await _insert(amount="100")
     result = await mcp_operations.update(
-        op_id, {"type": "перевод", "category": "Еда дома"}
+        op_id, {"type": "перевод", "category": "Еда дома"},
+        idempotency_key=_key(),
     )
     assert result["updated"] is True
     assert result["operation"]["type"] == "перевод"
@@ -431,26 +456,27 @@ async def test_update_transfer_to_expense_needs_category(
     op_id = await _insert(
         type_="перевод", category=None, transfer_direction="out"
     )
-    missing = await mcp_operations.update(op_id, {"type": "расход"})
+    missing = await mcp_operations.update(op_id, {"type": "расход"}, idempotency_key=_key())
     assert missing["error"] == "invalid_tool_request"
     fixed = await mcp_operations.update(
-        op_id, {"type": "расход", "category": "Еда дома"}
+        op_id, {"type": "расход", "category": "Еда дома"},
+        idempotency_key=_key(),
     )
     assert fixed["updated"] is True
     assert fixed["operation"]["category"] == "Еда дома"
 
 
 async def test_update_missing_and_deleted_ids(sqlite_database, today):
-    assert (await mcp_operations.update(999999, {"amount": "1"}))["error"] == (
+    assert (await mcp_operations.update(999999, {"amount": "1"}, idempotency_key=_key()))["error"] == (
         "not_found"
     )
-    assert (await mcp_operations.update(0, {"amount": "1"}))["error"] == "not_found"
-    assert (await mcp_operations.update(True, {"amount": "1"}))["error"] == (
+    assert (await mcp_operations.update(0, {"amount": "1"}, idempotency_key=_key()))["error"] == "not_found"
+    assert (await mcp_operations.update(True, {"amount": "1"}, idempotency_key=_key()))["error"] == (
         "not_found"
     )
     op_id = await _insert(amount="100")
     await queries.soft_delete_operation(op_id)
-    assert (await mcp_operations.update(op_id, {"amount": "1"}))["error"] == (
+    assert (await mcp_operations.update(op_id, {"amount": "1"}, idempotency_key=_key()))["error"] == (
         "not_found"
     )
 
@@ -463,6 +489,7 @@ async def test_update_expected_match_and_conflict(sqlite_database, today):
         op_id,
         {"amount": "150"},
         expected={"amount": "999.00"},
+        idempotency_key=_key(),
     )
     assert conflict == {"error": "conflict"}
     stored = await queries.get_operation(op_id)
@@ -482,6 +509,7 @@ async def test_update_expected_match_and_conflict(sqlite_database, today):
             "type": "расход",
             "transfer_direction": None,
         },
+        idempotency_key=_key(),
     )
     assert updated["updated"] is True
     assert updated["operation"]["amount"] == "150.00"
@@ -504,7 +532,8 @@ async def test_update_expected_match_and_conflict(sqlite_database, today):
 async def test_update_rejects_bad_expected(sqlite_database, today, expected):
     op_id = await _insert(amount="100")
     result = await mcp_operations.update(
-        op_id, {"amount": "150"}, expected=expected
+        op_id, {"amount": "150"}, expected=expected,
+        idempotency_key=_key(),
     )
     assert result["error"] == "invalid_tool_request"
     assert (await queries.get_operation(op_id))["amount"] == Decimal("100.00")
@@ -520,6 +549,7 @@ async def test_update_expected_transfer_direction_change(
         op_id,
         {"transfer_direction": "in", "type": "расход", "category": "Еда дома"},
         expected={"transfer_direction": "out"},
+        idempotency_key=_key(),
     )
     assert result["updated"] is True
     assert result["operation"]["transfer_direction"] is None
@@ -530,13 +560,14 @@ async def test_update_loan_linked_type_and_amount_rules(
 ):
     debt, op_id = await _loan_payment()
     debt_before = (await queries.get_debt(debt["id"]))["balance"]
-    type_change = await mcp_operations.update(op_id, {"type": "перевод"})
+    type_change = await mcp_operations.update(op_id, {"type": "перевод"}, idempotency_key=_key())
     assert type_change["error"] == "debt_rule_violation"
     assert "detail" in type_change
-    below = await mcp_operations.update(op_id, {"amount": "50"})
+    below = await mcp_operations.update(op_id, {"amount": "50"}, idempotency_key=_key())
     assert below["error"] == "debt_rule_violation"
     dry_below = await mcp_operations.update(
-        op_id, {"amount": "50"}, dry_run=True
+        op_id, {"amount": "50"}, dry_run=True,
+        idempotency_key=_key(),
     )
     assert dry_below["error"] == "debt_rule_violation"
     stored = await queries.get_operation(op_id)
@@ -552,7 +583,8 @@ async def test_update_dry_run_writes_nothing(sqlite_database, today):
         "api_idempotency",
     )
     result = await mcp_operations.update(
-        op_id, {"amount": "777", "comment": "черновик"}, dry_run=True
+        op_id, {"amount": "777", "comment": "черновик"}, dry_run=True,
+        idempotency_key=_key(),
     )
     assert result["dry_run"] is True
     assert result["updated"] is False
@@ -567,30 +599,30 @@ async def test_update_dry_run_writes_nothing(sqlite_database, today):
 
 async def test_confirm_operation_is_idempotent(sqlite_database):
     op_id = await _insert(needs_review=True)
-    first = await mcp_operations.confirm(op_id)
+    first = await mcp_operations.confirm(op_id, idempotency_key=_key())
     assert first["confirmed"] is True
     assert first["operation"]["needs_review"] is False
-    second = await mcp_operations.confirm(op_id)
+    second = await mcp_operations.confirm(op_id, idempotency_key=_key())
     assert second["confirmed"] is True
     assert second["operation"]["needs_review"] is False
 
-    assert (await mcp_operations.confirm(999999))["error"] == "not_found"
-    assert (await mcp_operations.confirm(0))["error"] == "not_found"
+    assert (await mcp_operations.confirm(999999, idempotency_key=_key()))["error"] == "not_found"
+    assert (await mcp_operations.confirm(0, idempotency_key=_key()))["error"] == "not_found"
     deleted = await _insert(needs_review=True)
     await queries.soft_delete_operation(deleted)
-    assert (await mcp_operations.confirm(deleted))["error"] == "not_found"
+    assert (await mcp_operations.confirm(deleted, idempotency_key=_key()))["error"] == "not_found"
 
 
 async def test_delete_requires_confirm_and_reports_links(sqlite_database):
     _, op_id = await _loan_payment()
     for kwargs in ({"confirm": None}, {"confirm": False}, {"confirm": "true"}):
-        preview = await mcp_operations.delete(op_id, **kwargs)
+        preview = await mcp_operations.delete(op_id, **kwargs, idempotency_key=_key())
         assert preview["error"] == "confirmation_required"
         assert preview["operation"]["id"] == op_id
         assert preview["links"] == ["платёж по кредиту"]
         assert await queries.get_operation(op_id) is not None
 
-    deleted = await mcp_operations.delete(op_id, confirm=True)
+    deleted = await mcp_operations.delete(op_id, confirm=True, idempotency_key=_key())
     assert deleted == {
         "deleted": True,
         "id": op_id,
@@ -601,21 +633,21 @@ async def test_delete_requires_confirm_and_reports_links(sqlite_database):
         "deleted_at"
     ] is not None
 
-    repeated = await mcp_operations.delete(op_id, confirm=True)
+    repeated = await mcp_operations.delete(op_id, confirm=True, idempotency_key=_key())
     assert repeated["deleted"] is True
     assert repeated["already_deleted"] is True
-    assert (await mcp_operations.delete(999999, confirm=True))["error"] == (
+    assert (await mcp_operations.delete(999999, confirm=True, idempotency_key=_key()))["error"] == (
         "not_found"
     )
-    assert (await mcp_operations.delete(0, confirm=True))["error"] == "not_found"
+    assert (await mcp_operations.delete(0, confirm=True, idempotency_key=_key()))["error"] == "not_found"
 
 
 async def test_delete_without_links_omits_links_field(sqlite_database):
     op_id = await _insert()
-    preview = await mcp_operations.delete(op_id)
+    preview = await mcp_operations.delete(op_id, idempotency_key=_key())
     assert preview["error"] == "confirmation_required"
     assert "links" not in preview
-    deleted = await mcp_operations.delete(op_id, confirm=True)
+    deleted = await mcp_operations.delete(op_id, confirm=True, idempotency_key=_key())
     assert deleted == {"deleted": True, "id": op_id}
     assert "links" not in deleted
 
@@ -632,25 +664,25 @@ async def test_delete_card_debt_violation(sqlite_database, today):
         op_date=TODAY, category=None, comment="Погашение #кредитка_альфа",
         source="test",
     )
-    result = await mcp_operations.delete(purchase["id"], confirm=True)
+    result = await mcp_operations.delete(purchase["id"], confirm=True, idempotency_key=_key())
     assert result["error"] == "debt_rule_violation"
     assert await queries.get_operation(purchase["id"]) is not None
 
 
 async def test_restore_deleted_operation_and_already_active(sqlite_database):
     op_id = await _insert()
-    active = await mcp_operations.restore(op_id)
+    active = await mcp_operations.restore(op_id, idempotency_key=_key())
     assert active == {"restored": False, "already_active": True}
 
     await queries.soft_delete_operation(op_id)
-    restored = await mcp_operations.restore(op_id)
+    restored = await mcp_operations.restore(op_id, idempotency_key=_key())
     assert restored["restored"] is True
     assert restored["operation"]["id"] == op_id
     assert restored["operation"]["deleted_at"] is None
     assert await queries.get_operation(op_id) is not None
 
-    assert (await mcp_operations.restore(999999))["error"] == "not_found"
-    assert (await mcp_operations.restore(0))["error"] == "not_found"
+    assert (await mcp_operations.restore(999999, idempotency_key=_key()))["error"] == "not_found"
+    assert (await mcp_operations.restore(0, idempotency_key=_key()))["error"] == "not_found"
 
 
 async def test_restore_debt_rule_violation_and_missing(
@@ -663,14 +695,14 @@ async def test_restore_debt_rule_violation_and_missing(
         raise queries.DebtPaymentError("нельзя восстановить")
 
     monkeypatch.setattr(queries, "restore_operation", fail)
-    result = await mcp_operations.restore(op_id)
+    result = await mcp_operations.restore(op_id, idempotency_key=_key())
     assert result["error"] == "debt_rule_violation"
 
     async def missing(_op_id):
         return None
 
     monkeypatch.setattr(queries, "restore_operation", missing)
-    assert (await mcp_operations.restore(op_id))["error"] == "not_found"
+    assert (await mcp_operations.restore(op_id, idempotency_key=_key()))["error"] == "not_found"
 
 
 async def test_dry_run_create_writes_nothing(sqlite_database, today):
@@ -679,7 +711,8 @@ async def test_dry_run_create_writes_nothing(sqlite_database, today):
         "api_idempotency",
     )
     result = await mcp_operations.create(
-        _expense(amount="321.00", comment="предпросмотр"), dry_run=True
+        _expense(amount="321.00", comment="предпросмотр"), dry_run=True,
+        idempotency_key=_key(),
     )
     assert result["dry_run"] is True
     assert result["created"] is False
@@ -707,7 +740,8 @@ async def test_new_expense_triggers_budget_check_and_income_does_not(
     )
     bot = FakeBot()
     expense = await mcp_operations.create(
-        _expense(amount="1100"), bot=bot
+        _expense(amount="1100"), bot=bot,
+        idempotency_key=_key(),
     )
     assert expense["created"] is True
     assert len(bot.messages) == 1
@@ -722,12 +756,14 @@ async def test_new_expense_triggers_budget_check_and_income_does_not(
             "op_date": "2026-09-21",
         },
         bot=bot,
+        idempotency_key=_key(),
     )
     assert income["created"] is True
     assert len(bot.messages) == 1
 
     plain_second = await mcp_operations.create(
-        _expense(amount="10"), dry_run=True, bot=bot
+        _expense(amount="10"), dry_run=True, bot=bot,
+        idempotency_key=_key(),
     )
     assert plain_second["dry_run"] is True
     assert len(bot.messages) == 1
@@ -742,7 +778,7 @@ async def test_update_maps_unexpected_value_error(
         raise ValueError("плохое значение")
 
     monkeypatch.setattr(queries, "patch_operation", broken)
-    result = await mcp_operations.update(op_id, {"amount": "150"})
+    result = await mcp_operations.update(op_id, {"amount": "150"}, idempotency_key=_key())
     assert result["error"] == "invalid_tool_request"
     assert result["detail"] == "плохое значение"
 
@@ -756,7 +792,7 @@ async def test_create_maps_unexpected_value_error(
     monkeypatch.setattr(
         mcp_operations.operation_service, "create_operation", broken
     )
-    result = await mcp_operations.create(_expense())
+    result = await mcp_operations.create(_expense(), idempotency_key=_key())
     assert result["error"] == "invalid_tool_request"
     assert result["detail"] == "сбой создания"
 
@@ -770,7 +806,7 @@ async def test_delete_returns_not_found_when_operation_disappears(
         return None
 
     monkeypatch.setattr(queries, "soft_delete_operation", gone)
-    assert (await mcp_operations.delete(op_id, confirm=True))["error"] == (
+    assert (await mcp_operations.delete(op_id, confirm=True, idempotency_key=_key()))["error"] == (
         "not_found"
     )
 
@@ -784,7 +820,7 @@ async def test_update_returns_not_found_when_operation_disappears(
         return None
 
     monkeypatch.setattr(queries, "patch_operation", gone)
-    assert (await mcp_operations.update(op_id, {"amount": "150"}))["error"] == (
+    assert (await mcp_operations.update(op_id, {"amount": "150"}, idempotency_key=_key()))["error"] == (
         "not_found"
     )
 
@@ -792,5 +828,5 @@ async def test_update_returns_not_found_when_operation_disappears(
 async def test_create_does_not_call_notify_for_budget_bot_absence(
     sqlite_database, today
 ):
-    result = await mcp_operations.create(_expense())
+    result = await mcp_operations.create(_expense(), idempotency_key=_key())
     assert result["created"] is True

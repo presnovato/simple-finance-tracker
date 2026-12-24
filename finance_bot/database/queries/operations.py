@@ -8,6 +8,7 @@ import json
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
+from finance_bot.core import dates
 from finance_bot.database.connection import get_pool
 from .cards import _sync_card_movement, _sync_linked_credit_payment
 from .tma import soft_delete_operation
@@ -388,8 +389,43 @@ async def save_idempotent_response(
 
 async def purge_expired_idempotency() -> None:
     cutoff = (
-        datetime.now(timezone.utc) - timedelta(hours=24)
+        dates.now_utc() - timedelta(hours=24)
     ).replace(microsecond=0).isoformat()
     await get_pool().execute(
         "DELETE FROM api_idempotency WHERE created_at < ?", cutoff
+    )
+
+
+async def reserve_idempotency_key(key: str) -> bool:
+    created_at = dates.now_utc().replace(microsecond=0).isoformat()
+    row = await get_pool().fetchrow(
+        """
+        INSERT INTO api_idempotency (key, created_at, status, response_json)
+        VALUES (?, ?, 0, NULL)
+        ON CONFLICT (key) DO NOTHING
+        RETURNING key
+        """,
+        key,
+        created_at,
+    )
+    return row is not None
+
+
+async def complete_idempotency_response(
+    key: str, status: int, payload: dict
+) -> None:
+    await get_pool().execute(
+        """
+        UPDATE api_idempotency SET status = ?, response_json = ?
+        WHERE key = ?
+        """,
+        status,
+        json.dumps(payload, ensure_ascii=False),
+        key,
+    )
+
+
+async def delete_idempotency_key(key: str) -> None:
+    await get_pool().execute(
+        "DELETE FROM api_idempotency WHERE key = ?", key
     )
