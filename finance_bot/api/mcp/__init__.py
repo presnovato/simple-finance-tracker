@@ -1,23 +1,35 @@
 """Stateless Streamable HTTP MCP endpoint ``/mcp``."""
 
 import json
+import logging
 from time import monotonic
 
 from aiohttp import web
 
 from finance_bot.api.auth import require_agent_token
 from finance_bot.api.routes.integrations import (
+    _mcp_json_value,
     mcp_operations_result,
     mcp_snapshot_result,
     mcp_week_result,
 )
-from finance_bot.config import FINANCE_MCP_ALLOWED_ORIGINS, FINANCE_MCP_HTTP_ENABLED
+from finance_bot.config import (
+    EXPENSE_CATEGORIES,
+    FINANCE_MCP_ALLOWED_ORIGINS,
+    FINANCE_MCP_HTTP_ENABLED,
+    INCOME_CATEGORIES,
+)
+from finance_bot.database import queries
 from finance_bot.mcp_protocol import (
     LEGACY_PROTOCOL_VERSIONS,
     MODERN_PROTOCOL_VERSION,
     MCPServer,
+    _json_result,
     _rpc_error,
 )
+
+logger = logging.getLogger(__name__)
+MAX_SQLITE_INT = 2**63 - 1
 
 MAX_REQUEST_BYTES = 64 * 1024
 RATE_LIMIT = 60
@@ -74,6 +86,39 @@ TOOLS = [
         },
         "annotations": {"readOnlyHint": True, "destructiveHint": False},
     },
+    {
+        "name": "finance_list_categories",
+        "description": (
+            "List allowed expense and income categories, including archived "
+            "expense categories that still appear in historical records."
+        ),
+        "inputSchema": {"type": "object", "additionalProperties": False},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False},
+    },
+    {
+        "name": "finance_get_operation",
+        "description": (
+            "Read one recorded operation by id with its links and credit card "
+            "annotations. Deleted operations require include_deleted true."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Operation id.",
+                },
+                "include_deleted": {
+                    "type": "boolean",
+                    "description": "Return a soft-deleted operation when true; defaults to false.",
+                },
+            },
+            "required": ["id"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False},
+    },
 ]
 
 _ALLOWED_ARGUMENTS = {
@@ -82,7 +127,28 @@ _ALLOWED_ARGUMENTS = {
     "finance_list_operations": {
         "date_from", "date_to", "type", "category", "needs_review", "cursor"
     },
+    "finance_list_categories": set(),
+    "finance_get_operation": {"id", "include_deleted"},
 }
+
+TOOL_NOT_FOUND = "not_found"
+
+
+class _ToolError(Exception):
+    def __init__(self, code: str):
+        self.code = code
+        super().__init__(code)
+
+
+def _tool_error(exc: Exception) -> dict:
+    if isinstance(exc, _ToolError):
+        return _json_result({"error": exc.code}, is_error=True)
+    if isinstance(exc, ValueError):
+        return _json_result(
+            {"error": "invalid_tool_request", "detail": str(exc)}, is_error=True
+        )
+    logger.exception("MCP tool failed")
+    return _json_result({"error": "internal_error"}, is_error=True)
 
 
 class RateLimiter:
@@ -102,6 +168,26 @@ class RateLimiter:
         return True
 
 
+async def _operation_result(arguments: dict) -> dict:
+    op_id = arguments.get("id")
+    if isinstance(op_id, bool) or not isinstance(op_id, int) or op_id <= 0:
+        raise ValueError("id must be a positive integer")
+    include_deleted = arguments.get("include_deleted", False)
+    if not isinstance(include_deleted, bool):
+        raise ValueError("include_deleted must be a boolean")
+    if op_id > MAX_SQLITE_INT:
+        raise _ToolError(TOOL_NOT_FOUND)
+    operation = await queries.get_operation(op_id, include_deleted=include_deleted)
+    if operation is None:
+        raise _ToolError(TOOL_NOT_FOUND)
+    operation.update((await queries.card_annotations([op_id])).get(op_id, {}))
+    deleted = operation["deleted_at"] is not None
+    result = _mcp_json_value(operation)
+    result["links"] = await queries.operation_links(op_id)
+    result["deleted"] = deleted
+    return result
+
+
 async def _call_tool(name: str, arguments: dict) -> dict:
     if set(arguments) - _ALLOWED_ARGUMENTS[name]:
         raise ValueError("unexpected argument")
@@ -109,6 +195,15 @@ async def _call_tool(name: str, arguments: dict) -> dict:
         return await mcp_week_result(arguments.get("week_start"))
     if name == "finance_get_snapshot":
         return await mcp_snapshot_result()
+    if name == "finance_list_categories":
+        archived = await queries.archived_expense_categories(EXPENSE_CATEGORIES)
+        return {
+            "expense": list(EXPENSE_CATEGORIES),
+            "income": list(INCOME_CATEGORIES),
+            "archived_expense": archived,
+        }
+    if name == "finance_get_operation":
+        return await _operation_result(arguments)
 
     type_ = arguments.get("type")
     category = arguments.get("category")
@@ -192,7 +287,7 @@ async def mcp_post(request: web.Request) -> web.Response:
 
 
 def register(app: web.Application) -> None:
-    app[MCP_SERVER_KEY] = MCPServer(TOOLS, _call_tool)
+    app[MCP_SERVER_KEY] = MCPServer(TOOLS, _call_tool, tool_error=_tool_error)
     app[RATE_LIMITER_KEY] = RateLimiter()
     app.router.add_post("/mcp", mcp_post)
     app.router.add_get("/mcp", _unsupported_method)
