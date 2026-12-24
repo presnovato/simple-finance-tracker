@@ -198,12 +198,14 @@ Finance Tracker предоставляет удалённый MCP-эндпоин
 | `finance_update_debt` | `false` | обязательны `id` и `changes` (минимум одно поле из `debt_patch`), необязательные `expected` и `dry_run`. `principal` не может быть меньше остатка; разные `due_date` и `maturity_date` — `invalid_tool_request`; расхождение `expected` — `conflict`. Операций не создаёт и остаток денег не меняет. |
 | `finance_adjust_debt_balance` | `false` | `id`, `balance` (строкой), `reason` (обязателен); также `date` (по умолчанию сегодня), `dry_run`. Пишет одну запись `adjustment` в историю долга, операций не создаёт и остаток денег не меняет; остаток кредита 0 закрывает кредит. Остаток кредита больше `principal` — `invalid_tool_request`, у карты превышение допустимо; архивный долг — `debt_rule_violation`. `dry_run` показывает `before`, `after` и `difference`. |
 | `finance_set_debt_archived` | `false` | `id`, `archived` (обязательный boolean), `dry_run`. Прячет или возвращает кредит или карту из архива, не меняя остаток, статус и историю; операций не создаёт. Повтор текущего состояния отвечает `already_archived` / `already_active`. |
+| `finance_pay_debt` | `false` | `id`, `amount` (строкой); также `principal_amount` (необязательно, часть в теле), `date`, `payment_type` (`regular` / `early`), `cash_effect` (`movement` / `already_in_balance`, по умолчанию `movement`), `dry_run`. `movement` создаёт расход «Платёж по кредиту …» и меняет остаток денег; `already_in_balance` операцию не создаёт. Повтор с тем же ключом не создаёт второй платёж и операцию. |
 
-`dry_run: true` у создания и правки операций, личных долгов и кредитов,
-архивации, возврата и корректировки выполняет валидацию, возвращает
+`dry_run: true` у создания, правки и платежа операций, личных долгов и
+кредитов, архивации, возврата и корректировки выполняет валидацию, возвращает
 предпросмотр (для правки, архивации, возврата и корректировки — состояние до
-и после, для возврата — `operation_created`, для корректировки — `difference`),
-но не пишет данные и не сохраняет ключ идемпотентности.
+и после, для возврата и платежа по кредиту — `operation_created`, для
+корректировки — `difference`), но не пишет данные и не сохраняет ключ
+идемпотентности.
 
 Идемпотентность: ключ хранится в `api_idempotency` как
 `mcp:<инструмент>:<idempotency_key>` 24 часа, как у TMA. Повтор с тем же
@@ -285,6 +287,7 @@ enabled_tools = [
   "finance_update_debt",
   "finance_adjust_debt_balance",
   "finance_set_debt_archived",
+  "finance_pay_debt",
 ]
 env_vars = ["FINANCE_AGENT_TOKEN"]
 

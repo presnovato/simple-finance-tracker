@@ -6,6 +6,8 @@ from decimal import Decimal, InvalidOperation
 from finance_bot.api import schemas
 from finance_bot.api.routes.debts import _debt_with_forecast, debts_summary_data
 from finance_bot.database import queries
+from finance_bot.database.queries.debts import _next_payment_after
+from finance_bot.services import budget as budget_service
 from finance_bot.services import mcp_operations
 from finance_bot.services.mcp_operations import (
     INPUT_ERRORS,
@@ -374,3 +376,136 @@ async def _set_archived(
     if updated is None:
         return _not_found()
     return {"archived": archived, "debt": await _debt_with_forecast(updated)}
+
+
+def _check_payment_rules(debt: dict, fields: dict) -> None:
+    if debt["archived"]:
+        raise queries.DebtPaymentError("архивный долг нельзя оплачивать")
+    if debt.get("kind") == "credit_card":
+        raise queries.DebtPaymentError(
+            "кредитную карту оплачивают через покупку или погашение"
+        )
+    if debt["status"] != "active":
+        raise queries.DebtPaymentError("закрытый долг нельзя оплачивать")
+    if fields["amount"] <= 0:
+        raise queries.DebtPaymentError("сумма платежа должна быть больше нуля")
+    principal_amount = fields["principal_amount"]
+    if principal_amount is not None and principal_amount > debt["balance"]:
+        raise queries.DebtPaymentError(
+            "часть платежа в тело не может быть больше остатка"
+        )
+
+
+def _payment_date(payload: object):
+    if isinstance(payload, dict) and payload.get("date"):
+        return schemas.iso_date(payload["date"])
+    return effective_today()
+
+
+async def pay(
+    debt_id: object,
+    payload: object,
+    *,
+    idempotency_key: object = None,
+    dry_run: bool = False,
+    bot=None,
+) -> dict:
+    arguments = {"id": debt_id}
+    if isinstance(payload, dict):
+        arguments.update(payload)
+    else:
+        arguments["payload"] = payload
+    result = await _idempotent_write(
+        "finance_pay_debt",
+        idempotency_key,
+        arguments,
+        dry_run=dry_run,
+        action=lambda: _pay(
+            debt_id, payload, idempotency_key=idempotency_key, dry_run=dry_run
+        ),
+    )
+    if (
+        result.get("paid") is True
+        and result.get("replayed") is not True
+        and result.get("operation_created") is True
+    ):
+        await budget_service.notify_after_new_expense(bot, _payment_date(payload))
+    return result
+
+
+async def _pay(
+    debt_id: object,
+    payload: object,
+    *,
+    idempotency_key: object,
+    dry_run: bool,
+) -> dict:
+    if not _valid_id(debt_id):
+        return _not_found()
+    if not isinstance(payload, dict):
+        return _invalid(schemas.ValidationError("ожидается JSON-объект"))
+    data = dict(payload)
+    if "amount" not in data or data.get("amount") is None:
+        return _invalid(schemas.ValidationError("amount обязателен"))
+    if not isinstance(data["amount"], str):
+        return _invalid(schemas.ValidationError("amount must be a string"))
+    if (
+        "principal_amount" in data
+        and data["principal_amount"] is not None
+        and not isinstance(data["principal_amount"], str)
+    ):
+        return _invalid(
+            schemas.ValidationError("principal_amount must be a string")
+        )
+    data["idempotency_key"] = idempotency_key
+    try:
+        fields = schemas.debt_payment(data, effective_today())
+    except INPUT_ERRORS as exc:
+        return _invalid(exc)
+    if dry_run:
+        current = await queries.get_debt(debt_id)
+        if current is None:
+            return _not_found()
+        try:
+            _check_payment_rules(current, fields)
+        except queries.DebtPaymentError as exc:
+            return _debt_error(exc)
+        applied_principal = fields["principal_amount"] or Decimal("0")
+        new_balance = current["balance"] - applied_principal
+        after = {
+            **current,
+            "balance": new_balance,
+            "status": "closed" if new_balance <= 0 else "active",
+            "next_payment_date": _next_payment_after(
+                current, fields["payment_type"], fields["date"]
+            ),
+        }
+        return {
+            "dry_run": True,
+            "paid": False,
+            "before": schemas.operation_json(current),
+            "after": schemas.operation_json(after),
+            "operation_created": fields["cash_effect"] == "movement",
+        }
+    try:
+        payment = await queries.create_debt_payment(
+            debt_id,
+            fields["date"],
+            fields["amount"],
+            fields["idempotency_key"],
+            fields["payment_type"],
+            cash_effect=fields["cash_effect"],
+            principal_amount=fields["principal_amount"],
+            return_operation_details=True,
+        )
+    except queries.DebtPaymentError as exc:
+        return _debt_error(exc)
+    except INPUT_ERRORS as exc:
+        return _invalid(exc)
+    if payment is None:
+        return _not_found()
+    return {
+        "paid": True,
+        "debt": await _debt_with_forecast(payment["debt"]),
+        "operation_created": payment.get("operation_created", False),
+    }

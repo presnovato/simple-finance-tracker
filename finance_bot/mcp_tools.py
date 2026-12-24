@@ -904,6 +904,69 @@ WRITE_TOOLS = [
             "idempotentHint": True,
         },
     },
+    {
+        "name": "finance_pay_debt",
+        "description": (
+            "Record a loan payment by id. Requires idempotency_key. With "
+            "cash_effect movement (the default) an expense operation in category "
+            "Финансовые обязательства is created and the cash balance changes; with "
+            "already_in_balance no operation is created and the cash balance does "
+            "not change while the loan balance still decreases. payment_type early "
+            "repays ahead of schedule as in the Mini App and shifts the next "
+            "payment date; regular is the default. principal_amount optionally "
+            "splits the payment into the principal part and cannot exceed amount or "
+            "the remaining balance. Credit cards are paid through a purchase or "
+            "repayment operation, so paying a credit card returns "
+            "debt_rule_violation. Paying an archived or closed loan, or a "
+            "principal_amount above the remaining balance, returns "
+            "debt_rule_violation. Repeating the same key replays the stored result "
+            "without a second payment or operation. dry_run true validates and "
+            "shows the current state, the state after payment and operation_created "
+            "without writing anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Debt id.",
+                },
+                "amount": {
+                    "type": "string",
+                    "description": "Payment amount as a string, e.g. \"5000.00\".",
+                },
+                "principal_amount": {
+                    "type": ["string", "null"],
+                    "description": "Optional principal part of the payment as a string; cannot exceed amount or the remaining balance.",
+                },
+                "date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Payment date in YYYY-MM-DD format; defaults to the effective today.",
+                },
+                "payment_type": {
+                    "type": "string",
+                    "enum": ["regular", "early"],
+                    "description": "regular is the default; early repays ahead of schedule.",
+                },
+                "cash_effect": {
+                    "type": "string",
+                    "enum": ["movement", "already_in_balance"],
+                    "description": "movement creates an expense operation and changes the cash balance; already_in_balance creates no operation.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": ["idempotency_key", "id", "amount"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
 ]
 
 WRITE_TOOL_NAMES = {tool["name"] for tool in WRITE_TOOLS}

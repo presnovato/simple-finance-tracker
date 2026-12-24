@@ -305,6 +305,32 @@ async def _write_tool_result(name: str, arguments: dict, *, bot) -> dict:
         return await mcp_debts.set_archived(
             debt_id, archived, idempotency_key=key, dry_run=dry_run
         )
+    if name == "finance_pay_debt":
+        debt_id = _require_id(arguments)
+        dry_run = _bool_argument(arguments, "dry_run")
+        if "amount" in arguments and not isinstance(arguments["amount"], str):
+            raise ValueError("amount must be a string")
+        if (
+            "principal_amount" in arguments
+            and arguments["principal_amount"] is not None
+            and not isinstance(arguments["principal_amount"], str)
+        ):
+            raise ValueError("principal_amount must be a string")
+        payload = {
+            field: arguments[field]
+            for field in (
+                "amount", "principal_amount", "date", "payment_type",
+                "cash_effect",
+            )
+            if field in arguments
+        }
+        return await mcp_debts.pay(
+            debt_id,
+            payload,
+            idempotency_key=key,
+            dry_run=dry_run,
+            bot=bot,
+        )
 
     op_id = _require_id(arguments)
     if name == "finance_update_operation":
@@ -372,6 +398,7 @@ DEBT_WRITE_TOOLS = {
     "finance_update_debt",
     "finance_adjust_debt_balance",
     "finance_set_debt_archived",
+    "finance_pay_debt",
 }
 
 

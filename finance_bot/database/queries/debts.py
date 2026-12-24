@@ -377,7 +377,7 @@ async def create_debt_payment(
     """Атомарно записывает платёж и известную часть, ушедшую в тело."""
     pool = get_pool()
     async with pool.acquire() as conn:
-        async with conn.transaction():
+        async with _transaction(conn):
             if idempotency_key:
                 duplicate = await conn.fetchrow(
                     """

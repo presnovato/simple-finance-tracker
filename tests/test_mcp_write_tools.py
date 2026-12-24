@@ -44,6 +44,7 @@ WRITE_TOOL_NAMES = [
     "finance_update_debt",
     "finance_adjust_debt_balance",
     "finance_set_debt_archived",
+    "finance_pay_debt",
 ]
 
 

@@ -48,6 +48,7 @@ WRITE_NAMES = [
     "finance_update_debt",
     "finance_adjust_debt_balance",
     "finance_set_debt_archived",
+    "finance_pay_debt",
 ]
 
 
@@ -309,6 +310,7 @@ async def test_stdio_proxies_debt_reads_and_writes(sqlite_database, monkeypatch)
             "finance_update_debt",
             "finance_adjust_debt_balance",
             "finance_set_debt_archived",
+            "finance_pay_debt",
         ):
             assert name in names
 
@@ -347,9 +349,29 @@ async def test_stdio_proxies_debt_reads_and_writes(sqlite_database, monkeypatch)
         summary = await asyncio.to_thread(stdio.handle, summary_message)
         assert summary["result"]["structuredContent"]["total_principal"] == "100.00"
 
+        pay_message = _rpc(
+            "tools/call",
+            {
+                "name": "finance_pay_debt",
+                "arguments": {
+                    "idempotency_key": "stdio-pay-key-001",
+                    "id": payload["debt"]["id"],
+                    "amount": "40.00",
+                    "principal_amount": "40.00",
+                    "date": TODAY.isoformat(),
+                },
+            },
+            request_id=5,
+        )
+        paid = await asyncio.to_thread(stdio.handle, pay_message)
+        paid_payload = paid["result"]["structuredContent"]
+        assert paid["result"].get("isError") is not True
+        assert paid_payload["paid"] is True
+        assert paid_payload["debt"]["balance"] == "60.00"
+
         pool = connection.get_pool()
         operations = await pool.fetchrow("SELECT count(*) AS count FROM operations")
-        assert operations["count"] == 0
+        assert operations["count"] == 1
 
 
 async def test_stdio_hides_write_tools_and_returns_write_disabled(
