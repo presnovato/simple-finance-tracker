@@ -342,6 +342,9 @@ async def test_mcp_protocol_methods_legacy_and_modern(monkeypatch):
                 "finance_get_operation",
                 "finance_list_personal_debts",
                 "finance_get_personal_debt",
+                "finance_list_debts",
+                "finance_get_debt",
+                "finance_get_debts_summary",
             ]
             assert all(tool["inputSchema"]["additionalProperties"] is False for tool in tools)
             assert all(tool["annotations"]["readOnlyHint"] is True for tool in tools)

@@ -20,6 +20,12 @@
   `finance_pay_personal_debt`. Архивация и закрытие долга не создают операций
   и не меняют остаток денег; возврат с `cash_effect = "movement"` создаёт
   перевод, повтор с тем же ключом не создаёт второй платёж.
+- Кредиты и кредитные карты через MCP: `finance_list_debts`,
+  `finance_get_debt`, `finance_get_debts_summary`, `finance_create_debt`,
+  `finance_update_debt`, `finance_adjust_debt_balance` и
+  `finance_set_debt_archived`. Чтение, создание, правка, корректировка остатка
+  и архивация не создают операций и не меняют остаток денег; повтор с тем же
+  ключом не создаёт вторую корректировку или второй долг.
 
 ### Безопасность
 

@@ -35,7 +35,7 @@ from finance_bot.mcp_protocol import (
     _json_result,
     _rpc_error,
 )
-from finance_bot.services import mcp_operations, mcp_personal_debts
+from finance_bot.services import mcp_debts, mcp_operations, mcp_personal_debts
 
 logger = logging.getLogger(__name__)
 MAX_SQLITE_INT = 2**63 - 1
@@ -72,7 +72,12 @@ _ALLOWED_ARGUMENTS = {
     "finance_get_operation": {"id", "include_deleted"},
     "finance_list_personal_debts": {"status", "archived"},
     "finance_get_personal_debt": {"id"},
+    "finance_list_debts": {"status", "archived"},
+    "finance_get_debt": {"id"},
+    "finance_get_debts_summary": set(),
 }
+
+_DEBT_MONEY_FIELDS = ("principal", "min_payment", "next_payment_amount")
 
 TOOL_NOT_FOUND = "not_found"
 
@@ -235,6 +240,72 @@ async def _write_tool_result(name: str, arguments: dict, *, bot) -> dict:
             debt_id, payload, idempotency_key=key, dry_run=dry_run
         )
 
+    if name == "finance_create_debt":
+        if "principal" in arguments and not isinstance(arguments["principal"], str):
+            raise ValueError("principal must be a string")
+        dry_run = _bool_argument(arguments, "dry_run")
+        payload = {
+            field: value
+            for field, value in arguments.items()
+            if field not in {"idempotency_key", "dry_run"}
+        }
+        return await mcp_debts.create(
+            payload, idempotency_key=key, dry_run=dry_run
+        )
+    if name == "finance_update_debt":
+        debt_id = _require_id(arguments)
+        dry_run = _bool_argument(arguments, "dry_run")
+        changes = arguments.get("changes")
+        if not isinstance(changes, dict):
+            raise ValueError("changes must be an object")
+        for field in _DEBT_MONEY_FIELDS:
+            if (
+                field in changes
+                and changes[field] is not None
+                and not isinstance(changes[field], str)
+            ):
+                raise ValueError(f"{field} must be a string")
+        expected = arguments.get("expected")
+        if expected is not None:
+            if not isinstance(expected, dict):
+                raise ValueError("expected must be an object")
+            for field in _DEBT_MONEY_FIELDS:
+                if (
+                    field in expected
+                    and expected[field] is not None
+                    and not isinstance(expected[field], str)
+                ):
+                    raise ValueError(f"{field} must be a string")
+        return await mcp_debts.update(
+            debt_id,
+            changes,
+            idempotency_key=key,
+            expected=expected,
+            dry_run=dry_run,
+        )
+    if name == "finance_adjust_debt_balance":
+        debt_id = _require_id(arguments)
+        dry_run = _bool_argument(arguments, "dry_run")
+        if "balance" in arguments and not isinstance(arguments["balance"], str):
+            raise ValueError("balance must be a string")
+        payload = {
+            field: arguments[field]
+            for field in ("balance", "date", "reason")
+            if field in arguments
+        }
+        return await mcp_debts.adjust(
+            debt_id, payload, idempotency_key=key, dry_run=dry_run
+        )
+    if name == "finance_set_debt_archived":
+        debt_id = _require_id(arguments)
+        archived = arguments.get("archived")
+        if not isinstance(archived, bool):
+            raise ValueError("archived must be a boolean")
+        dry_run = _bool_argument(arguments, "dry_run")
+        return await mcp_debts.set_archived(
+            debt_id, archived, idempotency_key=key, dry_run=dry_run
+        )
+
     op_id = _require_id(arguments)
     if name == "finance_update_operation":
         dry_run = _bool_argument(arguments, "dry_run")
@@ -296,6 +367,12 @@ PERSONAL_DEBT_WRITE_TOOLS = {
     "finance_set_personal_debt_archived",
     "finance_pay_personal_debt",
 }
+DEBT_WRITE_TOOLS = {
+    "finance_create_debt",
+    "finance_update_debt",
+    "finance_adjust_debt_balance",
+    "finance_set_debt_archived",
+}
 
 
 def _valid_entity_id(value: object) -> int | None:
@@ -325,7 +402,7 @@ def _audit_write(name: str, arguments: dict, result: dict) -> None:
     else:
         code = "-"
         outcome = "replayed" if result.get("replayed") is True else "ok"
-    if name in PERSONAL_DEBT_WRITE_TOOLS:
+    if name in PERSONAL_DEBT_WRITE_TOOLS or name in DEBT_WRITE_TOOLS:
         logger.info(
             "mcp_write tool=%s outcome=%s code=%s operation_id=- entity_id=%s "
             "key_hash=%s",
@@ -394,6 +471,24 @@ async def _call_tool(name: str, arguments: dict, *, bot=None) -> dict:
         if result is None:
             raise _ToolError(TOOL_NOT_FOUND)
         return result
+    if name == "finance_list_debts":
+        status = arguments.get("status")
+        if status is not None and (
+            not isinstance(status, str) or status not in {"active", "closed"}
+        ):
+            raise ValueError("неизвестный статус кредита")
+        archived = _bool_argument(arguments, "archived")
+        return await mcp_debts.list_debts(status, archived=archived)
+    if name == "finance_get_debt":
+        debt_id = _require_id(arguments)
+        if debt_id > MAX_SQLITE_INT:
+            raise _ToolError(TOOL_NOT_FOUND)
+        result = await mcp_debts.get_debt(debt_id)
+        if result is None:
+            raise _ToolError(TOOL_NOT_FOUND)
+        return result
+    if name == "finance_get_debts_summary":
+        return await mcp_debts.get_summary()
 
     type_ = arguments.get("type")
     category = arguments.get("category")

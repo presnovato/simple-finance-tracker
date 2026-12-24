@@ -131,6 +131,61 @@ READ_TOOLS = [
         },
         "annotations": {"readOnlyHint": True, "destructiveHint": False},
     },
+    {
+        "name": "finance_list_debts",
+        "description": (
+            "List credits/loans and credit cards with money as strings and dates "
+            "in YYYY-MM-DD, including forecast and progress like GET /api/debts. "
+            "By default returns non-archived debts; archived true returns archived "
+            "debts. status optionally filters active or closed."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "enum": ["active", "closed"],
+                    "description": "Optional debt status filter.",
+                },
+                "archived": {
+                    "type": "boolean",
+                    "description": "Return archived debts when true; defaults to false.",
+                },
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False},
+    },
+    {
+        "name": "finance_get_debt",
+        "description": (
+            "Read one credit/loan or credit card by id with forecast and its full "
+            "history in history (payments, adjustments and credit card movements). "
+            "Archived debts remain readable. Unknown ids return not_found."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Debt id.",
+                },
+            },
+            "required": ["id"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False},
+    },
+    {
+        "name": "finance_get_debts_summary",
+        "description": (
+            "Read credits and credit cards summary: totals, progress and monthly "
+            "balance curve like GET /api/debts/summary."
+        ),
+        "inputSchema": {"type": "object", "additionalProperties": False},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False},
+    },
 ]
 
 _IDEMPOTENCY_KEY_SCHEMA = {
@@ -190,6 +245,65 @@ _PATCH_PROPERTIES = {
         "type": ["string", "null"],
         "enum": ["in", "out", "self", None],
         "description": "Required for transfers, forbidden otherwise.",
+    },
+}
+
+_DEBT_PATCH_PROPERTIES = {
+    "creditor": {
+        "type": "string",
+        "description": "Bank or creditor name, up to 120 characters.",
+    },
+    "loan_name": {
+        "type": ["string", "null"],
+        "description": "Optional loan name, up to 160 characters.",
+    },
+    "contract_ref": {
+        "type": ["string", "null"],
+        "description": "Optional contract reference, up to 80 characters.",
+    },
+    "principal": {
+        "type": "string",
+        "description": "Original principal as a money string; cannot be less than the current balance.",
+    },
+    "rate": {
+        "type": ["string", "null"],
+        "description": "Annual interest rate as a string, e.g. \"12.50\", or null.",
+    },
+    "min_payment": {
+        "type": ["string", "null"],
+        "description": "Minimum payment as a money string, or null.",
+    },
+    "next_payment_amount": {
+        "type": ["string", "null"],
+        "description": "Next payment amount as a money string, or null.",
+    },
+    "opened_at": {
+        "type": ["string", "null"],
+        "format": "date",
+        "description": "Open date in YYYY-MM-DD format, or null.",
+    },
+    "next_payment_date": {
+        "type": ["string", "null"],
+        "format": "date",
+        "description": "Next payment date in YYYY-MM-DD format, or null.",
+    },
+    "priority": {
+        "type": ["integer", "string", "null"],
+        "description": "Priority from 1 to 999, or null.",
+    },
+    "due_date": {
+        "type": ["string", "null"],
+        "format": "date",
+        "description": "Maturity date in YYYY-MM-DD format, or null; must match maturity_date when both are given.",
+    },
+    "maturity_date": {
+        "type": ["string", "null"],
+        "format": "date",
+        "description": "Maturity date in YYYY-MM-DD format, or null; must match due_date when both are given.",
+    },
+    "status": {
+        "type": "string",
+        "enum": ["active", "closed"],
     },
 }
 
@@ -575,6 +689,213 @@ WRITE_TOOLS = [
                 "dry_run": _DRY_RUN_SCHEMA,
             },
             "required": ["idempotency_key", "id", "amount"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_create_debt",
+        "description": (
+            "Create a credit/loan (kind loan) or credit card (kind credit_card with "
+            "card_tag) with the same validation as the Telegram Mini App. Requires "
+            "idempotency_key. Does not create any operation and does not change the "
+            "cash balance. A duplicate card tag returns conflict. dry_run true "
+            "validates and previews without writing anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "kind": {
+                    "type": "string",
+                    "enum": ["loan", "credit_card"],
+                    "description": "Defaults to loan.",
+                },
+                "creditor": {
+                    "type": "string",
+                    "description": "Bank or creditor name, up to 120 characters.",
+                },
+                "loan_name": {
+                    "type": ["string", "null"],
+                    "description": "Optional loan name, up to 160 characters.",
+                },
+                "contract_ref": {
+                    "type": ["string", "null"],
+                    "description": "Optional contract reference, up to 80 characters.",
+                },
+                "principal": {
+                    "type": "string",
+                    "description": "Principal as a money string, e.g. \"100000.00\".",
+                },
+                "rate": {
+                    "type": ["string", "null"],
+                    "description": "Annual interest rate as a string, or null.",
+                },
+                "min_payment": {
+                    "type": ["string", "null"],
+                    "description": "Minimum payment as a money string, or null.",
+                },
+                "next_payment_amount": {
+                    "type": ["string", "null"],
+                    "description": "Next payment amount as a money string, or null.",
+                },
+                "opened_at": {
+                    "type": ["string", "null"],
+                    "format": "date",
+                    "description": "Open date in YYYY-MM-DD format, or null.",
+                },
+                "next_payment_date": {
+                    "type": ["string", "null"],
+                    "format": "date",
+                    "description": "Next payment date in YYYY-MM-DD format, or null.",
+                },
+                "priority": {
+                    "type": ["integer", "string", "null"],
+                    "description": "Priority from 1 to 999, or null.",
+                },
+                "due_date": {
+                    "type": ["string", "null"],
+                    "format": "date",
+                    "description": "Maturity date in YYYY-MM-DD format, or null.",
+                },
+                "maturity_date": {
+                    "type": ["string", "null"],
+                    "format": "date",
+                    "description": "Maturity date in YYYY-MM-DD format, or null; must match due_date when both are given.",
+                },
+                "card_tag": {
+                    "type": ["string", "null"],
+                    "description": "Required for credit_card: tag used in #кредитка_<tag> comments.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": ["idempotency_key", "creditor", "principal"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_update_debt",
+        "description": (
+            "Update a credit/loan or credit card by id. Requires idempotency_key and "
+            "changes with at least one debt_patch field. principal cannot be less than "
+            "the current balance; different due_date and maturity_date return "
+            "invalid_tool_request. If expected is given, every listed field must match "
+            "the current value or conflict is returned without changes. It creates no "
+            "operations and does not change the cash balance (balance changes only "
+            "through finance_adjust_debt_balance). dry_run true shows the current state "
+            "and the state after the change without writing anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Debt id.",
+                },
+                "changes": {
+                    "type": "object",
+                    "properties": _DEBT_PATCH_PROPERTIES,
+                    "minProperties": 1,
+                    "additionalProperties": False,
+                },
+                "expected": {
+                    "type": ["object", "null"],
+                    "properties": _DEBT_PATCH_PROPERTIES,
+                    "additionalProperties": False,
+                    "description": "Optional current values that must match before updating.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": ["idempotency_key", "id", "changes"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_adjust_debt_balance",
+        "description": (
+            "Reconcile a credit/loan or credit card balance with a bank statement by "
+            "id. Requires idempotency_key, balance and reason. Writes one adjustment "
+            "entry to the debt history, creates no operations and does not change the "
+            "cash balance; a loan balance of 0.00 closes the loan. A loan balance above "
+            "its principal returns invalid_tool_request; a credit card balance may "
+            "exceed its principal. An archived debt returns debt_rule_violation. "
+            "dry_run true shows before, after and difference without writing anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Debt id.",
+                },
+                "balance": {
+                    "type": "string",
+                    "description": "New balance as a money string, e.g. \"1500.00\".",
+                },
+                "date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Adjustment date in YYYY-MM-DD format; defaults to the effective today.",
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Required reason, up to 300 characters.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": ["idempotency_key", "id", "balance", "reason"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_set_debt_archived",
+        "description": (
+            "Hide or restore a credit/loan or credit card by setting archived true or "
+            "false. Requires idempotency_key. Archiving does not change the balance, "
+            "status or history, creates no operations and does not change the cash "
+            "balance. Repeating the current state returns already_archived or "
+            "already_active without error. dry_run true shows the current state and "
+            "the state after the change without writing anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Debt id.",
+                },
+                "archived": {
+                    "type": "boolean",
+                    "description": "True hides the debt; false restores it.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": ["idempotency_key", "id", "archived"],
             "additionalProperties": False,
         },
         "annotations": {

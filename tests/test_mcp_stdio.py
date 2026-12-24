@@ -30,6 +30,9 @@ READ_NAMES = [
     "finance_get_operation",
     "finance_list_personal_debts",
     "finance_get_personal_debt",
+    "finance_list_debts",
+    "finance_get_debt",
+    "finance_get_debts_summary",
 ]
 WRITE_NAMES = [
     "finance_create_operation",
@@ -41,6 +44,10 @@ WRITE_NAMES = [
     "finance_update_personal_debt",
     "finance_set_personal_debt_archived",
     "finance_pay_personal_debt",
+    "finance_create_debt",
+    "finance_update_debt",
+    "finance_adjust_debt_balance",
+    "finance_set_debt_archived",
 ]
 
 
@@ -280,6 +287,65 @@ async def test_stdio_proxies_personal_debt_reads_and_writes(
         )
         fetched = await asyncio.to_thread(stdio.handle, get_message)
         assert fetched["result"]["structuredContent"]["payments"] == []
+
+        pool = connection.get_pool()
+        operations = await pool.fetchrow("SELECT count(*) AS count FROM operations")
+        assert operations["count"] == 0
+
+
+async def test_stdio_proxies_debt_reads_and_writes(sqlite_database, monkeypatch):
+    monkeypatch.setattr(auth, "FINANCE_AGENT_TOKEN", TOKEN)
+    monkeypatch.setattr(mcp_api, "FINANCE_MCP_WRITE_ENABLED", True)
+    async with _app_client() as client:
+        stdio = _stdio_server(client)
+        list_message = _rpc("tools/list")
+        proxied_list = await asyncio.to_thread(stdio.handle, list_message)
+        names = [tool["name"] for tool in proxied_list["result"]["tools"]]
+        for name in (
+            "finance_list_debts",
+            "finance_get_debt",
+            "finance_get_debts_summary",
+            "finance_create_debt",
+            "finance_update_debt",
+            "finance_adjust_debt_balance",
+            "finance_set_debt_archived",
+        ):
+            assert name in names
+
+        create_message = _rpc(
+            "tools/call",
+            {
+                "name": "finance_create_debt",
+                "arguments": {
+                    "idempotency_key": "stdio-credit-key-001",
+                    "creditor": "Сбер",
+                    "principal": "100.00",
+                },
+            },
+            request_id=2,
+        )
+        created = await asyncio.to_thread(stdio.handle, create_message)
+        payload = created["result"]["structuredContent"]
+        assert created["result"].get("isError") is not True
+        assert payload["created"] is True
+        assert payload["debt"]["principal"] == "100.00"
+
+        list_debts_message = _rpc(
+            "tools/call",
+            {"name": "finance_list_debts", "arguments": {}},
+            request_id=3,
+        )
+        listed = await asyncio.to_thread(stdio.handle, list_debts_message)
+        items = listed["result"]["structuredContent"]["items"]
+        assert [item["creditor"] for item in items] == ["Сбер"]
+
+        summary_message = _rpc(
+            "tools/call",
+            {"name": "finance_get_debts_summary", "arguments": {}},
+            request_id=4,
+        )
+        summary = await asyncio.to_thread(stdio.handle, summary_message)
+        assert summary["result"]["structuredContent"]["total_principal"] == "100.00"
 
         pool = connection.get_pool()
         operations = await pool.fetchrow("SELECT count(*) AS count FROM operations")

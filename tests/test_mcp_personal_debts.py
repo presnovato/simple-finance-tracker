@@ -25,6 +25,9 @@ READ_NAMES = [
     "finance_get_operation",
     "finance_list_personal_debts",
     "finance_get_personal_debt",
+    "finance_list_debts",
+    "finance_get_debt",
+    "finance_get_debts_summary",
 ]
 WRITE_NAMES = [
     "finance_create_operation",
@@ -36,6 +39,10 @@ WRITE_NAMES = [
     "finance_update_personal_debt",
     "finance_set_personal_debt_archived",
     "finance_pay_personal_debt",
+    "finance_create_debt",
+    "finance_update_debt",
+    "finance_adjust_debt_balance",
+    "finance_set_debt_archived",
 ]
 
 

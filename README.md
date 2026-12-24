@@ -170,6 +170,9 @@ Finance Tracker предоставляет удалённый MCP-эндпоин
 | `finance_get_operation` | `id`, `include_deleted` (по умолчанию `false`) | операция, аннотации карты, `links`, `deleted` |
 | `finance_list_personal_debts` | `status` (`open` / `closed`, необязательно), `archived` (по умолчанию `false`) | личные долги как в `GET /api/personal-debts` |
 | `finance_get_personal_debt` | `id` | личный долг и история возвратов `payments`; архивный тоже читается |
+| `finance_list_debts` | `status` (`active` / `closed`, необязательно), `archived` (по умолчанию `false`) | кредиты и кредитные карты с прогнозом и прогрессом как в `GET /api/debts` |
+| `finance_get_debt` | `id` | кредит или карта с прогнозом и историей `history`; архивный тоже читается |
+| `finance_get_debts_summary` | — | итоги, прогресс и кривая по месяцам как в `GET /api/debts/summary` |
 
 Запись операций включается переменной `FINANCE_MCP_WRITE_ENABLED=1`; по
 умолчанию она выключена (`0`). При `0` инструментов записи нет в
@@ -191,11 +194,16 @@ Finance Tracker предоставляет удалённый MCP-эндпоин
 | `finance_update_personal_debt` | `false` | обязательны `id` и `changes` (минимум одно поле из `personal_debt_patch`), необязательные `expected` и `dry_run`. `principal` не может быть меньше остатка; расхождение `expected` — `conflict`. Закрытие (`status: closed` и при желании `balance: 0.00`) не создаёт операций и не меняет остаток денег. |
 | `finance_set_personal_debt_archived` | `false` | `id`, `archived` (обязательный boolean), `dry_run`. Прячет или возвращает долг из архива, не меняя `status`, `balance` и историю; операций не создаёт. Повтор текущего состояния отвечает `already_archived` / `already_active`. |
 | `finance_pay_personal_debt` | `false` | `id`, `amount` (строкой); также `date`, `cash_effect` (`movement` / `already_in_balance`, по умолчанию `movement`), `payment_type` (только `regular`), `dry_run`. `movement` создаёт перевод «Возврат долга: <person>» и меняет остаток денег; `already_in_balance` операцию не создаёт. Повтор с тем же ключом не создаёт второй платёж. |
+| `finance_create_debt` | `false` | обязательны `creditor` и `principal` (строкой); `kind` (`loan` / `credit_card`, по умолчанию `loan`), для карты обязателен `card_tag`; также `loan_name`, `contract_ref`, `rate`, `min_payment`, `next_payment_amount`, `opened_at`, `next_payment_date`, `priority`, `due_date`, `maturity_date`, `dry_run`. Операций не создаёт и остаток денег не меняет. Повтор тега карты — `conflict`. |
+| `finance_update_debt` | `false` | обязательны `id` и `changes` (минимум одно поле из `debt_patch`), необязательные `expected` и `dry_run`. `principal` не может быть меньше остатка; разные `due_date` и `maturity_date` — `invalid_tool_request`; расхождение `expected` — `conflict`. Операций не создаёт и остаток денег не меняет. |
+| `finance_adjust_debt_balance` | `false` | `id`, `balance` (строкой), `reason` (обязателен); также `date` (по умолчанию сегодня), `dry_run`. Пишет одну запись `adjustment` в историю долга, операций не создаёт и остаток денег не меняет; остаток кредита 0 закрывает кредит. Остаток кредита больше `principal` — `invalid_tool_request`, у карты превышение допустимо; архивный долг — `debt_rule_violation`. `dry_run` показывает `before`, `after` и `difference`. |
+| `finance_set_debt_archived` | `false` | `id`, `archived` (обязательный boolean), `dry_run`. Прячет или возвращает кредит или карту из архива, не меняя остаток, статус и историю; операций не создаёт. Повтор текущего состояния отвечает `already_archived` / `already_active`. |
 
-`dry_run: true` у создания и правки операций и личных долгов, архивации и
-возврата выполняет валидацию, возвращает предпросмотр (для правки, архивации
-и возврата — состояние до и после, для возврата — `operation_created`), но не
-пишет данные и не сохраняет ключ идемпотентности.
+`dry_run: true` у создания и правки операций, личных долгов и кредитов,
+архивации, возврата и корректировки выполняет валидацию, возвращает
+предпросмотр (для правки, архивации, возврата и корректировки — состояние до
+и после, для возврата — `operation_created`, для корректировки — `difference`),
+но не пишет данные и не сохраняет ключ идемпотентности.
 
 Идемпотентность: ключ хранится в `api_idempotency` как
 `mcp:<инструмент>:<idempotency_key>` 24 часа, как у TMA. Повтор с тем же
@@ -215,8 +223,8 @@ Finance Tracker предоставляет удалённый MCP-эндпоин
 mcp_write tool=<имя> outcome=<ok|replayed|rejected|error> code=<код или -> operation_id=<id или -> key_hash=<8 шестнадцатеричных символов>
 ```
 
-Для инструментов личных долгов вместо `operation_id` пишутся
-`operation_id=-` и `entity_id=<id долга или ->`.
+Для инструментов личных долгов, кредитов и кредитных карт вместо
+`operation_id` пишутся `operation_id=-` и `entity_id=<id долга или ->`.
 
 `outcome` равен `ok` при успехе, `replayed` при повторе по ключу,
 `rejected` при ошибке инструмента, `error` при `internal_error`. `code` —
@@ -231,8 +239,8 @@ STDIO-мост. Он не ходит в базу сам: `tools/list` и `tools/
 проксируются на `POST {FINANCE_API_URL}/mcp` с тем же
 `Authorization: Bearer <FINANCE_AGENT_TOKEN>`, а `initialize`,
 `server/discover`, `ping` и `shutdown` обрабатываются локально. Список
-инструментов определяет сервер: при `FINANCE_MCP_WRITE_ENABLED=0` это семь
-инструментов чтения, при `1` — все шестнадцать.
+инструментов определяет сервер: при `FINANCE_MCP_WRITE_ENABLED=0` это десять
+инструментов чтения, при `1` — все двадцать три.
 
 Переменные окружения моста:
 
@@ -241,11 +249,11 @@ STDIO-мост. Он не ходит в базу сам: `tools/list` и `tools/
   запрещены.
 - `FINANCE_AGENT_TOKEN` — тот же секрет, что на сервере. Без него
   `tools/call` возвращает `integration_not_configured`, а `tools/list`
-  показывает локальный список из семи инструментов чтения.
+  показывает локальный список из десяти инструментов чтения.
 
 Пример для пользовательского `config.toml` Codex (учитывай, что инструменты
 записи работают только при включённом на сервере `FINANCE_MCP_WRITE_ENABLED`;
-если запись не нужна, убери девять инструментов записи из `enabled_tools`):
+если запись не нужна, убери тринадцать инструментов записи из `enabled_tools`):
 
 ```toml
 [mcp_servers.finance_tracker]
@@ -261,6 +269,9 @@ enabled_tools = [
   "finance_get_operation",
   "finance_list_personal_debts",
   "finance_get_personal_debt",
+  "finance_list_debts",
+  "finance_get_debt",
+  "finance_get_debts_summary",
   "finance_create_operation",
   "finance_update_operation",
   "finance_confirm_operation",
@@ -270,6 +281,10 @@ enabled_tools = [
   "finance_update_personal_debt",
   "finance_set_personal_debt_archived",
   "finance_pay_personal_debt",
+  "finance_create_debt",
+  "finance_update_debt",
+  "finance_adjust_debt_balance",
+  "finance_set_debt_archived",
 ]
 env_vars = ["FINANCE_AGENT_TOKEN"]
 
