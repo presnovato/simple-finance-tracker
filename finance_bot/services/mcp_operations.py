@@ -5,12 +5,14 @@ import hashlib
 import json
 import re
 from contextlib import asynccontextmanager
+from datetime import date
 from decimal import InvalidOperation
 
 from finance_bot.api import schemas
 from finance_bot.config import EXPENSE_CATEGORIES, INCOME_CATEGORIES, OPERATION_TYPES
 from finance_bot.core.dates import effective_today
 from finance_bot.database import queries
+from finance_bot.database.connection import get_pool
 from finance_bot.services import budget as budget_service
 from finance_bot.services import operations as operation_service
 
@@ -22,11 +24,37 @@ PATCH_FIELDS = {
 INPUT_ERRORS = (schemas.ValidationError, ValueError, InvalidOperation)
 IDEMPOTENCY_KEY_RE = re.compile(r"[A-Za-z0-9._:-]{8,100}")
 FINGERPRINT_EXCLUDED_FIELDS = {"idempotency_key", "dry_run"}
+# The lock is per-process, which is enough because Procfile runs one
+# single-process `python -m finance_bot.main` instance.
 _key_locks: dict[str, list] = {}
+
+
+class _RollbackWrite(Exception):
+    def __init__(self, result: dict) -> None:
+        super().__init__("rollback write")
+        self.result = result
 
 
 def _invalid(exc: ValueError) -> dict:
     return {"error": "invalid_tool_request", "detail": str(exc)}
+
+
+def _check_json_primitive(value: object) -> None:
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return
+    if isinstance(value, list):
+        for item in value:
+            _check_json_primitive(item)
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise ValueError("ключи объекта должны быть строками")
+            _check_json_primitive(item)
+        return
+    raise ValueError(
+        f"значение типа {type(value).__name__} не является JSON-примитивом"
+    )
 
 
 def _fingerprint(arguments: dict) -> str:
@@ -34,12 +62,13 @@ def _fingerprint(arguments: dict) -> str:
         key: value for key, value in arguments.items()
         if key not in FINGERPRINT_EXCLUDED_FIELDS
     }
+    _check_json_primitive(filtered)
     canonical = json.dumps(
         filtered,
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
-        default=str,
+        allow_nan=False,
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -92,29 +121,31 @@ async def _idempotent_write(
                 "[A-Za-z0-9._:-]"
             )
         )
+    try:
+        fingerprint = _fingerprint(arguments)
+    except ValueError as exc:
+        return _invalid(exc)
     if dry_run:
         return await action()
-    fingerprint = _fingerprint(arguments)
     db_key = f"mcp:{tool}:{idempotency_key}"
     async with _locked_key(db_key):
-        await queries.purge_expired_idempotency()
-        replay = await _replay_or_conflict(db_key, fingerprint)
-        if replay is not None:
-            return replay
-        if not await queries.reserve_idempotency_key(db_key):
-            replay = await _replay_or_conflict(db_key, fingerprint)
-            return replay or {"error": "idempotency_conflict"}
         try:
-            result = await action()
-        except BaseException:
-            await queries.delete_idempotency_key(db_key)
-            raise
-        if "error" in result:
-            await queries.delete_idempotency_key(db_key)
-            return result
-        await queries.complete_idempotency_response(
-            db_key, 200, {"fingerprint": fingerprint, "result": result}
-        )
+            async with get_pool().transaction():
+                await queries.purge_expired_idempotency()
+                replay = await _replay_or_conflict(db_key, fingerprint)
+                if replay is not None:
+                    return replay
+                if not await queries.reserve_idempotency_key(db_key):
+                    replay = await _replay_or_conflict(db_key, fingerprint)
+                    return replay or {"error": "idempotency_conflict"}
+                result = await action()
+                if "error" in result:
+                    raise _RollbackWrite(result)
+                await queries.complete_idempotency_response(
+                    db_key, 200, {"fingerprint": fingerprint, "result": result}
+                )
+        except _RollbackWrite as exc:
+            return exc.result
         return result
 
 
@@ -234,7 +265,7 @@ async def create(
         arguments = {"payload": payload}
     if allow_duplicate is True:
         arguments["allow_duplicate"] = True
-    return await _idempotent_write(
+    result = await _idempotent_write(
         "finance_create_operation",
         idempotency_key,
         arguments,
@@ -243,9 +274,17 @@ async def create(
             payload,
             dry_run=dry_run,
             allow_duplicate=allow_duplicate,
-            bot=bot,
         ),
     )
+    if (
+        result.get("created") is True
+        and result.get("replayed") is False
+        and result["operation"]["type"] == "расход"
+    ):
+        await budget_service.notify_after_new_expense(
+            bot, date.fromisoformat(result["operation"]["op_date"])
+        )
+    return result
 
 
 async def _create(
@@ -253,7 +292,6 @@ async def _create(
     *,
     dry_run: bool = False,
     allow_duplicate: bool = False,
-    bot=None,
 ) -> dict:
     try:
         fields = schemas.operation_create(payload, effective_today())
@@ -291,8 +329,6 @@ async def _create(
     except INPUT_ERRORS as exc:
         return _invalid(exc)
 
-    if operation["type"] == "расход":
-        await budget_service.notify_after_new_expense(bot, operation["op_date"])
     return {
         "created": True,
         "operation": schemas.operation_json(operation),

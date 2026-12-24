@@ -57,7 +57,6 @@ from .debts import (
 from .operations import (
     complete_idempotency_response,
     create_pending_capture,
-    delete_idempotency_key,
     delete_manual_capture_session,
     delete_operation,
     operation_links,
@@ -150,7 +149,6 @@ __all__ = [
     "DECIMAL_TEXT_COLUMNS",
     "delete_crypto_transaction",
     "delete_debt",
-    "delete_idempotency_key",
     "delete_manual_capture_session",
     "delete_operation",
     "operation_links",

@@ -19,7 +19,9 @@ from .cards import (
     _sync_card_movement, _sync_linked_credit_payment,
 )
 
-from ._common import _db_value, _period_clause, _row, _rows, from_cents
+from ._common import (
+    _db_value, _period_clause, _row, _rows, _transaction, from_cents,
+)
 
 # --- Telegram Mini App ---------------------------------------------------
 
@@ -284,7 +286,7 @@ async def patch_operation(
     pool = get_pool()
     try:
         async with pool.acquire() as conn:
-            async with conn.transaction():
+            async with _transaction(conn):
                 row = await conn.fetchrow(
                     f"""
                     UPDATE operations SET {', '.join(columns)}
@@ -340,7 +342,7 @@ async def soft_delete_operation(op_id: int) -> dict | None:
     deleted_at = datetime.now(timezone.utc).isoformat()
     pool = get_pool()
     async with pool.acquire() as conn:
-        async with conn.transaction():
+        async with _transaction(conn):
             row = await conn.fetchrow(
                 """
                 UPDATE operations SET deleted_at = ?
@@ -360,7 +362,7 @@ async def soft_delete_operation(op_id: int) -> dict | None:
 async def restore_operation(op_id: int) -> dict | None:
     pool = get_pool()
     async with pool.acquire() as conn:
-        async with conn.transaction():
+        async with _transaction(conn):
             row = await conn.fetchrow(
                 """
                 UPDATE operations SET deleted_at = NULL

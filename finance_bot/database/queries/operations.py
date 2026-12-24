@@ -423,9 +423,3 @@ async def complete_idempotency_response(
         json.dumps(payload, ensure_ascii=False),
         key,
     )
-
-
-async def delete_idempotency_key(key: str) -> None:
-    await get_pool().execute(
-        "DELETE FROM api_idempotency WHERE key = ?", key
-    )

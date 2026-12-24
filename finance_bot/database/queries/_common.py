@@ -4,6 +4,7 @@
 изменений.
 """
 
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Mapping
@@ -118,6 +119,16 @@ def _db_value(column: str, value: object) -> object:
     if column in BOOL_COLUMNS:
         return int(bool(value))
     return value
+
+
+@asynccontextmanager
+async def _transaction(conn):
+    """Открывает транзакцию, если соединение ещё не в транзакции этой задачи."""
+    if getattr(conn, "in_transaction", False):
+        yield conn
+        return
+    async with conn.transaction():
+        yield conn
 
 
 def _pending_json_default(value: object) -> str:

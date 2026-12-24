@@ -554,3 +554,139 @@ async def test_occupied_key_race_returns_conflict_or_replay(
     monkeypatch.setattr(queries, "get_idempotent_response", transient)
     replayed = await mcp_operations.create(_expense(), idempotency_key=KEY)
     assert replayed == {**result, "replayed": True}
+
+
+@pytest.mark.parametrize("error_type", [RuntimeError, asyncio.CancelledError])
+async def test_failure_after_insert_rolls_back_operation_and_key(
+    sqlite_database, today, monkeypatch, error_type
+):
+    async def fail_complete(*_args):
+        raise error_type("сбой после вставки")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            queries, "complete_idempotency_response", fail_complete
+        )
+        with pytest.raises(error_type):
+            await mcp_operations.create(
+                _expense(comment="атомарно"), idempotency_key=KEY
+            )
+
+    assert await queries.list_operations() == []
+    assert await _idempotency_rows() == []
+
+    retry = await mcp_operations.create(
+        _expense(comment="атомарно"), idempotency_key=KEY
+    )
+    assert retry["created"] is True
+    assert retry["replayed"] is False
+    assert len(await queries.list_operations()) == 1
+    rows = await _idempotency_rows()
+    assert len(rows) == 1
+    assert rows[0]["status"] == 200
+
+
+async def test_failure_after_card_purchase_rolls_back_debt_and_key(
+    sqlite_database, today, monkeypatch
+):
+    card = await queries.insert_debt(
+        creditor="Альфа", principal=Decimal("0"), rate=None, min_payment=None,
+        priority=None, due_date=None, kind="credit_card", card_tag="альфа",
+    )
+    payload = _expense(amount="500", comment="#кредитка_альфа")
+
+    async def fail_complete(*_args):
+        raise RuntimeError("сбой после карты")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            queries, "complete_idempotency_response", fail_complete
+        )
+        with pytest.raises(RuntimeError):
+            await mcp_operations.create(
+                payload, idempotency_key="key-card-fail"
+            )
+
+    assert await queries.list_operations() == []
+    assert await _idempotency_rows() == []
+    assert (await queries.get_debt(card["id"]))["balance"] == Decimal("0.00")
+    movements = await connection.get_pool().fetch("SELECT * FROM card_movements")
+    assert movements == []
+
+    retry = await mcp_operations.create(
+        payload, idempotency_key="key-card-fail"
+    )
+    assert retry["created"] is True
+    assert retry["replayed"] is False
+    assert (await queries.get_debt(card["id"]))["balance"] == Decimal("500.00")
+    movements = await connection.get_pool().fetch("SELECT * FROM card_movements")
+    assert len(movements) == 1
+    assert len(await queries.list_operations()) == 1
+    assert len(await _idempotency_rows()) == 1
+
+
+async def test_crash_after_reservation_does_not_poison_key(
+    sqlite_database, today, monkeypatch
+):
+    reserve = queries.reserve_idempotency_key
+
+    async def crash_after_reserve(key):
+        await reserve(key)
+        raise RuntimeError("обрыв после резерва")
+
+    monkeypatch.setattr(
+        queries, "reserve_idempotency_key", crash_after_reserve
+    )
+    with pytest.raises(RuntimeError):
+        await mcp_operations.create(
+            _expense(comment="резерв"), idempotency_key=KEY
+        )
+    assert await _idempotency_rows() == []
+    assert await queries.list_operations() == []
+
+    monkeypatch.setattr(queries, "reserve_idempotency_key", reserve)
+    retry = await mcp_operations.create(
+        _expense(comment="резерв"), idempotency_key=KEY
+    )
+    assert retry["created"] is True
+    assert retry["replayed"] is False
+    assert len(await queries.list_operations()) == 1
+    rows = await _idempotency_rows()
+    assert len(rows) == 1
+    assert rows[0]["status"] == 200
+
+
+def test_fingerprint_rejects_non_json_values():
+    value = mcp_operations._fingerprint({
+        "none": None,
+        "flag": True,
+        "count": 1,
+        "ratio": 1.5,
+        "text": "x",
+        "items": [None, {"nested": ["ok"]}],
+    })
+    assert len(value) == 64
+    with pytest.raises(ValueError):
+        mcp_operations._fingerprint({"amount": Decimal("10.00")})
+    with pytest.raises(ValueError):
+        mcp_operations._fingerprint({"items": [object()]})
+    with pytest.raises(ValueError):
+        mcp_operations._fingerprint({"nested": {1: "x"}})
+    with pytest.raises(ValueError):
+        mcp_operations._fingerprint({"amount": ("100",)})
+
+
+async def test_fingerprint_value_error_maps_to_invalid_tool_request(
+    sqlite_database, today, monkeypatch
+):
+    def reject(_arguments):
+        raise ValueError("не JSON-примитив")
+
+    monkeypatch.setattr(mcp_operations, "_fingerprint", reject)
+    result = await mcp_operations.create(_expense(), idempotency_key=KEY)
+    assert result == {
+        "error": "invalid_tool_request",
+        "detail": "не JSON-примитив",
+    }
+    assert await queries.list_operations() == []
+    assert await _idempotency_rows() == []

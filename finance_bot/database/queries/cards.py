@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from finance_bot.database.connection import get_pool
 
-from ._common import _row, to_cents
+from ._common import _row, _transaction, to_cents
 from .debts import DebtPaymentError
 
 
@@ -169,7 +169,7 @@ async def post_card_operation(
         raise DebtPaymentError("сумма должна быть больше нуля")
     pool = get_pool()
     async with pool.acquire() as conn:
-        async with conn.transaction():
+        async with _transaction(conn):
             if source_chat_id is not None and source_message_id is not None:
                 existing = await conn.fetchrow(
                     """
