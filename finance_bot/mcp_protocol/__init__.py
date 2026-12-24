@@ -16,7 +16,9 @@ LEGACY_PROTOCOL_VERSIONS = {
 }
 MODERN_PROTOCOL_VERSION = "2026-07-28"
 DEFAULT_INSTRUCTIONS = (
-    "All Finance Tracker tools are read-only. Weekly data covers recorded "
+    "Finance Tracker tools include read queries and, when write mode is enabled "
+    "on the server, operations writes that require an idempotency_key; check "
+    "tools/list for the available tools. Weekly data covers recorded "
     "operations; snapshot data is current as of its returned date."
 )
 
