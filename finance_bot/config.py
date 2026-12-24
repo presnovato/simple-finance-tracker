@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 BOT_TOKEN: str = os.getenv("BOT_TOKEN", "")
 ALLOWED_USER_ID: int = int(os.getenv("ALLOWED_USER_ID", "0"))
-# Отдельный credential для read-only MCP-маршрутов. Никогда не совпадает с BOT_TOKEN.
+# Отдельный credential для MCP (/mcp) и read-only маршрутов интеграции. Никогда не совпадает с BOT_TOKEN.
 FINANCE_AGENT_TOKEN: str = (os.getenv("FINANCE_AGENT_TOKEN", "") or "").strip()
 # Удалённый MCP-эндпоинт /mcp: 0 выключает маршрут (404), по умолчанию включён.
 FINANCE_MCP_HTTP_ENABLED: bool = (

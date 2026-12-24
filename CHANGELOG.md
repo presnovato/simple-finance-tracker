@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased]
+
+### Добавлено
+
+- Полноценный MCP: удалённый `POST /mcp` (Streamable HTTP, без сессий и SSE)
+  с пятью инструментами чтения и пятью инструментами записи операций;
+  STDIO-мост `python -m finance_mcp` проксирует `tools/list` и `tools/call`
+  на `/mcp`.
+- Запись операций через MCP: создание, правка, подтверждение, мягкое удаление
+  и восстановление. Каждый вызов требует `idempotency_key`, поддерживает
+  проверку возможных дублей, `dry_run` для создания и правки и пишет аудит
+  `mcp_write` в лог.
+- Новые инструменты чтения MCP: `finance_list_categories` и
+  `finance_get_operation`.
+
+### Безопасность
+
+- Запись через MCP выключена по умолчанию (`FINANCE_MCP_WRITE_ENABLED=0`) и
+  включается только значением `1`. `/mcp` требует
+  `Authorization: Bearer <FINANCE_AGENT_TOKEN>`, проверяет `Origin` по
+  `FINANCE_MCP_ALLOWED_ORIGINS`, ограничен 60 запросами в минуту и 64 КиБ
+  на запрос; выключается `FINANCE_MCP_HTTP_ENABLED=0`.
+
 ## [1.2.0] — 2026-12-13 — Карты, долги и ежедневные правки
 
 ### Добавлено

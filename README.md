@@ -67,7 +67,8 @@ Copy-Item .env.example .env
 Необязательные:
 
 - `OPENROUTER_API_KEY` — только для AI-захвата; `/manual` и TMA работают без него;
-- `FINANCE_AGENT_TOKEN` — отдельный секрет для read-only MCP (см. ниже), не `BOT_TOKEN`;
+- `FINANCE_AGENT_TOKEN` — отдельный секрет для MCP (`/mcp` и read-only маршрутов
+  интеграции), не `BOT_TOKEN`; один токен для чтения и записи (см. ниже);
 - `TMA_URL` — локально можно оставить пустым или указать `http://localhost:5173`;
 - `PORT` — порт локального API, по умолчанию `8080`;
 - `TIMEZONE`, `PRIMARY_MODEL`, `FALLBACK_MODEL`, `BACKUP_*` — значения по умолчанию
@@ -119,63 +120,166 @@ Telegram, поднимает owner-only API на `0.0.0.0:$PORT` (по умол�
 
 Меню «/» регистрируется ботом на старте (`set_my_commands`) только для чата владельца.
 
-## Read-only MCP
+## MCP: чтение и запись операций
 
-В `finance_mcp/` находится локальный STDIO-коннектор для Codex. Он предоставляет
-недельные агрегаты, текущий денежный и долговой снимок и страницу операций с
-фильтрами; STDIO поддерживает актуальный protocol discovery и legacy `initialize`
-handshake. Операционные и TMA write-маршруты коннектору не открыты.
+Finance Tracker предоставляет удалённый MCP-эндпоинт `POST /mcp`
+(Streamable HTTP, без состояния) и локальный STDIO-мост `finance_mcp/`.
+Оба используют один секрет `FINANCE_AGENT_TOKEN`; он открывает чтение и,
+если запись включена, запись операций. Не используй `BOT_TOKEN`, не храни
+токен в Git, файлах проекта и переписке.
 
-Для включения API задай на сервисе переменную `FINANCE_AGENT_TOKEN` отдельным
-случайным секретом; не используй `BOT_TOKEN`. В Codex настрой локальный сервер
-`finance_mcp` с `FINANCE_API_URL=https://<домен>` и передай токен через
-`env_vars = ["FINANCE_AGENT_TOKEN"]`. Не добавляй значение токена в Git или
-файл проекта. Вне локальной разработки коннектор требует HTTPS.
+### Удалённый `/mcp`
 
-Пример записи в пользовательском `config.toml` после публикации API:
+Адрес production-сервиса: `https://worker-production-08a9.up.railway.app/mcp`
+(для своего окружения подставь `<домен>`).
+
+- Запрос — `POST /mcp` с `Authorization: Bearer <FINANCE_AGENT_TOKEN>` и
+  `Content-Type: application/json`. Тело — одно JSON-RPC-сообщение (объект);
+  пакеты (массив) не поддерживаются.
+- Если `FINANCE_AGENT_TOKEN` не задан на сервере, ответ —
+  `503 integration_not_configured`. Если заголовка нет или токен неверный —
+  `401 invalid_agent_token`.
+- `GET /mcp` и `DELETE /mcp` отвечают `405`: сессий, SSE-потока, серверных
+  уведомлений, ресурсов и промптов нет.
+- `FINANCE_MCP_HTTP_ENABLED` (по умолчанию `1`): `0` выключает `/mcp`
+  (`404` на `POST`, `GET` и `DELETE`), остальные маршруты (`/health`,
+  API, TMA) продолжают работать.
+- `FINANCE_MCP_ALLOWED_ORIGINS` — разрешённые значения заголовка `Origin`
+  через запятую. Запрос с `Origin` не из списка получает
+  `403 origin_not_allowed`; запрос без `Origin` (серверный клиент) разрешён.
+  Пустое значение — только запросы без `Origin`.
+- Ограничения: тело до 64 КиБ (`413`), не `application/json` — `415`,
+  битый JSON — `400`, не больше 60 запросов в минуту на процесс (`429`).
+  Лимит хранится в памяти процесса и общий для всех клиентов.
+- Версии протокола: legacy `initialize` (`2024-11-05`, `2025-03-26`,
+  `2025-06-18`, `2025-11-25`) и modern `2026-07-28` (`server/discover`
+  и `_meta`). Уведомление без `id` получает `202` без тела.
+
+Инструменты чтения (`readOnlyHint: true`, `destructiveHint: false`):
+
+| Инструмент | Вход | Что возвращает |
+|---|---|---|
+| `finance_get_week` | `week_start` — необязательный понедельник `YYYY-MM-DD` | агрегаты недели по записанным операциям |
+| `finance_get_snapshot` | — | текущий денежный и долговой снимок на дату |
+| `finance_list_operations` | `date_from`, `date_to` (не более 31 дня), `type`, `category`, `needs_review`, `cursor` | страница до 40 активных операций |
+| `finance_list_categories` | — | `expense`, `income`, `archived_expense` |
+| `finance_get_operation` | `id`, `include_deleted` (по умолчанию `false`) | операция, аннотации карты, `links`, `deleted` |
+
+Запись операций включается переменной `FINANCE_MCP_WRITE_ENABLED=1`; по
+умолчанию она выключена (`0`). При `0` инструментов записи нет в
+`tools/list`, а прямой вызов возвращает `isError: true` с
+`{"error": "write_disabled"}` и ничего не меняет.
+
+Инструменты записи (`readOnlyHint: false`, `idempotentHint: true`; у всех
+обязательный `idempotency_key` — строка 8–100 символов из
+`[A-Za-z0-9._:-]`):
+
+| Инструмент | `destructiveHint` | Вход и поведение |
+|---|---|---|
+| `finance_create_operation` | `false` | `type`, `amount` (строкой), `category`, `op_date`, `comment`, `account`, `transfer_direction`, `dry_run`, `allow_duplicate`. Валидация как в TMA. Если найден возможный дубль и `allow_duplicate` не `true`, ничего не создаётся: ответ `possible_duplicate` с `duplicate_id` и `duplicate`. Комментарий с `#кредитка_` идёт карточным путём и двигает долг карты. Новый расход отправляет уведомление о бюджете, как TMA. |
+| `finance_update_operation` | `false` | `id`, `changes` (минимум одно поле из `operation_patch`), необязательный `expected`, `dry_run`. Строже TMA: итоговая дата не в будущем, итоговая категория расхода/дохода активна. Расхождение `expected` с текущими значениями — `conflict` без изменений. |
+| `finance_confirm_operation` | `false` | `id`; снимает `needs_review`. Повтор безопасен. |
+| `finance_delete_operation` | `true` | `id`, `confirm`. Без `confirm: true` ничего не удаляет и возвращает `confirmation_required` с предпросмотром `operation` и `links`. С `true` — мягкое удаление; уже удалённая операция отвечает `deleted: true`, `already_deleted: true`. `links` предупреждают, что связанные долги или крипта могут требовать отдельной правки. |
+| `finance_restore_operation` | `false` | `id`; восстанавливает мягко удалённую операцию. Активная отвечает `restored: false`, `already_active: true`. |
+
+`dry_run: true` у создания и правки выполняет валидацию и проверку дублей,
+возвращает, что было бы записано, но не пишет данные и не сохраняет ключ
+идемпотентности.
+
+Идемпотентность: ключ хранится в `api_idempotency` как
+`mcp:<инструмент>:<idempotency_key>` 24 часа, как у TMA. Повтор с тем же
+ключом и теми же аргументами возвращает сохранённый результат с
+`"replayed": true` без второй записи; тот же ключ с другими аргументами —
+`{"error": "idempotency_conflict"}`. Ошибки валидации ключ не занимают.
+Коды ошибок инструментов: `invalid_tool_request`, `write_disabled`,
+`not_found`, `possible_duplicate`, `confirmation_required`, `conflict`,
+`idempotency_conflict`, `debt_rule_violation`, `card_not_found`,
+`internal_error`; неизвестный инструмент возвращает JSON-RPC ошибку
+`-32601`.
+
+Аудит: каждая попытка вызова инструмента записи (успех, повтор, отказ,
+ошибка, включая `dry_run`) пишет одну INFO-строку в лог:
+
+```text
+mcp_write tool=<имя> outcome=<ok|replayed|rejected|error> code=<код или -> operation_id=<id или -> key_hash=<8 шестнадцатеричных символов>
+```
+
+`outcome` равен `ok` при успехе, `replayed` при повторе по ключу,
+`rejected` при ошибке инструмента, `error` при `internal_error`. `code` —
+код ошибки или `-`, `operation_id` — id операции или `-`, `key_hash` —
+первые 8 символов SHA-256 ключа идемпотентности. Токен, полный ключ, суммы,
+комментарии и заметки в лог не попадают.
+
+### STDIO-мост
+
+`python -m finance_mcp` из корня репозитория запускает локальный
+STDIO-мост. Он не ходит в базу сам: `tools/list` и `tools/call`
+проксируются на `POST {FINANCE_API_URL}/mcp` с тем же
+`Authorization: Bearer <FINANCE_AGENT_TOKEN>`, а `initialize`,
+`server/discover`, `ping` и `shutdown` обрабатываются локально. Список
+инструментов определяет сервер: при `FINANCE_MCP_WRITE_ENABLED=0` это пять
+инструментов чтения, при `1` — все десять.
+
+Переменные окружения моста:
+
+- `FINANCE_API_URL` — базовый URL сервера, по умолчанию
+  `http://127.0.0.1:8080`. Вне loopback обязателен HTTPS, редиректы
+  запрещены.
+- `FINANCE_AGENT_TOKEN` — тот же секрет, что на сервере. Без него
+  `tools/call` возвращает `integration_not_configured`, а `tools/list`
+  показывает локальный список из пяти инструментов чтения.
+
+Пример для пользовательского `config.toml` Codex (учитывай, что инструменты
+записи работают только при включённом на сервере `FINANCE_MCP_WRITE_ENABLED`;
+если запись не нужна, убери пять инструментов записи из `enabled_tools`):
 
 ```toml
 [mcp_servers.finance_tracker]
 command = "C:\\Python313\\python.exe"
 args = ["-m", "finance_mcp"]
-cwd = 'D:\~ Quantified Self Project\Finance Tracker\Finance-Tracker-public-snapshot'
+cwd = '<путь к репозиторию Finance-Tracker>'
 enabled = true
 enabled_tools = [
   "finance_get_week",
   "finance_get_snapshot",
   "finance_list_operations",
+  "finance_list_categories",
+  "finance_get_operation",
+  "finance_create_operation",
+  "finance_update_operation",
+  "finance_confirm_operation",
+  "finance_delete_operation",
+  "finance_restore_operation",
 ]
 env_vars = ["FINANCE_AGENT_TOKEN"]
 
 [mcp_servers.finance_tracker.env]
-FINANCE_API_URL = "https://<домен-Railway>"
+FINANCE_API_URL = "https://worker-production-08a9.up.railway.app"
 ```
 
-`FINANCE_AGENT_TOKEN` нужно задать в окружении пользователя, из которого Codex
-запускает MCP. Значение должно совпадать с серверной переменной. До публикации
-API и проверки реальной недели эту запись не включать.
+`FINANCE_AGENT_TOKEN` должен быть в окружении пользователя, из которого
+Codex запускает MCP; его значение совпадает с серверным. Не добавляй токен в
+Git или файл проекта.
 
-Поддерживаются только `GET /api/integrations/finance/week`,
-`GET /api/integrations/finance/snapshot` и
-`GET /api/integrations/finance/operations`. Финансовый snapshot относится к
-текущему состоянию; исторические остатки и отдельные остатки по счетам в базе
-не хранятся. Вызов `/api/budget` из интеграции намеренно не используется,
-потому что чтение текущего бюджета может создать недельный снимок.
+REST-маршруты `/api/integrations/finance/week`,
+`/api/integrations/finance/snapshot` и
+`/api/integrations/finance/operations` остаются read-only и доступны только
+с тем же Bearer-токеном. Вызов `/api/budget` из интеграции намеренно не
+используется, потому что чтение текущего бюджета может создать недельный
+снимок. Snapshot относится к текущему состоянию: исторические остатки и
+отдельные остатки по счетам в базе не хранятся.
 
-Удалённый MCP-эндпоинт `POST /mcp` (Streamable HTTP, без сессий и SSE)
-предоставляет те же три инструмента чтения и использует тот же
-`Authorization: Bearer <FINANCE_AGENT_TOKEN>`. Он включён по умолчанию;
-`FINANCE_MCP_HTTP_ENABLED=0` выключает `/mcp` (404), не затрагивая `/health`,
-API и TMA. Запросы с заголовком `Origin` допускаются только для перечисленных
-через запятую в `FINANCE_MCP_ALLOWED_ORIGINS`; запросы без `Origin` разрешены.
-Пакеты JSON-RPC не поддерживаются, запросы ограничены 64 КиБ и 60 запросами
-в минуту на процесс.
+Ограничения MCP:
 
-Инструменты записи операций (`finance_create_operation`, `finance_update_operation`,
-`finance_confirm_operation`, `finance_delete_operation`, `finance_restore_operation`)
-по умолчанию выключены: при `FINANCE_MCP_WRITE_ENABLED=0` их нет в `tools/list`,
-а прямой вызов возвращает `write_disabled`. Установи `FINANCE_MCP_WRITE_ENABLED` в `1`,
-чтобы включить их в `/mcp`; каждый вызов записи требует `idempotency_key`.
+- один владелец и один общий `FINANCE_AGENT_TOKEN` для чтения и записи:
+  многопользовательского режима, OAuth и отдельных токенов на клиента нет;
+- сервер без состояния: сессий, SSE-потока, серверных уведомлений, ресурсов
+  и промптов нет;
+- через MCP пишутся только операции (создание, правка, подтверждение,
+  мягкое удаление, восстановление). Долги, карты, личные долги, подписки,
+  крипта, бюджет и остаток денег напрямую не пишутся; физического удаления
+  нет. Исключение — комментарий с `#кредитка_` при создании операции идёт
+  карточным путём и двигает долг карты.
 
 ## Проверки
 
