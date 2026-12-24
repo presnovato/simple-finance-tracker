@@ -1,7 +1,9 @@
 """Операции записи для MCP: валидация, дубли, карты, уведомления."""
 
+from decimal import InvalidOperation
+
 from finance_bot.api import schemas
-from finance_bot.config import EXPENSE_CATEGORIES, INCOME_CATEGORIES
+from finance_bot.config import EXPENSE_CATEGORIES, INCOME_CATEGORIES, OPERATION_TYPES
 from finance_bot.core.dates import effective_today
 from finance_bot.database import queries
 from finance_bot.services import budget as budget_service
@@ -12,6 +14,7 @@ PATCH_FIELDS = {
     "amount", "category", "op_date", "type", "comment", "account", "note",
     "transfer_direction",
 }
+INPUT_ERRORS = (schemas.ValidationError, ValueError, InvalidOperation)
 
 
 def _invalid(exc: ValueError) -> dict:
@@ -55,6 +58,10 @@ def _expected_matches(current: dict, expected: object) -> bool:
             expected_value = schemas.transfer_direction(value)
             actual_value = current.get("transfer_direction")
         else:
+            if value is not None and not isinstance(value, str):
+                raise schemas.ValidationError(f"поле expected {field} должно быть строкой")
+            if field == "type" and value not in OPERATION_TYPES:
+                raise schemas.ValidationError("неизвестный тип операции в expected")
             expected_value = value.strip() or None if isinstance(value, str) else value
             actual_value = current.get(field)
         if expected_value != actual_value:
@@ -125,7 +132,7 @@ async def create(
 ) -> dict:
     try:
         fields = schemas.operation_create(payload, effective_today())
-    except (schemas.ValidationError, ValueError) as exc:
+    except INPUT_ERRORS as exc:
         return _invalid(exc)
 
     duplicate_id = await queries.find_possible_duplicates(
@@ -156,7 +163,7 @@ async def create(
         return {"error": "card_not_found"}
     except queries.DebtPaymentError as exc:
         return _debt_error(exc)
-    except (schemas.ValidationError, ValueError) as exc:
+    except INPUT_ERRORS as exc:
         return _invalid(exc)
 
     if operation["type"] == "расход":
@@ -185,7 +192,7 @@ async def update(
         _validate_final(fields, current)
         if not _expected_matches(current, expected):
             return {"error": "conflict"}
-    except (schemas.ValidationError, ValueError) as exc:
+    except INPUT_ERRORS as exc:
         return _invalid(exc)
 
     try:

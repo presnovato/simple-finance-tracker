@@ -124,7 +124,7 @@ async def test_create_matches_tma_route_except_source(
 
 
 @pytest.mark.parametrize(
-    "amount", ["0", "-1", 10000000000, 10.5, True, "abc"]
+    "amount", ["0", "-1", 10000000000, 10.5, True, "abc", "NaN"]
 )
 async def test_create_rejects_invalid_amount(sqlite_database, today, amount):
     result = await mcp_operations.create(_expense(amount=amount))
@@ -494,8 +494,11 @@ async def test_update_expected_match_and_conflict(sqlite_database, today):
         ["amount"],
         {"unknown": "x"},
         {"amount": "abc"},
+        {"amount": "NaN"},
         {"op_date": "2026-02-30"},
         {"transfer_direction": "sideways"},
+        {"category": 123},
+        {"type": "bogus"},
     ],
 )
 async def test_update_rejects_bad_expected(sqlite_database, today, expected):
