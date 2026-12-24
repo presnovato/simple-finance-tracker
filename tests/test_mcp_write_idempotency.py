@@ -674,6 +674,9 @@ def test_fingerprint_rejects_non_json_values():
         mcp_operations._fingerprint({"nested": {1: "x"}})
     with pytest.raises(ValueError):
         mcp_operations._fingerprint({"amount": ("100",)})
+    for number in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError):
+            mcp_operations._fingerprint({"amount": number})
 
 
 async def test_fingerprint_value_error_maps_to_invalid_tool_request(
