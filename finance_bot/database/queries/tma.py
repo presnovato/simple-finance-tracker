@@ -256,7 +256,14 @@ async def operations_totals(
     }
 
 
-async def patch_operation(op_id: int, fields: dict) -> dict | None:
+class _DryRunRollback(Exception):
+    def __init__(self, row: dict):
+        self.row = row
+
+
+async def patch_operation(
+    op_id: int, fields: dict, *, dry_run: bool = False
+) -> dict | None:
     allowed = (
         "op_date",
         "type",
@@ -275,22 +282,28 @@ async def patch_operation(op_id: int, fields: dict) -> dict | None:
         columns.append("needs_review = 0")
     values = [_db_value(key, value) for key, value in updates.items()]
     pool = get_pool()
-    async with pool.acquire() as conn:
-        async with conn.transaction():
-            row = await conn.fetchrow(
-                f"""
-                UPDATE operations SET {', '.join(columns)}
-                WHERE id = ? AND deleted_at IS NULL
-                RETURNING *
-                """,
-                *values,
-                op_id,
-            )
-            if row is None:
-                return None
-            await _sync_linked_credit_payment(conn, op_id, updates)
-            await _sync_card_movement(conn, op_id, updates)
-            return _row(row)
+    try:
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    f"""
+                    UPDATE operations SET {', '.join(columns)}
+                    WHERE id = ? AND deleted_at IS NULL
+                    RETURNING *
+                    """,
+                    *values,
+                    op_id,
+                )
+                if row is None:
+                    return None
+                await _sync_linked_credit_payment(conn, op_id, updates)
+                await _sync_card_movement(conn, op_id, updates)
+                result = _row(row)
+                if dry_run:
+                    raise _DryRunRollback(result)
+                return result
+    except _DryRunRollback as exc:
+        return exc.row
 
 
 async def confirm_operation(op_id: int) -> dict | None:
