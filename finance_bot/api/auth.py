@@ -76,25 +76,32 @@ def _credential(request: web.Request) -> str:
     return value if scheme.lower() == "tma" else ""
 
 
+def require_agent_token(request: web.Request) -> web.Response | None:
+    if not FINANCE_AGENT_TOKEN:
+        return web.json_response(
+            {"error": "integration_not_configured"}, status=503
+        )
+    authorization = request.headers.get("Authorization", "")
+    scheme, _, credential = authorization.partition(" ")
+    if (
+        scheme.lower() != "bearer"
+        or not credential
+        or not hmac.compare_digest(credential.strip(), FINANCE_AGENT_TOKEN)
+    ):
+        return web.json_response({"error": "invalid_agent_token"}, status=401)
+    # Владелец задаётся конфигурацией приложения; клиент не может выбрать user_id.
+    request["auth_user"] = {"id": ALLOWED_USER_ID}
+    return None
+
+
 @web.middleware
 async def auth_middleware(request: web.Request, handler):
     if not request.path.startswith("/api/"):
         return await handler(request)
     if request.path.startswith("/api/integrations/finance/"):
-        if not FINANCE_AGENT_TOKEN:
-            return web.json_response(
-                {"error": "integration_not_configured"}, status=503
-            )
-        authorization = request.headers.get("Authorization", "")
-        scheme, _, credential = authorization.partition(" ")
-        if (
-            scheme.lower() != "bearer"
-            or not credential
-            or not hmac.compare_digest(credential.strip(), FINANCE_AGENT_TOKEN)
-        ):
-            return web.json_response({"error": "invalid_agent_token"}, status=401)
-        # Владелец задаётся конфигурацией приложения; клиент не может выбрать user_id.
-        request["auth_user"] = {"id": ALLOWED_USER_ID}
+        rejected = require_agent_token(request)
+        if rejected is not None:
+            return rejected
         return await handler(request)
     authenticator = request.app[AUTHENTICATOR_KEY]
     try:
