@@ -86,7 +86,9 @@ def require_agent_token(request: web.Request) -> web.Response | None:
     if (
         scheme.lower() != "bearer"
         or not credential
-        or not hmac.compare_digest(credential.strip(), FINANCE_AGENT_TOKEN)
+        or not hmac.compare_digest(
+            credential.strip().encode("utf-8"), FINANCE_AGENT_TOKEN.encode("utf-8")
+        )
     ):
         return web.json_response({"error": "invalid_agent_token"}, status=401)
     # Владелец задаётся конфигурацией приложения; клиент не может выбрать user_id.

@@ -146,6 +146,9 @@ async def _unsupported_method(_: web.Request) -> web.Response:
 async def mcp_post(request: web.Request) -> web.Response:
     if _disabled():
         return web.Response(status=404)
+    if not request.app[RATE_LIMITER_KEY].allow(monotonic()):
+        return web.json_response({"error": "rate_limited"}, status=429)
+
     rejected = require_agent_token(request)
     if rejected is not None:
         return rejected
@@ -153,9 +156,6 @@ async def mcp_post(request: web.Request) -> web.Response:
     origin = request.headers.get("Origin")
     if origin is not None and origin not in FINANCE_MCP_ALLOWED_ORIGINS:
         return web.json_response({"error": "origin_not_allowed"}, status=403)
-
-    if not request.app[RATE_LIMITER_KEY].allow(monotonic()):
-        return web.json_response({"error": "rate_limited"}, status=429)
 
     if request.content_type != "application/json":
         return web.json_response({"error": "unsupported_media_type"}, status=415)
@@ -178,6 +178,12 @@ async def mcp_post(request: web.Request) -> web.Response:
         return web.json_response(
             _rpc_error(None, -32600, "JSON-RPC message must be an object"), status=400
         )
+    if message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
+        return web.json_response(
+            _rpc_error(None, -32600, "invalid JSON-RPC request"), status=400
+        )
+    if "id" not in message:
+        return web.Response(status=202)
 
     response = await request.app[MCP_SERVER_KEY].handle_async(message)
     if response is None:

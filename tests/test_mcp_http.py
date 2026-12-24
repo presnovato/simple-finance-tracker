@@ -722,3 +722,55 @@ async def test_mcp_rate_limit_60_per_minute_and_resets(monkeypatch):
             assert response.status == 200
         limited_again = await _post_mcp(client, _rpc("ping"), headers=AUTH_HEADERS)
         assert limited_again.status == 429
+
+
+async def test_mcp_rate_limit_applies_to_unauthenticated_requests(monkeypatch):
+    monkeypatch.setattr(auth, "FINANCE_AGENT_TOKEN", TOKEN)
+    monkeypatch.setattr(mcp_api, "monotonic", lambda: 1000.0)
+    async with _client() as client:
+        for _ in range(60):
+            response = await _post_mcp(client, _rpc("ping"), headers={"Authorization": "Bearer wrong"})
+            assert response.status == 401
+        limited = await _post_mcp(client, _rpc("ping"), headers={"Authorization": "Bearer wrong"})
+        assert limited.status == 429
+
+
+async def test_mcp_rejects_non_ascii_bearer_as_unauthorized(monkeypatch):
+    monkeypatch.setattr(auth, "FINANCE_AGENT_TOKEN", TOKEN)
+    async with _client() as client:
+        response = await _post_mcp(client, _rpc("ping"), headers={"Authorization": "Bearer тест"})
+        assert response.status == 401
+        assert (await response.json()) == {"error": "invalid_agent_token"}
+
+
+async def test_mcp_notification_without_id_gets_202_and_is_not_executed(monkeypatch):
+    monkeypatch.setattr(auth, "FINANCE_AGENT_TOKEN", TOKEN)
+    called = []
+
+    async def fake_week(week_start):
+        called.append(week_start)
+        return {}
+
+    monkeypatch.setattr(mcp_api, "mcp_week_result", fake_week)
+    async with _client() as client:
+        for method, params in (
+            ("tools/list", None),
+            ("tools/call", {"name": "finance_get_week", "arguments": {}}),
+            ("initialize", {"protocolVersion": "2025-11-25"}),
+        ):
+            message = {"jsonrpc": "2.0", "method": method}
+            if params is not None:
+                message["params"] = params
+            response = await _post_mcp(client, message, headers=AUTH_HEADERS)
+            assert response.status == 202
+            assert await response.read() == b""
+        assert called == []
+
+
+async def test_mcp_rejects_malformed_json_rpc_object(monkeypatch):
+    monkeypatch.setattr(auth, "FINANCE_AGENT_TOKEN", TOKEN)
+    async with _client() as client:
+        for message in ({}, {"id": 1, "method": "ping"}, {"jsonrpc": "2.0", "id": 1}):
+            response = await _post_mcp(client, message, headers=AUTH_HEADERS)
+            assert response.status == 400
+            assert (await response.json())["error"]["code"] == -32600
