@@ -28,6 +28,10 @@ READ_NAMES = [
     "finance_list_debts",
     "finance_get_debt",
     "finance_get_debts_summary",
+    "finance_get_balance",
+    "finance_get_balance_history",
+    "finance_get_budget",
+    "finance_get_budget_settings",
 ]
 WRITE_NAMES = [
     "finance_create_operation",
@@ -44,6 +48,8 @@ WRITE_NAMES = [
     "finance_adjust_debt_balance",
     "finance_set_debt_archived",
     "finance_pay_debt",
+    "finance_set_balance_anchor",
+    "finance_update_budget_settings",
 ]
 DEBT_PATCH_FIELDS = {
     "creditor", "loan_name", "contract_ref", "principal", "rate",
@@ -221,6 +227,10 @@ async def test_debt_tools_listed_with_schemas(write_enabled):
         "finance_list_debts",
         "finance_get_debt",
         "finance_get_debts_summary",
+        "finance_get_balance",
+        "finance_get_balance_history",
+        "finance_get_budget",
+        "finance_get_budget_settings",
     ):
         assert by_name[name]["annotations"]["readOnlyHint"] is True
         assert by_name[name]["annotations"]["destructiveHint"] is False

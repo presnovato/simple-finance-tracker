@@ -76,6 +76,10 @@ async def test_new_read_tools_are_listed_with_read_only_schemas(monkeypatch):
         "finance_list_debts",
         "finance_get_debt",
         "finance_get_debts_summary",
+        "finance_get_balance",
+        "finance_get_balance_history",
+        "finance_get_budget",
+        "finance_get_budget_settings",
     ]
     for name in (
         "finance_get_week",
@@ -88,6 +92,10 @@ async def test_new_read_tools_are_listed_with_read_only_schemas(monkeypatch):
         "finance_list_debts",
         "finance_get_debt",
         "finance_get_debts_summary",
+        "finance_get_balance",
+        "finance_get_balance_history",
+        "finance_get_budget",
+        "finance_get_budget_settings",
     ):
         assert tools[name]["inputSchema"]["additionalProperties"] is False
         assert tools[name]["annotations"]["readOnlyHint"] is True

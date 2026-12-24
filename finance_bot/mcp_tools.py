@@ -186,6 +186,77 @@ READ_TOOLS = [
         "inputSchema": {"type": "object", "additionalProperties": False},
         "annotations": {"readOnlyHint": True, "destructiveHint": False},
     },
+    {
+        "name": "finance_get_balance",
+        "description": (
+            "Read the current cash-on-hand balance calculated from the saved "
+            "cash anchor, with amount, anchor_date, anchor_amount and has_anchor "
+            "like GET /api/balance. Returns {\"has_anchor\": false} when no "
+            "anchor is set. Does not write anything."
+        ),
+        "inputSchema": {"type": "object", "additionalProperties": False},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False},
+    },
+    {
+        "name": "finance_get_balance_history",
+        "description": (
+            "Read daily cash-on-hand balance snapshots for a date range like GET "
+            "/api/balance/history. date_from and date_to are required YYYY-MM-DD "
+            "dates; date_from must not be after date_to and the range must be "
+            "shorter than 366 days between the endpoints (at most 366 calendar "
+            "days inclusive). Does not write anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "date_from": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Range start in YYYY-MM-DD format.",
+                },
+                "date_to": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Range end in YYYY-MM-DD format.",
+                },
+            },
+            "required": ["date_from", "date_to"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False},
+    },
+    {
+        "name": "finance_get_budget",
+        "description": (
+            "Read the weekly budget report like GET /api/budget. week_start is an "
+            "optional Monday in YYYY-MM-DD format and defaults to the current "
+            "week; non-Monday dates and future weeks are rejected. Reading the "
+            "current week may create the current weekly budget snapshot from the "
+            "saved template, exactly as GET /api/budget does; no other data is "
+            "written."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "week_start": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Optional Monday in YYYY-MM-DD format; defaults to the current finance week.",
+                },
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False},
+    },
+    {
+        "name": "finance_get_budget_settings",
+        "description": (
+            "Read the saved weekly budget settings (overall_limit and category "
+            "limits) like GET /api/budget/settings. Does not write anything."
+        ),
+        "inputSchema": {"type": "object", "additionalProperties": False},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False},
+    },
 ]
 
 _IDEMPOTENCY_KEY_SCHEMA = {
@@ -959,6 +1030,99 @@ WRITE_TOOLS = [
                 "dry_run": _DRY_RUN_SCHEMA,
             },
             "required": ["idempotency_key", "id", "amount"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_set_balance_anchor",
+        "description": (
+            "Set the cash balance anchor: the date, amount and moment from which "
+            "cash on hand is counted. This changes the reference point for the "
+            "current cash balance and moves the balance returned by subsequent "
+            "reads; it does not create, edit or delete operations. Requires "
+            "idempotency_key and amount as a money string; negative amounts are "
+            "allowed. anchor_date in YYYY-MM-DD format defaults to the effective "
+            "today and cannot be in the future. Repeating the same key with the "
+            "same arguments replays the stored result without moving the anchor "
+            "again. dry_run true shows the anchor and computed balance before and "
+            "the new anchor with the calculated balance after without writing "
+            "anything or storing the key."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "amount": {
+                    "type": "string",
+                    "description": "Anchor amount as a money string, e.g. \"1000.00\"; a leading minus sign is allowed.",
+                },
+                "anchor_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Anchor date in YYYY-MM-DD format; defaults to the effective today and cannot be in the future.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": ["idempotency_key", "amount"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_update_budget_settings",
+        "description": (
+            "Update the weekly budget template and the current week's budget "
+            "snapshot. Requires idempotency_key and overall_limit as a money "
+            "string. categories is an optional list of {category, limit} objects "
+            "with unique categories; a new limit can be set only for an active "
+            "expense category or a category already present in the saved settings "
+            "(existing archived category limits may be kept or removed). Unknown "
+            "or archived categories not in the current settings return "
+            "invalid_tool_request. Repeating the same key with the same arguments "
+            "replays the stored result without a second write. dry_run true shows "
+            "the settings before and after without writing anything or storing the "
+            "key. Reading the current budget can create the current week's "
+            "snapshot, as GET /api/budget does."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "overall_limit": {
+                    "type": "string",
+                    "description": "Weekly overall limit as a money string, e.g. \"50000.00\".",
+                },
+                "categories": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "category": {
+                                "type": "string",
+                                "description": "Expense category name.",
+                            },
+                            "limit": {
+                                "type": ["string", "null"],
+                                "description": "Weekly limit as a money string, or null for no limit.",
+                            },
+                        },
+                        "required": ["category"],
+                        "additionalProperties": False,
+                    },
+                    "description": "Optional list of category limits with unique category names.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": ["idempotency_key", "overall_limit"],
             "additionalProperties": False,
         },
         "annotations": {

@@ -35,7 +35,12 @@ from finance_bot.mcp_protocol import (
     _json_result,
     _rpc_error,
 )
-from finance_bot.services import mcp_debts, mcp_operations, mcp_personal_debts
+from finance_bot.services import (
+    mcp_balance_budget,
+    mcp_debts,
+    mcp_operations,
+    mcp_personal_debts,
+)
 
 logger = logging.getLogger(__name__)
 MAX_SQLITE_INT = 2**63 - 1
@@ -75,6 +80,10 @@ _ALLOWED_ARGUMENTS = {
     "finance_list_debts": {"status", "archived"},
     "finance_get_debt": {"id"},
     "finance_get_debts_summary": set(),
+    "finance_get_balance": set(),
+    "finance_get_balance_history": {"date_from", "date_to"},
+    "finance_get_budget": {"week_start"},
+    "finance_get_budget_settings": set(),
 }
 
 _DEBT_MONEY_FIELDS = ("principal", "min_payment", "next_payment_amount")
@@ -331,6 +340,28 @@ async def _write_tool_result(name: str, arguments: dict, *, bot) -> dict:
             dry_run=dry_run,
             bot=bot,
         )
+    if name == "finance_set_balance_anchor":
+        dry_run = _bool_argument(arguments, "dry_run")
+        if "amount" in arguments and not isinstance(arguments["amount"], str):
+            raise ValueError("amount must be a string")
+        payload = {
+            field: arguments[field]
+            for field in ("amount", "anchor_date")
+            if field in arguments
+        }
+        return await mcp_balance_budget.set_anchor(
+            payload, idempotency_key=key, dry_run=dry_run
+        )
+    if name == "finance_update_budget_settings":
+        dry_run = _bool_argument(arguments, "dry_run")
+        payload = {
+            field: arguments[field]
+            for field in ("overall_limit", "categories")
+            if field in arguments
+        }
+        return await mcp_balance_budget.update_budget_settings(
+            payload, idempotency_key=key, dry_run=dry_run
+        )
 
     op_id = _require_id(arguments)
     if name == "finance_update_operation":
@@ -516,6 +547,16 @@ async def _call_tool(name: str, arguments: dict, *, bot=None) -> dict:
         return result
     if name == "finance_get_debts_summary":
         return await mcp_debts.get_summary()
+    if name == "finance_get_balance":
+        return await mcp_balance_budget.get_balance()
+    if name == "finance_get_balance_history":
+        return await mcp_balance_budget.get_balance_history(
+            arguments.get("date_from"), arguments.get("date_to")
+        )
+    if name == "finance_get_budget":
+        return await mcp_balance_budget.get_budget(arguments.get("week_start"))
+    if name == "finance_get_budget_settings":
+        return await mcp_balance_budget.get_settings()
 
     type_ = arguments.get("type")
     category = arguments.get("category")

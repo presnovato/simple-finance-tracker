@@ -31,6 +31,13 @@
   `already_in_balance` операцию не создаёт; `payment_type = "early"` и
   `principal_amount` работают как в TMA; повтор с тем же ключом не создаёт
   второй платёж и операцию.
+- Остаток денег и недельный бюджет через MCP: `finance_get_balance`,
+  `finance_get_balance_history`, `finance_get_budget`,
+  `finance_get_budget_settings`, `finance_set_balance_anchor` и
+  `finance_update_budget_settings`. Установка якоря меняет точку отсчёта
+  остатка денег; правка настроек бюджета проверяет категории как TMA; повтор с
+  тем же ключом не пишет повторно; чтение текущей недели может создать её
+  бюджетный снимок, как `GET /api/budget`.
 
 ### Безопасность
 

@@ -33,6 +33,10 @@ READ_NAMES = [
     "finance_list_debts",
     "finance_get_debt",
     "finance_get_debts_summary",
+    "finance_get_balance",
+    "finance_get_balance_history",
+    "finance_get_budget",
+    "finance_get_budget_settings",
 ]
 WRITE_NAMES = [
     "finance_create_operation",
@@ -49,6 +53,8 @@ WRITE_NAMES = [
     "finance_adjust_debt_balance",
     "finance_set_debt_archived",
     "finance_pay_debt",
+    "finance_set_balance_anchor",
+    "finance_update_budget_settings",
 ]
 
 
@@ -306,6 +312,10 @@ async def test_stdio_proxies_debt_reads_and_writes(sqlite_database, monkeypatch)
             "finance_list_debts",
             "finance_get_debt",
             "finance_get_debts_summary",
+            "finance_get_balance",
+            "finance_get_balance_history",
+            "finance_get_budget",
+            "finance_get_budget_settings",
             "finance_create_debt",
             "finance_update_debt",
             "finance_adjust_debt_balance",
