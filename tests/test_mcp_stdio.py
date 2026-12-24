@@ -28,6 +28,8 @@ READ_NAMES = [
     "finance_list_operations",
     "finance_list_categories",
     "finance_get_operation",
+    "finance_list_personal_debts",
+    "finance_get_personal_debt",
 ]
 WRITE_NAMES = [
     "finance_create_operation",
@@ -35,6 +37,10 @@ WRITE_NAMES = [
     "finance_confirm_operation",
     "finance_delete_operation",
     "finance_restore_operation",
+    "finance_create_personal_debt",
+    "finance_update_personal_debt",
+    "finance_set_personal_debt_archived",
+    "finance_pay_personal_debt",
 ]
 
 
@@ -210,6 +216,74 @@ async def test_stdio_lists_and_executes_write_tools_when_enabled(
         pool = connection.get_pool()
         operations = await pool.fetchrow("SELECT count(*) AS count FROM operations")
         assert operations["count"] == 1
+
+
+async def test_stdio_proxies_personal_debt_reads_and_writes(
+    sqlite_database, monkeypatch
+):
+    monkeypatch.setattr(auth, "FINANCE_AGENT_TOKEN", TOKEN)
+    monkeypatch.setattr(mcp_api, "FINANCE_MCP_WRITE_ENABLED", True)
+    monkeypatch.setattr(mcp_operations, "effective_today", lambda: TODAY)
+    async with _app_client() as client:
+        stdio = _stdio_server(client)
+        list_message = _rpc("tools/list")
+        direct_list = await _post_mcp(client, list_message)
+        proxied_list = await asyncio.to_thread(stdio.handle, list_message)
+        assert proxied_list == direct_list
+        names = [tool["name"] for tool in proxied_list["result"]["tools"]]
+        for name in (
+            "finance_list_personal_debts",
+            "finance_get_personal_debt",
+            "finance_create_personal_debt",
+            "finance_update_personal_debt",
+            "finance_set_personal_debt_archived",
+            "finance_pay_personal_debt",
+        ):
+            assert name in names
+
+        create_message = _rpc(
+            "tools/call",
+            {
+                "name": "finance_create_personal_debt",
+                "arguments": {
+                    "idempotency_key": "stdio-debt-key-001",
+                    "person": "Анна",
+                    "direction": "owed_to_me",
+                    "principal": "100.00",
+                    "opened_at": TODAY.isoformat(),
+                },
+            },
+            request_id=2,
+        )
+        created = await asyncio.to_thread(stdio.handle, create_message)
+        payload = created["result"]["structuredContent"]
+        assert created["result"].get("isError") is not True
+        assert payload["created"] is True
+        assert payload["debt"]["principal"] == "100.00"
+
+        list_debts_message = _rpc(
+            "tools/call",
+            {"name": "finance_list_personal_debts", "arguments": {}},
+            request_id=3,
+        )
+        listed = await asyncio.to_thread(stdio.handle, list_debts_message)
+        items = listed["result"]["structuredContent"]["items"]
+        assert [item["person"] for item in items] == ["Анна"]
+
+        get_message = _rpc(
+            "tools/call",
+            {
+                "name": "finance_get_personal_debt",
+                "arguments": {"id": payload["debt"]["id"]},
+            },
+            request_id=4,
+        )
+        fetched = await asyncio.to_thread(stdio.handle, get_message)
+        assert fetched["result"]["structuredContent"]["payments"] == []
+
+        pool = connection.get_pool()
+        operations = await pool.fetchrow("SELECT count(*) AS count FROM operations")
+        assert operations["count"] == 0
 
 
 async def test_stdio_hides_write_tools_and_returns_write_disabled(

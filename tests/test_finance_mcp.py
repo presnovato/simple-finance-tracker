@@ -66,7 +66,7 @@ def test_dual_era_discovery_and_legacy_initialize():
         "method": "tools/list",
         "params": {"_meta": {"progressToken": 9}},
     })
-    assert len(legacy_tools["result"]["tools"]) == 5
+    assert len(legacy_tools["result"]["tools"]) == 7
 
     unsupported = mcp.handle({
         "jsonrpc": "2.0",
@@ -88,12 +88,14 @@ def test_tools_list_and_calls_work_in_both_protocol_eras():
         "finance_list_operations",
         "finance_list_categories",
         "finance_get_operation",
+        "finance_list_personal_debts",
+        "finance_get_personal_debt",
     ]
     assert all(tool["annotations"]["readOnlyHint"] for tool in legacy_tools["result"]["tools"])
 
     modern_tools = mcp.handle(_modern_message("tools/list", 2))
     assert modern_tools["result"]["resultType"] == "complete"
-    assert len(modern_tools["result"]["tools"]) == 5
+    assert len(modern_tools["result"]["tools"]) == 7
 
     weekly = mcp.handle({
         "jsonrpc": "2.0",
@@ -216,7 +218,7 @@ def test_stdio_framing_keeps_stdout_as_jsonrpc_only(monkeypatch, capsys):
     responses = [json.loads(line) for line in output.getvalue().splitlines()]
     assert [item["id"] for item in responses] == [1, 2, 3]
     assert responses[0]["result"]["protocolVersion"] == "2025-11-25"
-    assert len(responses[1]["result"]["tools"]) == 5
+    assert len(responses[1]["result"]["tools"]) == 7
     assert json.loads(responses[2]["result"]["content"][0]["text"]) == {
         "path": "/api/integrations/finance/snapshot",
         "params": {},

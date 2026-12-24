@@ -35,7 +35,7 @@ from finance_bot.mcp_protocol import (
     _json_result,
     _rpc_error,
 )
-from finance_bot.services import mcp_operations
+from finance_bot.services import mcp_operations, mcp_personal_debts
 
 logger = logging.getLogger(__name__)
 MAX_SQLITE_INT = 2**63 - 1
@@ -70,6 +70,8 @@ _ALLOWED_ARGUMENTS = {
     },
     "finance_list_categories": set(),
     "finance_get_operation": {"id", "include_deleted"},
+    "finance_list_personal_debts": {"status", "archived"},
+    "finance_get_personal_debt": {"id"},
 }
 
 TOOL_NOT_FOUND = "not_found"
@@ -175,6 +177,64 @@ async def _write_tool_result(name: str, arguments: dict, *, bot) -> dict:
             bot=bot,
         )
 
+    if name == "finance_create_personal_debt":
+        if "principal" in arguments and not isinstance(arguments["principal"], str):
+            raise ValueError("principal must be a string")
+        dry_run = _bool_argument(arguments, "dry_run")
+        payload = {
+            field: value
+            for field, value in arguments.items()
+            if field not in {"idempotency_key", "dry_run"}
+        }
+        return await mcp_personal_debts.create(
+            payload, idempotency_key=key, dry_run=dry_run
+        )
+    if name == "finance_update_personal_debt":
+        debt_id = _require_id(arguments)
+        dry_run = _bool_argument(arguments, "dry_run")
+        changes = arguments.get("changes")
+        if not isinstance(changes, dict):
+            raise ValueError("changes must be an object")
+        for field in ("principal", "balance"):
+            if field in changes and not isinstance(changes[field], str):
+                raise ValueError(f"{field} must be a string")
+        expected = arguments.get("expected")
+        if expected is not None:
+            if not isinstance(expected, dict):
+                raise ValueError("expected must be an object")
+            for field in ("principal", "balance"):
+                if field in expected and not isinstance(expected[field], str):
+                    raise ValueError(f"{field} must be a string")
+        return await mcp_personal_debts.update(
+            debt_id,
+            changes,
+            idempotency_key=key,
+            expected=expected,
+            dry_run=dry_run,
+        )
+    if name == "finance_set_personal_debt_archived":
+        debt_id = _require_id(arguments)
+        archived = arguments.get("archived")
+        if not isinstance(archived, bool):
+            raise ValueError("archived must be a boolean")
+        dry_run = _bool_argument(arguments, "dry_run")
+        return await mcp_personal_debts.set_archived(
+            debt_id, archived, idempotency_key=key, dry_run=dry_run
+        )
+    if name == "finance_pay_personal_debt":
+        debt_id = _require_id(arguments)
+        dry_run = _bool_argument(arguments, "dry_run")
+        if "amount" in arguments and not isinstance(arguments["amount"], str):
+            raise ValueError("amount must be a string")
+        payload = {
+            field: value
+            for field, value in arguments.items()
+            if field not in {"idempotency_key", "dry_run", "id"}
+        }
+        return await mcp_personal_debts.pay(
+            debt_id, payload, idempotency_key=key, dry_run=dry_run
+        )
+
     op_id = _require_id(arguments)
     if name == "finance_update_operation":
         dry_run = _bool_argument(arguments, "dry_run")
@@ -230,6 +290,34 @@ def _audit_operation_id(arguments: dict, result: dict) -> object:
     return "-"
 
 
+PERSONAL_DEBT_WRITE_TOOLS = {
+    "finance_create_personal_debt",
+    "finance_update_personal_debt",
+    "finance_set_personal_debt_archived",
+    "finance_pay_personal_debt",
+}
+
+
+def _valid_entity_id(value: object) -> int | None:
+    if (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and 0 < value <= MAX_SQLITE_INT
+    ):
+        return value
+    return None
+
+
+def _audit_entity_id(arguments: dict, result: dict) -> object:
+    for container in (result.get("debt"), result.get("after")):
+        if isinstance(container, dict):
+            candidate = _valid_entity_id(container.get("id"))
+            if candidate is not None:
+                return candidate
+    candidate = _valid_entity_id(arguments.get("id"))
+    return candidate if candidate is not None else "-"
+
+
 def _audit_write(name: str, arguments: dict, result: dict) -> None:
     if "error" in result:
         code = result["error"]
@@ -237,6 +325,17 @@ def _audit_write(name: str, arguments: dict, result: dict) -> None:
     else:
         code = "-"
         outcome = "replayed" if result.get("replayed") is True else "ok"
+    if name in PERSONAL_DEBT_WRITE_TOOLS:
+        logger.info(
+            "mcp_write tool=%s outcome=%s code=%s operation_id=- entity_id=%s "
+            "key_hash=%s",
+            name,
+            outcome,
+            code,
+            _audit_entity_id(arguments, result),
+            _key_hash(arguments),
+        )
+        return
     logger.info(
         "mcp_write tool=%s outcome=%s code=%s operation_id=%s key_hash=%s",
         name,
@@ -279,6 +378,22 @@ async def _call_tool(name: str, arguments: dict, *, bot=None) -> dict:
         }
     if name == "finance_get_operation":
         return await _operation_result(arguments)
+    if name == "finance_list_personal_debts":
+        status = arguments.get("status")
+        if status is not None and (
+            not isinstance(status, str) or status not in {"open", "closed"}
+        ):
+            raise ValueError("неизвестный статус личного долга")
+        archived = _bool_argument(arguments, "archived")
+        return await mcp_personal_debts.list_debts(status, archived=archived)
+    if name == "finance_get_personal_debt":
+        debt_id = _require_id(arguments)
+        if debt_id > MAX_SQLITE_INT:
+            raise _ToolError(TOOL_NOT_FOUND)
+        result = await mcp_personal_debts.get_debt(debt_id)
+        if result is None:
+            raise _ToolError(TOOL_NOT_FOUND)
+        return result
 
     type_ = arguments.get("type")
     category = arguments.get("category")

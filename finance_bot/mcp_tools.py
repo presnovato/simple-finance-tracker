@@ -85,6 +85,52 @@ READ_TOOLS = [
         },
         "annotations": {"readOnlyHint": True, "destructiveHint": False},
     },
+    {
+        "name": "finance_list_personal_debts",
+        "description": (
+            "List personal debts (person-to-person, not credits or credit cards) "
+            "with money as strings and dates in YYYY-MM-DD. By default returns "
+            "non-archived debts; archived true returns archived debts. status "
+            "optionally filters open or closed."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "enum": ["open", "closed"],
+                    "description": "Optional debt status filter.",
+                },
+                "archived": {
+                    "type": "boolean",
+                    "description": "Return archived personal debts when true; defaults to false.",
+                },
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False},
+    },
+    {
+        "name": "finance_get_personal_debt",
+        "description": (
+            "Read one personal debt by id including its payment history in "
+            "payments. Archived personal debts remain readable. Unknown ids "
+            "return not_found."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Personal debt id.",
+                },
+            },
+            "required": ["id"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False},
+    },
 ]
 
 _IDEMPOTENCY_KEY_SCHEMA = {
@@ -311,6 +357,224 @@ WRITE_TOOLS = [
                 "id": _OPERATION_ID_SCHEMA,
             },
             "required": ["idempotency_key", "id"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_create_personal_debt",
+        "description": (
+            "Create a personal debt (money owed to you or by you). Requires "
+            "idempotency_key. Does not create any operation and does not change "
+            "the cash balance. dry_run true validates and previews without "
+            "writing anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "person": {
+                    "type": "string",
+                    "description": "Person name, up to 120 characters.",
+                },
+                "direction": {
+                    "type": "string",
+                    "enum": ["owed_to_me", "i_owe"],
+                },
+                "principal": {
+                    "type": "string",
+                    "description": "Positive money amount as a string, e.g. \"1500.00\".",
+                },
+                "opened_at": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Date in YYYY-MM-DD format; defaults to the effective today.",
+                },
+                "due_date": {
+                    "type": ["string", "null"],
+                    "format": "date",
+                    "description": "Optional due date in YYYY-MM-DD format.",
+                },
+                "comment": {
+                    "type": ["string", "null"],
+                    "description": "Free text up to 500 characters.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": ["idempotency_key", "person", "direction", "principal"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_update_personal_debt",
+        "description": (
+            "Update a personal debt by id. Requires idempotency_key and at least "
+            "one change among person, direction, principal, balance, opened_at, "
+            "due_date, comment, status. principal cannot be less than balance. If "
+            "expected is given, every listed field must match the current value "
+            "or conflict is returned without changes. Does not create operations "
+            "or change the cash balance. To close a debt that was already repaid "
+            "without touching the cash balance, set status to closed (optionally "
+            "balance 0.00) or archive it; finance_pay_personal_debt is not needed "
+            "for that. dry_run true shows the current state and the state after "
+            "the change without writing anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Personal debt id.",
+                },
+                "changes": {
+                    "type": "object",
+                    "properties": {
+                        "person": {"type": "string"},
+                        "direction": {
+                            "type": "string",
+                            "enum": ["owed_to_me", "i_owe"],
+                        },
+                        "principal": {"type": "string"},
+                        "balance": {"type": "string"},
+                        "opened_at": {"type": "string", "format": "date"},
+                        "due_date": {"type": ["string", "null"], "format": "date"},
+                        "comment": {"type": ["string", "null"]},
+                        "status": {
+                            "type": "string",
+                            "enum": ["open", "closed"],
+                        },
+                    },
+                    "minProperties": 1,
+                    "additionalProperties": False,
+                },
+                "expected": {
+                    "type": ["object", "null"],
+                    "properties": {
+                        "person": {"type": "string"},
+                        "direction": {
+                            "type": "string",
+                            "enum": ["owed_to_me", "i_owe"],
+                        },
+                        "principal": {"type": "string"},
+                        "balance": {"type": "string"},
+                        "opened_at": {"type": "string", "format": "date"},
+                        "due_date": {"type": ["string", "null"], "format": "date"},
+                        "comment": {"type": ["string", "null"]},
+                        "status": {
+                            "type": "string",
+                            "enum": ["open", "closed"],
+                        },
+                    },
+                    "additionalProperties": False,
+                    "description": "Optional current values that must match before updating.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": ["idempotency_key", "id", "changes"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_set_personal_debt_archived",
+        "description": (
+            "Hide or restore a personal debt by setting archived true or false. "
+            "Requires idempotency_key. Archiving hides the debt from open lists "
+            "and the snapshot without changing its status, balance or payment "
+            "history; it creates no operations and does not change the cash "
+            "balance. Use archived true to remove a debt that was already repaid "
+            "without touching the cash balance. Repeating the current state "
+            "returns already_archived or already_active without error. dry_run "
+            "true shows the current state and the state after the change without "
+            "writing anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Personal debt id.",
+                },
+                "archived": {
+                    "type": "boolean",
+                    "description": "True hides the debt; false restores it.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": ["idempotency_key", "id", "archived"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_pay_personal_debt",
+        "description": (
+            "Record a repayment on a personal debt by id. Requires "
+            "idempotency_key. Defaults: date is the effective today, cash_effect "
+            "is movement, payment_type is regular. With cash_effect movement a "
+            "transfer operation \"Возврат долга: <person>\" is created and the "
+            "cash balance changes; with already_in_balance no operation is "
+            "created and the cash balance does not change while the debt balance "
+            "still decreases. payment_type other than regular returns "
+            "invalid_tool_request because early repayment is only for credits. "
+            "Paying a closed or archived debt, or more than the remaining "
+            "balance, returns debt_rule_violation. Repeating the same key replays "
+            "the stored result without a second payment. dry_run true validates "
+            "and shows the current state, the state after payment and "
+            "operation_created without writing anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Personal debt id.",
+                },
+                "amount": {
+                    "type": "string",
+                    "description": "Positive payment amount as a string, e.g. \"500.00\".",
+                },
+                "date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Payment date in YYYY-MM-DD format; defaults to the effective today.",
+                },
+                "payment_type": {
+                    "type": "string",
+                    "enum": ["regular", "early"],
+                    "description": "Only regular is allowed for personal debts.",
+                },
+                "cash_effect": {
+                    "type": "string",
+                    "enum": ["movement", "already_in_balance"],
+                    "description": "movement creates a transfer and changes the cash balance; already_in_balance creates no operation.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": ["idempotency_key", "id", "amount"],
             "additionalProperties": False,
         },
         "annotations": {

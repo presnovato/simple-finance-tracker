@@ -14,6 +14,12 @@
   `mcp_write` в лог.
 - Новые инструменты чтения MCP: `finance_list_categories` и
   `finance_get_operation`.
+- Личные долги через MCP: `finance_list_personal_debts`,
+  `finance_get_personal_debt`, `finance_create_personal_debt`,
+  `finance_update_personal_debt`, `finance_set_personal_debt_archived` и
+  `finance_pay_personal_debt`. Архивация и закрытие долга не создают операций
+  и не меняют остаток денег; возврат с `cash_effect = "movement"` создаёт
+  перевод, повтор с тем же ключом не создаёт второй платёж.
 
 ### Безопасность
 

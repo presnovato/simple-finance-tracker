@@ -24,6 +24,8 @@ READ_TOOL_NAMES = [
     "finance_list_operations",
     "finance_list_categories",
     "finance_get_operation",
+    "finance_list_personal_debts",
+    "finance_get_personal_debt",
 ]
 WRITE_TOOL_NAMES = [
     "finance_create_operation",
@@ -31,6 +33,10 @@ WRITE_TOOL_NAMES = [
     "finance_confirm_operation",
     "finance_delete_operation",
     "finance_restore_operation",
+    "finance_create_personal_debt",
+    "finance_update_personal_debt",
+    "finance_set_personal_debt_archived",
+    "finance_pay_personal_debt",
 ]
 
 
