@@ -103,8 +103,14 @@ class MCPServer:
         server_version: str = "0.1.0",
         instructions: str = DEFAULT_INSTRUCTIONS,
         tool_error: Callable[[Exception], dict] = _default_tool_error,
+        tool_names: set[str] | None = None,
     ):
         self.tools = list(tools)
+        self._tool_names = (
+            set(tool_names)
+            if tool_names is not None
+            else {tool["name"] for tool in self.tools}
+        )
         self.call_tool = call_tool
         self.server_name = server_name
         self.server_version = server_version
@@ -187,7 +193,7 @@ class MCPServer:
             name = params.get("name")
             if not isinstance(name, str):
                 return _rpc_error(request_id, -32602, "tool name is required")
-            if name not in {tool["name"] for tool in self.tools}:
+            if name not in self._tool_names:
                 return _rpc_error(request_id, -32601, f"unknown tool: {name}")
             arguments = params.get("arguments") or {}
             if not isinstance(arguments, dict):

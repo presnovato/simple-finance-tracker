@@ -171,6 +171,12 @@ API и TMA. Запросы с заголовком `Origin` допускаютс
 Пакеты JSON-RPC не поддерживаются, запросы ограничены 64 КиБ и 60 запросами
 в минуту на процесс.
 
+Инструменты записи операций (`finance_create_operation`, `finance_update_operation`,
+`finance_confirm_operation`, `finance_delete_operation`, `finance_restore_operation`)
+по умолчанию выключены: при `FINANCE_MCP_WRITE_ENABLED=0` их нет в `tools/list`,
+а прямой вызов возвращает `write_disabled`. Установи `FINANCE_MCP_WRITE_ENABLED` в `1`,
+чтобы включить их в `/mcp`; каждый вызов записи требует `idempotency_key`.
+
 ## Проверки
 
 Backend:

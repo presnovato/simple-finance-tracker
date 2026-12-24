@@ -1,5 +1,6 @@
 """Stateless Streamable HTTP MCP endpoint ``/mcp``."""
 
+import hashlib
 import json
 import logging
 from time import monotonic
@@ -7,6 +8,7 @@ from time import monotonic
 from aiohttp import web
 
 from finance_bot.api.auth import require_agent_token
+from finance_bot.api.context import BUDGET_BOT_KEY
 from finance_bot.api.routes.integrations import (
     _mcp_json_value,
     mcp_operations_result,
@@ -17,6 +19,7 @@ from finance_bot.config import (
     EXPENSE_CATEGORIES,
     FINANCE_MCP_ALLOWED_ORIGINS,
     FINANCE_MCP_HTTP_ENABLED,
+    FINANCE_MCP_WRITE_ENABLED,
     INCOME_CATEGORIES,
 )
 from finance_bot.database import queries
@@ -27,6 +30,7 @@ from finance_bot.mcp_protocol import (
     _json_result,
     _rpc_error,
 )
+from finance_bot.services import mcp_operations
 
 logger = logging.getLogger(__name__)
 MAX_SQLITE_INT = 2**63 - 1
@@ -36,7 +40,20 @@ RATE_LIMIT = 60
 RATE_WINDOW_SECONDS = 60
 SUPPORTED_PROTOCOL_VERSIONS = LEGACY_PROTOCOL_VERSIONS | {MODERN_PROTOCOL_VERSION}
 
-TOOLS = [
+READ_ONLY_INSTRUCTIONS = (
+    "Finance Tracker write tools are disabled by server configuration; only "
+    "read-only tools are available. Weekly data covers recorded operations; "
+    "snapshot data is current as of its returned date."
+)
+WRITE_INSTRUCTIONS = (
+    "Finance Tracker tools can read data and create, update, confirm, soft-delete "
+    "and restore operations when write mode is enabled. Writes change real "
+    "financial data and require an idempotency_key; dry_run previews without "
+    "writing. Weekly data covers recorded operations; snapshot data is current "
+    "as of its returned date."
+)
+
+READ_TOOLS = [
     {
         "name": "finance_get_week",
         "description": (
@@ -121,6 +138,245 @@ TOOLS = [
     },
 ]
 
+_IDEMPOTENCY_KEY_SCHEMA = {
+    "type": "string",
+    "minLength": 8,
+    "maxLength": 100,
+    "pattern": "^[A-Za-z0-9._:-]{8,100}$",
+    "description": (
+        "Required idempotency key: 8-100 characters from A-Za-z0-9._:-. "
+        "The same key with the same arguments replays the stored result; "
+        "the same key with different arguments returns idempotency_conflict."
+    ),
+}
+_OPERATION_ID_SCHEMA = {
+    "type": "integer",
+    "minimum": 1,
+    "description": "Operation id.",
+}
+_DRY_RUN_SCHEMA = {
+    "type": "boolean",
+    "description": (
+        "When true, validate and preview the result without writing anything "
+        "or storing the idempotency key."
+    ),
+}
+_PATCH_PROPERTIES = {
+    "amount": {
+        "type": "string",
+        "description": "Positive money amount as a string, e.g. \"1500.00\".",
+    },
+    "category": {
+        "type": ["string", "null"],
+        "description": "Must be an active expense/income category when the final type is not перевод.",
+    },
+    "op_date": {
+        "type": "string",
+        "format": "date",
+        "description": "Date in YYYY-MM-DD format.",
+    },
+    "type": {
+        "type": "string",
+        "enum": ["расход", "доход", "перевод"],
+    },
+    "comment": {
+        "type": ["string", "null"],
+        "description": "Free text up to 500 characters.",
+    },
+    "account": {
+        "type": ["string", "null"],
+        "description": "Account label up to 100 characters.",
+    },
+    "note": {
+        "type": ["string", "null"],
+        "description": "Internal note up to 1000 characters.",
+    },
+    "transfer_direction": {
+        "type": ["string", "null"],
+        "enum": ["in", "out", "self", None],
+        "description": "Required for transfers, forbidden otherwise.",
+    },
+}
+
+WRITE_TOOLS = [
+    {
+        "name": "finance_create_operation",
+        "description": (
+            "Create a Finance Tracker operation (расход, доход or перевод) with the "
+            "same validation as the Telegram Mini App. Requires idempotency_key. If a "
+            "likely duplicate is found, nothing is created and possible_duplicate is "
+            "returned with duplicate_id and duplicate; retry with allow_duplicate true "
+            "to create it anyway. A comment containing #кредитка_ goes through the "
+            "credit-card path and moves that card's debt (unknown card returns "
+            "card_not_found, invalid card rule returns debt_rule_violation). dry_run "
+            "true validates and previews without writing anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "type": {"type": "string", "enum": ["расход", "доход", "перевод"]},
+                "amount": {
+                    "type": "string",
+                    "description": "Positive money amount as a string, e.g. \"1500.00\". Rounded to kopecks.",
+                },
+                "category": {
+                    "type": ["string", "null"],
+                    "description": "Required for расход/доход and must be an active category; omitted for перевод.",
+                },
+                "op_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Date in YYYY-MM-DD format; defaults to the effective today.",
+                },
+                "comment": {
+                    "type": ["string", "null"],
+                    "description": "Up to 500 characters. Containing #кредитка_ moves that credit card's debt.",
+                },
+                "account": {
+                    "type": ["string", "null"],
+                    "description": "Account label up to 100 characters.",
+                },
+                "transfer_direction": {
+                    "type": ["string", "null"],
+                    "enum": ["in", "out", "self", None],
+                    "description": "Required for перевод, forbidden otherwise.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+                "allow_duplicate": {
+                    "type": "boolean",
+                    "description": "Set true to create even when a likely duplicate exists.",
+                },
+            },
+            "required": ["idempotency_key", "type", "amount"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_update_operation",
+        "description": (
+            "Update an active operation by id. Requires idempotency_key and changes "
+            "with at least one of amount, category, op_date, type, comment, account, "
+            "note, transfer_direction. The final date must not be in the future and "
+            "the final expense/income category must be active; an unknown category "
+            "or an empty changes object returns invalid_tool_request. If expected is "
+            "given, every listed field must match the current value or conflict is "
+            "returned without changes. dry_run true validates and previews without "
+            "writing anything. Missing or deleted operations return not_found."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "id": _OPERATION_ID_SCHEMA,
+                "changes": {
+                    "type": "object",
+                    "properties": _PATCH_PROPERTIES,
+                    "minProperties": 1,
+                    "additionalProperties": False,
+                },
+                "expected": {
+                    "type": ["object", "null"],
+                    "properties": _PATCH_PROPERTIES,
+                    "additionalProperties": False,
+                    "description": "Optional current values that must match before updating.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": ["idempotency_key", "id", "changes"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_confirm_operation",
+        "description": (
+            "Mark an operation as reviewed (needs_review false) by id. Requires "
+            "idempotency_key; repeating the call is safe and replays the stored "
+            "result for the same key. Missing or deleted operations return not_found."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "id": _OPERATION_ID_SCHEMA,
+            },
+            "required": ["idempotency_key", "id"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_delete_operation",
+        "description": (
+            "Soft-delete an operation by id; it can be restored and is not physically "
+            "removed. Requires idempotency_key. You must pass confirm true; without it "
+            "nothing is deleted and confirmation_required is returned with a preview "
+            "operation and links when any exist. Links warn that related debt or "
+            "crypto records may need separate edits. Deleting an already deleted "
+            "operation is safe (already_deleted true). Unknown ids return not_found."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "id": _OPERATION_ID_SCHEMA,
+                "confirm": {
+                    "type": "boolean",
+                    "description": "Must be true to delete; omitted or false returns confirmation_required preview.",
+                },
+            },
+            "required": ["idempotency_key", "id"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_restore_operation",
+        "description": (
+            "Restore a soft-deleted operation by id. Requires idempotency_key. If the "
+            "operation is already active, nothing changes and restored false with "
+            "already_active true is returned. Unknown ids return not_found."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "id": _OPERATION_ID_SCHEMA,
+            },
+            "required": ["idempotency_key", "id"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+]
+
+WRITE_TOOL_NAMES = {tool["name"] for tool in WRITE_TOOLS}
+_WRITE_ALLOWED = {
+    tool["name"]: set(tool["inputSchema"]["properties"]) for tool in WRITE_TOOLS
+}
+
 _ALLOWED_ARGUMENTS = {
     "finance_get_week": {"week_start"},
     "finance_get_snapshot": set(),
@@ -140,7 +396,15 @@ class _ToolError(Exception):
         super().__init__(code)
 
 
+class _ToolResultError(Exception):
+    def __init__(self, result: dict):
+        self.result = result
+        super().__init__(result.get("error", "error"))
+
+
 def _tool_error(exc: Exception) -> dict:
+    if isinstance(exc, _ToolResultError):
+        return _json_result(exc.result, is_error=True)
     if isinstance(exc, _ToolError):
         return _json_result({"error": exc.code}, is_error=True)
     if isinstance(exc, ValueError):
@@ -188,7 +452,133 @@ async def _operation_result(arguments: dict) -> dict:
     return result
 
 
-async def _call_tool(name: str, arguments: dict) -> dict:
+def _bool_argument(arguments: dict, name: str, *, default: bool = False) -> bool:
+    value = arguments.get(name, default)
+    if not isinstance(value, bool):
+        raise ValueError(f"{name} must be a boolean")
+    return value
+
+
+def _require_id(arguments: dict) -> int:
+    value = arguments.get("id")
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError("id must be a positive integer")
+    return value
+
+
+async def _write_tool_result(name: str, arguments: dict, *, bot) -> dict:
+    if not FINANCE_MCP_WRITE_ENABLED:
+        return {"error": "write_disabled"}
+    if set(arguments) - _WRITE_ALLOWED[name]:
+        raise ValueError("unexpected argument")
+    key = arguments.get("idempotency_key")
+    if name == "finance_create_operation":
+        if "amount" in arguments and not isinstance(arguments["amount"], str):
+            raise ValueError("amount must be a string")
+        dry_run = _bool_argument(arguments, "dry_run")
+        allow_duplicate = _bool_argument(arguments, "allow_duplicate")
+        payload = {
+            field: value
+            for field, value in arguments.items()
+            if field not in {"idempotency_key", "dry_run", "allow_duplicate"}
+        }
+        return await mcp_operations.create(
+            payload,
+            idempotency_key=key,
+            dry_run=dry_run,
+            allow_duplicate=allow_duplicate,
+            bot=bot,
+        )
+
+    op_id = _require_id(arguments)
+    if name == "finance_update_operation":
+        dry_run = _bool_argument(arguments, "dry_run")
+        changes = arguments.get("changes")
+        if not isinstance(changes, dict):
+            raise ValueError("changes must be an object")
+        if "amount" in changes and not isinstance(changes["amount"], str):
+            raise ValueError("amount must be a string")
+        expected = arguments.get("expected")
+        if expected is not None:
+            if not isinstance(expected, dict):
+                raise ValueError("expected must be an object")
+            if "amount" in expected and not isinstance(expected["amount"], str):
+                raise ValueError("amount must be a string")
+        return await mcp_operations.update(
+            op_id,
+            changes,
+            idempotency_key=key,
+            expected=expected,
+            dry_run=dry_run,
+        )
+    if name == "finance_confirm_operation":
+        return await mcp_operations.confirm(op_id, idempotency_key=key)
+    if name == "finance_delete_operation":
+        confirm = arguments.get("confirm")
+        if confirm is not None and not isinstance(confirm, bool):
+            raise ValueError("confirm must be a boolean")
+        return await mcp_operations.delete(op_id, idempotency_key=key, confirm=confirm)
+    return await mcp_operations.restore(op_id, idempotency_key=key)
+
+
+def _key_hash(arguments: dict) -> str:
+    key = arguments.get("idempotency_key")
+    if not isinstance(key, str) or not key:
+        return "-"
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:8]
+
+
+def _audit_operation_id(arguments: dict, result: dict) -> object:
+    for candidate in (
+        result.get("id"),
+        result.get("operation", {}).get("id")
+        if isinstance(result.get("operation"), dict)
+        else None,
+        arguments.get("id"),
+    ):
+        if (
+            isinstance(candidate, int)
+            and not isinstance(candidate, bool)
+            and candidate > 0
+        ):
+            return candidate
+    return "-"
+
+
+def _audit_write(name: str, arguments: dict, result: dict) -> None:
+    if "error" in result:
+        code = result["error"]
+        outcome = "error" if code == "internal_error" else "rejected"
+    else:
+        code = "-"
+        outcome = "replayed" if result.get("replayed") is True else "ok"
+    logger.info(
+        "mcp_write tool=%s outcome=%s code=%s operation_id=%s key_hash=%s",
+        name,
+        outcome,
+        code,
+        _audit_operation_id(arguments, result),
+        _key_hash(arguments),
+    )
+
+
+async def _call_write_tool(name: str, arguments: dict, *, bot) -> dict:
+    try:
+        result = await _write_tool_result(name, arguments, bot=bot)
+    except ValueError as exc:
+        result = {"error": "invalid_tool_request", "detail": str(exc)}
+    except Exception as exc:
+        logger.error("MCP write tool failed: %s", type(exc).__name__)
+        result = {"error": "internal_error"}
+    _audit_write(name, arguments, result)
+    if "error" in result:
+        raise _ToolResultError(result)
+    return result
+
+
+async def _call_tool(name: str, arguments: dict, *, bot=None) -> dict:
+    if name in WRITE_TOOL_NAMES:
+        return await _call_write_tool(name, arguments, bot=bot)
     if set(arguments) - _ALLOWED_ARGUMENTS[name]:
         raise ValueError("unexpected argument")
     if name == "finance_get_week":
@@ -287,7 +677,21 @@ async def mcp_post(request: web.Request) -> web.Response:
 
 
 def register(app: web.Application) -> None:
-    app[MCP_SERVER_KEY] = MCPServer(TOOLS, _call_tool, tool_error=_tool_error)
+    write_enabled = FINANCE_MCP_WRITE_ENABLED
+    tools = READ_TOOLS + (WRITE_TOOLS if write_enabled else [])
+    all_names = {tool["name"] for tool in READ_TOOLS} | WRITE_TOOL_NAMES
+    bot = app.get(BUDGET_BOT_KEY)
+
+    async def call_tool(name: str, arguments: dict) -> dict:
+        return await _call_tool(name, arguments, bot=bot)
+
+    app[MCP_SERVER_KEY] = MCPServer(
+        tools,
+        call_tool,
+        tool_error=_tool_error,
+        tool_names=all_names,
+        instructions=WRITE_INSTRUCTIONS if write_enabled else READ_ONLY_INSTRUCTIONS,
+    )
     app[RATE_LIMITER_KEY] = RateLimiter()
     app.router.add_post("/mcp", mcp_post)
     app.router.add_get("/mcp", _unsupported_method)
