@@ -15,17 +15,17 @@ from urllib.parse import urlencode, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from . import __version__
+from finance_bot.mcp_protocol import (
+    LEGACY_PROTOCOL_VERSIONS as LEGACY_PROTOCOL_VERSIONS,
+    MODERN_PROTOCOL_VERSION as MODERN_PROTOCOL_VERSION,
+    MCPServer as ProtocolServer,
+    _json_result,
+    _rpc_error,
+)
 
 logger = logging.getLogger(__name__)
 MAX_RESPONSE_BYTES = 1_048_576
 REQUEST_TIMEOUT_SECONDS = 15
-LEGACY_PROTOCOL_VERSIONS = {
-    "2024-11-05",
-    "2025-03-26",
-    "2025-06-18",
-    "2025-11-25",
-}
-MODERN_PROTOCOL_VERSION = "2026-07-28"
 
 TOOLS = [
     {
@@ -246,15 +246,6 @@ def call_tool(name: str, arguments: dict, client: FinanceClient) -> object:
     return client.request("/api/integrations/finance/operations", params=params)
 
 
-def _json_result(value: object, *, is_error: bool = False) -> dict:
-    result = {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}]}
-    if isinstance(value, dict):
-        result["structuredContent"] = value
-    if is_error:
-        result["isError"] = True
-    return result
-
-
 def _tool_error(exc: Exception) -> dict:
     if isinstance(exc, FinanceAPIError):
         value = {"error": exc.detail}
@@ -270,162 +261,18 @@ def _tool_error(exc: Exception) -> dict:
     return _json_result(value, is_error=True)
 
 
-def _rpc_error(request_id: object, code: int, message: str) -> dict:
-    return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
-
-
-def _modern_rpc_error(request_id: object, requested: str) -> dict:
-    return {
-        "jsonrpc": "2.0",
-        "id": request_id,
-        "error": {
-            "code": -32022,
-            "message": "Unsupported protocol version",
-            "data": {
-                "supported": [MODERN_PROTOCOL_VERSION],
-                "requested": requested,
-            },
-        },
-    }
-
-
-def _modern_result(result: dict) -> dict:
-    return {"resultType": "complete", **result}
-
-
-def _request_protocol_version(message: dict) -> tuple[str | None, dict | None]:
-    params = message.get("params")
-    if params is None:
-        return None, None
-    if not isinstance(params, dict):
-        return None, {"code": -32602, "message": "params must be an object"}
-    meta = params.get("_meta")
-    if meta is None:
-        return None, None
-    if not isinstance(meta, dict):
-        return None, {"code": -32602, "message": "_meta must be an object"}
-    version = meta.get("io.modelcontextprotocol/protocolVersion")
-    if version is None and "io.modelcontextprotocol/clientCapabilities" not in meta:
-        # Legacy revisions may put progressToken or other metadata here without
-        # per-request protocol fields.
-        return None, None
-    if not isinstance(version, str) or not version:
-        return None, {
-            "code": -32602,
-            "message": "_meta.io.modelcontextprotocol/protocolVersion is required",
-        }
-    if not isinstance(meta.get("io.modelcontextprotocol/clientCapabilities"), dict):
-        return None, {
-            "code": -32602,
-            "message": "_meta.io.modelcontextprotocol/clientCapabilities is required",
-        }
-    if version != MODERN_PROTOCOL_VERSION:
-        return version, {"unsupported_version": True, "requested": version}
-    return version, None
-
-
-class MCPServer:
+class MCPServer(ProtocolServer):
     def __init__(self, client: FinanceClient | None = None):
         self.client = client or FinanceClient()
-        self.shutdown_requested = False
+        super().__init__(
+            TOOLS,
+            self._call_tool,
+            server_version=__version__,
+            tool_error=_tool_error,
+        )
 
-    def handle(self, message: dict) -> dict | None:
-        method = message.get("method")
-        request_id = message.get("id")
-        is_request = "id" in message
-        version, protocol_error = _request_protocol_version(message)
-        modern = version == MODERN_PROTOCOL_VERSION
-        if protocol_error is not None:
-            if protocol_error.get("unsupported_version"):
-                return _modern_rpc_error(request_id, protocol_error["requested"])
-            return _rpc_error(
-                request_id, protocol_error["code"], protocol_error["message"]
-            )
-
-        if method == "server/discover":
-            if version is None:
-                return _rpc_error(
-                    request_id, -32602, "modern request metadata is required"
-                )
-            return {
-                "jsonrpc": "2.0",
-                "id": request_id,
-                "result": _modern_result({
-                    "supportedVersions": [MODERN_PROTOCOL_VERSION],
-                    "capabilities": {"tools": {"listChanged": False}},
-                    "_meta": {
-                        "io.modelcontextprotocol/serverInfo": {
-                            "name": "finance-tracker",
-                            "version": __version__,
-                        }
-                    },
-                    "instructions": (
-                        "All Finance Tracker tools are read-only. Weekly data covers "
-                        "recorded operations; snapshot data is current as of its returned date."
-                    ),
-                    "ttlMs": 3_600_000,
-                    "cacheScope": "public",
-                }),
-            }
-        if method == "initialize":
-            requested = str((message.get("params") or {}).get("protocolVersion", ""))
-            if requested not in LEGACY_PROTOCOL_VERSIONS:
-                return _rpc_error(
-                    request_id,
-                    -32602,
-                    "unsupported legacy protocol version; supported legacy versions: "
-                    + ", ".join(sorted(LEGACY_PROTOCOL_VERSIONS)),
-                )
-            return {
-                "jsonrpc": "2.0",
-                "id": request_id,
-                "result": {
-                    "protocolVersion": requested,
-                    "capabilities": {"tools": {"listChanged": False}},
-                    "serverInfo": {"name": "finance-tracker", "version": __version__},
-                    "instructions": "All Finance Tracker tools are read-only. Weekly data covers recorded operations; snapshot data is current as of its returned date.",
-                },
-            }
-        if method in {"notifications/initialized", "notifications/cancelled"}:
-            return None
-        if method == "ping":
-            return {
-                "jsonrpc": "2.0",
-                "id": request_id,
-                "result": _modern_result({}) if modern else {},
-            } if is_request else None
-        if method == "shutdown":
-            self.shutdown_requested = True
-            return {
-                "jsonrpc": "2.0",
-                "id": request_id,
-                "result": _modern_result({}) if modern else None,
-            }
-        if method == "tools/list":
-            result = {"tools": TOOLS}
-            if modern:
-                result = _modern_result(result)
-            return {"jsonrpc": "2.0", "id": request_id, "result": result}
-        if method == "tools/call":
-            params = message.get("params") or {}
-            name = params.get("name")
-            if not isinstance(name, str):
-                return _rpc_error(request_id, -32602, "tool name is required")
-            if name not in {tool["name"] for tool in TOOLS}:
-                return _rpc_error(request_id, -32601, f"unknown tool: {name}")
-            arguments = params.get("arguments") or {}
-            if not isinstance(arguments, dict):
-                return _rpc_error(request_id, -32602, "tool arguments must be an object")
-            try:
-                result = _json_result(call_tool(name, arguments, self.client))
-            except Exception as exc:
-                result = _tool_error(exc)
-            if modern:
-                result = _modern_result(result)
-            return {"jsonrpc": "2.0", "id": request_id, "result": result}
-        if not is_request:
-            return None
-        return _rpc_error(request_id, -32601, f"method not found: {method}")
+    def _call_tool(self, name: str, arguments: dict) -> object:
+        return call_tool(name, arguments, self.client)
 
 
 def _configure_stdio_utf8() -> None:
