@@ -133,6 +133,10 @@ Finance Tracker предоставляет удалённый MCP-эндпоин
 Адрес production-сервиса: `https://worker-production-08a9.up.railway.app/mcp`
 (для своего окружения подставь `<домен>`).
 
+Подключение клиента по URL: адрес `https://<домен>/mcp`, заголовок
+`Authorization: Bearer <значение FINANCE_AGENT_TOKEN>`. Значение токена клиент
+берёт из своего окружения, в конфиг и файлы проекта его не записывай.
+
 - Запрос — `POST /mcp` с `Authorization: Bearer <FINANCE_AGENT_TOKEN>` и
   `Content-Type: application/json`. Тело — одно JSON-RPC-сообщение (объект);
   пакеты (массив) не поддерживаются.
@@ -161,7 +165,7 @@ Finance Tracker предоставляет удалённый MCP-эндпоин
 |---|---|---|
 | `finance_get_week` | `week_start` — необязательный понедельник `YYYY-MM-DD` | агрегаты недели по записанным операциям |
 | `finance_get_snapshot` | — | текущий денежный и долговой снимок на дату |
-| `finance_list_operations` | `date_from`, `date_to` (не более 31 дня), `type`, `category`, `needs_review`, `cursor` | страница до 40 активных операций |
+| `finance_list_operations` | `date_from`, `date_to` (обязательны, не более 31 дня), `type`, `category`, `needs_review`, `cursor` | страница до 40 активных операций |
 | `finance_list_categories` | — | `expense`, `income`, `archived_expense` |
 | `finance_get_operation` | `id`, `include_deleted` (по умолчанию `false`) | операция, аннотации карты, `links`, `deleted` |
 
@@ -176,10 +180,10 @@ Finance Tracker предоставляет удалённый MCP-эндпоин
 
 | Инструмент | `destructiveHint` | Вход и поведение |
 |---|---|---|
-| `finance_create_operation` | `false` | `type`, `amount` (строкой), `category`, `op_date`, `comment`, `account`, `transfer_direction`, `dry_run`, `allow_duplicate`. Валидация как в TMA. Если найден возможный дубль и `allow_duplicate` не `true`, ничего не создаётся: ответ `possible_duplicate` с `duplicate_id` и `duplicate`. Комментарий с `#кредитка_` идёт карточным путём и двигает долг карты. Новый расход отправляет уведомление о бюджете, как TMA. |
-| `finance_update_operation` | `false` | `id`, `changes` (минимум одно поле из `operation_patch`), необязательный `expected`, `dry_run`. Строже TMA: итоговая дата не в будущем, итоговая категория расхода/дохода активна. Расхождение `expected` с текущими значениями — `conflict` без изменений. |
+| `finance_create_operation` | `false` | обязательны `type` и `amount` (строкой); для расхода и дохода нужна `category`, для перевода — `transfer_direction`. Также `op_date`, `comment`, `account`, `transfer_direction`, `dry_run`, `allow_duplicate`. Валидация как в TMA. Если найден возможный дубль и `allow_duplicate` не `true`, ничего не создаётся: ответ `possible_duplicate` с `duplicate_id` и `duplicate`. Комментарий с `#кредитка_` идёт карточным путём и двигает долг карты. Новый расход отправляет уведомление о бюджете, как TMA. |
+| `finance_update_operation` | `false` | обязательны `id` и `changes` (минимум одно поле из `operation_patch`), необязательные `expected` и `dry_run`. Строже TMA: итоговая дата не в будущем; если меняются категория или тип, итоговая категория расхода/дохода должна быть активной. Расхождение `expected` с текущими значениями — `conflict` без изменений. |
 | `finance_confirm_operation` | `false` | `id`; снимает `needs_review`. Повтор безопасен. |
-| `finance_delete_operation` | `true` | `id`, `confirm`. Без `confirm: true` ничего не удаляет и возвращает `confirmation_required` с предпросмотром `operation` и `links`. С `true` — мягкое удаление; уже удалённая операция отвечает `deleted: true`, `already_deleted: true`. `links` предупреждают, что связанные долги или крипта могут требовать отдельной правки. |
+| `finance_delete_operation` | `true` | `id`, `confirm`. Без `confirm: true` ничего не удаляет и возвращает `confirmation_required` с предпросмотром `operation` (и `links`, если они есть). С `true` — мягкое удаление; уже удалённая операция отвечает `deleted: true`, `already_deleted: true`. `links` предупреждают, что связанные долги или крипта могут требовать отдельной правки. |
 | `finance_restore_operation` | `false` | `id`; восстанавливает мягко удалённую операцию. Активная отвечает `restored: false`, `already_active: true`. |
 
 `dry_run: true` у создания и правки выполняет валидацию и проверку дублей,
@@ -207,7 +211,7 @@ mcp_write tool=<имя> outcome=<ok|replayed|rejected|error> code=<код или
 `outcome` равен `ok` при успехе, `replayed` при повторе по ключу,
 `rejected` при ошибке инструмента, `error` при `internal_error`. `code` —
 код ошибки или `-`, `operation_id` — id операции или `-`, `key_hash` —
-первые 8 символов SHA-256 ключа идемпотентности. Токен, полный ключ, суммы,
+первые 8 символов SHA-256 ключа идемпотентности, или `-`, если ключ не передан или неверен. Токен, полный ключ, суммы,
 комментарии и заметки в лог не попадают.
 
 ### STDIO-мост
