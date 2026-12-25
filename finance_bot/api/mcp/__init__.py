@@ -40,6 +40,7 @@ from finance_bot.services import (
     mcp_debts,
     mcp_operations,
     mcp_personal_debts,
+    mcp_subscriptions,
 )
 
 logger = logging.getLogger(__name__)
@@ -84,6 +85,8 @@ _ALLOWED_ARGUMENTS = {
     "finance_get_balance_history": {"date_from", "date_to"},
     "finance_get_budget": {"week_start"},
     "finance_get_budget_settings": set(),
+    "finance_list_subscriptions": {"status"},
+    "finance_get_upcoming": set(),
 }
 
 _DEBT_MONEY_FIELDS = ("principal", "min_payment", "next_payment_amount")
@@ -362,6 +365,65 @@ async def _write_tool_result(name: str, arguments: dict, *, bot) -> dict:
         return await mcp_balance_budget.update_budget_settings(
             payload, idempotency_key=key, dry_run=dry_run
         )
+    if name == "finance_create_subscription":
+        dry_run = _bool_argument(arguments, "dry_run")
+        if "amount" in arguments and not isinstance(arguments["amount"], str):
+            raise ValueError("amount must be a string")
+        payload = {
+            field: arguments[field]
+            for field in (
+                "title", "amount", "period", "next_charge", "category",
+                "comment",
+            )
+            if field in arguments
+        }
+        return await mcp_subscriptions.create(
+            payload, idempotency_key=key, dry_run=dry_run
+        )
+    if name == "finance_update_subscription":
+        subscription_id = _require_id(arguments)
+        dry_run = _bool_argument(arguments, "dry_run")
+        changes = arguments.get("changes")
+        if not isinstance(changes, dict):
+            raise ValueError("changes must be an object")
+        if "amount" in changes and not isinstance(changes["amount"], str):
+            raise ValueError("amount must be a string")
+        expected = arguments.get("expected")
+        if expected is not None:
+            if not isinstance(expected, dict):
+                raise ValueError("expected must be an object")
+            if (
+                "amount" in expected
+                and not isinstance(expected["amount"], str)
+            ):
+                raise ValueError("amount must be a string")
+        return await mcp_subscriptions.update(
+            subscription_id,
+            changes,
+            idempotency_key=key,
+            expected=expected,
+            dry_run=dry_run,
+        )
+    if name == "finance_cancel_subscription":
+        subscription_id = _require_id(arguments)
+        dry_run = _bool_argument(arguments, "dry_run")
+        return await mcp_subscriptions.cancel(
+            subscription_id, idempotency_key=key, dry_run=dry_run
+        )
+    if name == "finance_charge_subscription":
+        subscription_id = _require_id(arguments)
+        confirmed = arguments.get("confirmed")
+        if not isinstance(confirmed, bool):
+            raise ValueError("confirmed должен быть логическим значением")
+        dry_run = _bool_argument(arguments, "dry_run")
+        return await mcp_subscriptions.charge(
+            subscription_id,
+            confirmed=confirmed,
+            op_date=arguments.get("op_date"),
+            idempotency_key=key,
+            dry_run=dry_run,
+            bot=bot,
+        )
 
     op_id = _require_id(arguments)
     if name == "finance_update_operation":
@@ -431,6 +493,12 @@ DEBT_WRITE_TOOLS = {
     "finance_set_debt_archived",
     "finance_pay_debt",
 }
+SUBSCRIPTION_WRITE_TOOLS = {
+    "finance_create_subscription",
+    "finance_update_subscription",
+    "finance_cancel_subscription",
+    "finance_charge_subscription",
+}
 
 
 def _valid_entity_id(value: object) -> int | None:
@@ -460,6 +528,17 @@ def _audit_write(name: str, arguments: dict, result: dict) -> None:
     else:
         code = "-"
         outcome = "replayed" if result.get("replayed") is True else "ok"
+    if name in SUBSCRIPTION_WRITE_TOOLS:
+        op_id = _valid_entity_id(result.get("operation_id"))
+        logger.info(
+            "mcp_write tool=%s outcome=%s code=%s operation_id=%s key_hash=%s",
+            name,
+            outcome,
+            code,
+            op_id if op_id is not None else "-",
+            _key_hash(arguments),
+        )
+        return
     if name in PERSONAL_DEBT_WRITE_TOOLS or name in DEBT_WRITE_TOOLS:
         logger.info(
             "mcp_write tool=%s outcome=%s code=%s operation_id=- entity_id=%s "
@@ -557,6 +636,15 @@ async def _call_tool(name: str, arguments: dict, *, bot=None) -> dict:
         return await mcp_balance_budget.get_budget(arguments.get("week_start"))
     if name == "finance_get_budget_settings":
         return await mcp_balance_budget.get_settings()
+    if name == "finance_list_subscriptions":
+        status = arguments.get("status")
+        if status is None:
+            status = "active"
+        if not isinstance(status, str) or status not in {"active", "cancelled"}:
+            raise ValueError("неизвестный статус подписки")
+        return await mcp_subscriptions.list_subscriptions(status)
+    if name == "finance_get_upcoming":
+        return await mcp_subscriptions.get_upcoming()
 
     type_ = arguments.get("type")
     category = arguments.get("category")

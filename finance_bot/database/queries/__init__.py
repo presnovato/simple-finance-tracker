@@ -95,6 +95,7 @@ from .settings import (
 from .subscriptions import (
     cancel_subscription,
     charge_subscription,
+    find_subscription_charge_operation,
     get_subscription,
     insert_subscription,
     list_subscriptions,
@@ -159,6 +160,7 @@ __all__ = [
     "expenses_by_day",
     "find_possible_duplicates",
     "find_credit_card",
+    "find_subscription_charge_operation",
     "from_cents",
     "get_by_tg_message_id",
     "get_capture_file",

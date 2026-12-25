@@ -10,7 +10,7 @@ from decimal import Decimal
 from finance_bot.core.subscriptions import next_charge_after
 from finance_bot.database.connection import get_pool
 
-from ._common import _db_value, _row, _rows, to_cents
+from ._common import _db_value, _row, _rows, _transaction, to_cents
 
 # --- подписки -------------------------------------------------------------
 
@@ -110,6 +110,22 @@ async def cancel_subscription(subscription_id: int) -> dict | None:
     return _row(row) if row else None
 
 
+async def find_subscription_charge_operation(
+    subscription_id: int, charge_date: date
+) -> int | None:
+    row = await get_pool().fetchrow(
+        """
+        SELECT id FROM operations
+        WHERE subscription_id = ? AND op_date = ?
+          AND deleted_at IS NULL
+        ORDER BY id DESC LIMIT 1
+        """,
+        subscription_id,
+        charge_date.isoformat(),
+    )
+    return row["id"] if row else None
+
+
 async def charge_subscription(
     subscription_id: int,
     *,
@@ -124,7 +140,7 @@ async def charge_subscription(
     """
     pool = get_pool()
     async with pool.acquire() as conn:
-        async with conn.transaction():
+        async with _transaction(conn):
             raw = await conn.fetchrow(
                 "SELECT * FROM subscriptions WHERE id = ? AND status = 'active'",
                 subscription_id,
@@ -150,18 +166,11 @@ async def charge_subscription(
             operation_id: int | None = None
             operation_created = False
             if confirmed:
-                duplicate = await conn.fetchrow(
-                    """
-                    SELECT id FROM operations
-                    WHERE subscription_id = ? AND op_date = ?
-                      AND deleted_at IS NULL
-                    ORDER BY id DESC LIMIT 1
-                    """,
-                    subscription_id,
-                    charge_date.isoformat(),
+                duplicate_id = await find_subscription_charge_operation(
+                    subscription_id, charge_date
                 )
-                if duplicate is not None:
-                    operation_id = duplicate["id"]
+                if duplicate_id is not None:
+                    operation_id = duplicate_id
                 else:
                     operation = await conn.fetchrow(
                         """

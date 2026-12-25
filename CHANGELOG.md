@@ -38,6 +38,13 @@
   остатка денег; правка настроек бюджета проверяет категории как TMA; повтор с
   тем же ключом не пишет повторно; чтение текущей недели может создать её
   бюджетный снимок, как `GET /api/budget`.
+- Подписки и ближайшие платежи через MCP: `finance_list_subscriptions`,
+  `finance_get_upcoming`, `finance_create_subscription`,
+  `finance_update_subscription`, `finance_cancel_subscription` и
+  `finance_charge_subscription`. Списание с `confirmed: true` создаёт расход
+  «Подписки» и меняет остаток денег, с `confirmed: false` расход не создаётся;
+  повтор с тем же ключом не списывает второй раз, отмена не удаляет подписку
+  физически, возобновление сдвигает дату вперёд как TMA.
 
 ### Безопасность
 

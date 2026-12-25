@@ -35,6 +35,8 @@ READ_NAMES = [
     "finance_get_balance_history",
     "finance_get_budget",
     "finance_get_budget_settings",
+    "finance_list_subscriptions",
+    "finance_get_upcoming",
 ]
 WRITE_NAMES = [
     "finance_create_operation",
@@ -53,6 +55,10 @@ WRITE_NAMES = [
     "finance_pay_debt",
     "finance_set_balance_anchor",
     "finance_update_budget_settings",
+    "finance_create_subscription",
+    "finance_update_subscription",
+    "finance_cancel_subscription",
+    "finance_charge_subscription",
 ]
 
 

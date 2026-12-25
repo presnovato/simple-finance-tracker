@@ -257,6 +257,39 @@ READ_TOOLS = [
         "inputSchema": {"type": "object", "additionalProperties": False},
         "annotations": {"readOnlyHint": True, "destructiveHint": False},
     },
+    {
+        "name": "finance_list_subscriptions",
+        "description": (
+            "List subscriptions like GET /api/subscriptions. status defaults to "
+            "active; cancelled returns the archive with no summary. Active "
+            "responses include per-item due flags, monthly_cost, yearly_cost, "
+            "month_expenses, share_percent and upcoming charges. Does not write "
+            "anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "enum": ["active", "cancelled"],
+                    "description": "Optional subscription status filter; defaults to active.",
+                },
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False},
+    },
+    {
+        "name": "finance_get_upcoming",
+        "description": (
+            "Read upcoming subscription and debt payments for the next 7 days "
+            "like GET /api/upcoming, with date_from, date_to, items (kind, id, "
+            "name, amount, date) and errors for unavailable sources. Does not "
+            "write anything."
+        ),
+        "inputSchema": {"type": "object", "additionalProperties": False},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False},
+    },
 ]
 
 _IDEMPOTENCY_KEY_SCHEMA = {
@@ -375,6 +408,38 @@ _DEBT_PATCH_PROPERTIES = {
     "status": {
         "type": "string",
         "enum": ["active", "closed"],
+    },
+}
+
+_SUBSCRIPTION_PATCH_PROPERTIES = {
+    "title": {
+        "type": "string",
+        "description": "Subscription title, up to 160 characters.",
+    },
+    "amount": {
+        "type": "string",
+        "description": "Non-negative money amount as a string, e.g. \"899.00\".",
+    },
+    "period": {
+        "type": "string",
+        "enum": ["monthly", "yearly"],
+    },
+    "next_charge": {
+        "type": "string",
+        "format": "date",
+        "description": "Next charge date in YYYY-MM-DD format.",
+    },
+    "category": {
+        "type": ["string", "null"],
+        "description": "Optional category, up to 120 characters.",
+    },
+    "comment": {
+        "type": ["string", "null"],
+        "description": "Optional free text up to 500 characters.",
+    },
+    "status": {
+        "type": "string",
+        "enum": ["active", "cancelled"],
     },
 }
 
@@ -1123,6 +1188,177 @@ WRITE_TOOLS = [
                 "dry_run": _DRY_RUN_SCHEMA,
             },
             "required": ["idempotency_key", "overall_limit"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_create_subscription",
+        "description": (
+            "Create a subscription with the same validation as the Telegram Mini "
+            "App. Requires idempotency_key, title, amount as a money string, "
+            "period monthly or yearly, and next_charge in YYYY-MM-DD format. "
+            "Does not create any operation and does not change the cash balance; "
+            "charging is a separate finance_charge_subscription call. dry_run "
+            "true validates and previews without writing anything or storing the "
+            "key."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "title": {
+                    "type": "string",
+                    "description": "Subscription title, up to 160 characters.",
+                },
+                "amount": {
+                    "type": "string",
+                    "description": "Non-negative money amount as a string, e.g. \"899.00\".",
+                },
+                "period": {
+                    "type": "string",
+                    "enum": ["monthly", "yearly"],
+                },
+                "next_charge": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Next charge date in YYYY-MM-DD format.",
+                },
+                "category": {
+                    "type": ["string", "null"],
+                    "description": "Optional category, up to 120 characters.",
+                },
+                "comment": {
+                    "type": ["string", "null"],
+                    "description": "Optional free text up to 500 characters.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": [
+                "idempotency_key", "title", "amount", "period", "next_charge",
+            ],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_update_subscription",
+        "description": (
+            "Update a subscription by id. Requires idempotency_key and changes "
+            "with at least one of title, amount, period, next_charge, category, "
+            "comment, status. Restoring a cancelled subscription to active shifts "
+            "next_charge forward to a future date as in the Mini App. If expected "
+            "is given, every listed field must match the current value or "
+            "conflict is returned without changes. Does not create operations "
+            "and does not change the cash balance. dry_run true shows the "
+            "subscription before and after without writing anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Subscription id.",
+                },
+                "changes": {
+                    "type": "object",
+                    "properties": _SUBSCRIPTION_PATCH_PROPERTIES,
+                    "minProperties": 1,
+                    "additionalProperties": False,
+                },
+                "expected": {
+                    "type": ["object", "null"],
+                    "properties": _SUBSCRIPTION_PATCH_PROPERTIES,
+                    "additionalProperties": False,
+                    "description": "Optional current values that must match before updating.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": ["idempotency_key", "id", "changes"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_cancel_subscription",
+        "description": (
+            "Cancel a subscription by id by moving it to status cancelled; it is "
+            "not physically deleted and can be restored with "
+            "finance_update_subscription. Requires idempotency_key. Cancelling an "
+            "already cancelled subscription succeeds with already_cancelled true; "
+            "unknown ids return not_found. Does not create operations and does "
+            "not change the cash balance. dry_run true shows before and after "
+            "without writing anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Subscription id.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": ["idempotency_key", "id"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_charge_subscription",
+        "description": (
+            "Confirm or skip the next charge of a subscription by id. Requires "
+            "idempotency_key and confirmed (boolean). With confirmed true a "
+            "Подписки expense is created for op_date (or the subscription "
+            "next_charge date when omitted) and the cash balance changes, unless "
+            "such an expense for that subscription and date already exists; the "
+            "next_charge date shifts forward in both cases. With confirmed false "
+            "no expense is created and the next_charge date shifts forward. The "
+            "same idempotency_key with the same arguments replays the stored "
+            "result without a second charge or date shift. dry_run true shows "
+            "before, after and the expense preview without writing anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Subscription id.",
+                },
+                "confirmed": {
+                    "type": "boolean",
+                    "description": "Required. True records the charge expense; false skips it without an expense.",
+                },
+                "op_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Charge date in YYYY-MM-DD format; defaults to the subscription next_charge date.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": ["idempotency_key", "id", "confirmed"],
             "additionalProperties": False,
         },
         "annotations": {

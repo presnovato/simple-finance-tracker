@@ -37,6 +37,8 @@ READ_NAMES = [
     "finance_get_balance_history",
     "finance_get_budget",
     "finance_get_budget_settings",
+    "finance_list_subscriptions",
+    "finance_get_upcoming",
 ]
 WRITE_NAMES = [
     "finance_create_operation",
@@ -55,6 +57,10 @@ WRITE_NAMES = [
     "finance_pay_debt",
     "finance_set_balance_anchor",
     "finance_update_budget_settings",
+    "finance_create_subscription",
+    "finance_update_subscription",
+    "finance_cancel_subscription",
+    "finance_charge_subscription",
 ]
 
 
@@ -316,11 +322,17 @@ async def test_stdio_proxies_debt_reads_and_writes(sqlite_database, monkeypatch)
             "finance_get_balance_history",
             "finance_get_budget",
             "finance_get_budget_settings",
+            "finance_list_subscriptions",
+            "finance_get_upcoming",
             "finance_create_debt",
             "finance_update_debt",
             "finance_adjust_debt_balance",
             "finance_set_debt_archived",
             "finance_pay_debt",
+            "finance_create_subscription",
+            "finance_update_subscription",
+            "finance_cancel_subscription",
+            "finance_charge_subscription",
         ):
             assert name in names
 

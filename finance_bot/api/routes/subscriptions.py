@@ -19,13 +19,10 @@ from finance_bot.services import budget as budget_service
 from ._common import _error
 
 
-async def subscriptions(request: web.Request) -> web.Response:
-    status = request.query.get("status") or "active"
-    if status not in {"active", "cancelled"}:
-        return _error("неизвестный статус подписки")
+async def subscriptions_payload(status: str, today=None) -> dict:
     rows = await queries.list_subscriptions(status)
     if status == "cancelled":
-        return web.json_response({
+        return {
             "items": [
                 schemas.subscription_json(row, due=False) for row in rows
             ],
@@ -34,15 +31,15 @@ async def subscriptions(request: web.Request) -> web.Response:
             "month_expenses": None,
             "share_percent": None,
             "upcoming": [],
-        })
+        }
 
-    today = effective_today()
+    today = today or effective_today()
     due_ids = {row["id"] for row in due_subscriptions(rows, today)}
     month_start, month_end = month_bounds(today)
     month_total = await queries.totals(month_start, min(month_end, today))
     monthly = monthly_cost(rows)
     share = share_of_expenses(monthly, month_total["expense"])
-    return web.json_response({
+    return {
         "items": [
             schemas.subscription_json(row, due=row["id"] in due_ids)
             for row in rows
@@ -60,7 +57,14 @@ async def subscriptions(request: web.Request) -> web.Response:
             }
             for charge in upcoming_charges(rows, today)
         ],
-    })
+    }
+
+
+async def subscriptions(request: web.Request) -> web.Response:
+    status = request.query.get("status") or "active"
+    if status not in {"active", "cancelled"}:
+        return _error("неизвестный статус подписки")
+    return web.json_response(await subscriptions_payload(status))
 
 
 async def create_subscription(request: web.Request) -> web.Response:
