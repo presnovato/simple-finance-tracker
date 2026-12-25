@@ -1,19 +1,18 @@
 # Changelog
 
-## [Unreleased]
+## [1.3.0] — 2026-12-25 — Полноценный MCP-сервер
 
 ### Добавлено
 
-- Полноценный MCP: удалённый `POST /mcp` (Streamable HTTP, без сессий и SSE)
-  с пятью инструментами чтения и пятью инструментами записи операций;
-  STDIO-мост `python -m finance_mcp` проксирует `tools/list` и `tools/call`
+- Удалённый MCP-сервер `POST /mcp` (Streamable HTTP, без сессий и SSE) и
+  STDIO-мост `python -m finance_mcp`, проксирующий `tools/list` и `tools/call`
   на `/mcp`.
+- Чтение категорий и операций: `finance_list_categories` и
+  `finance_get_operation`.
 - Запись операций через MCP: создание, правка, подтверждение, мягкое удаление
   и восстановление. Каждый вызов требует `idempotency_key`, поддерживает
   проверку возможных дублей, `dry_run` для создания и правки и пишет аудит
   `mcp_write` в лог.
-- Новые инструменты чтения MCP: `finance_list_categories` и
-  `finance_get_operation`.
 - Личные долги через MCP: `finance_list_personal_debts`,
   `finance_get_personal_debt`, `finance_create_personal_debt`,
   `finance_update_personal_debt`, `finance_set_personal_debt_archived` и
