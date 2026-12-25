@@ -15,6 +15,7 @@ from finance_bot.api.auth import (AUTHENTICATOR_KEY, Authenticator,
                                   TelegramInitDataAuthenticator, auth_middleware,
                                   default_authenticator)
 from finance_bot.api.context import BUDGET_BOT_KEY
+from finance_bot.api.mcp import register as register_mcp
 from finance_bot.api.routes import setup_routes
 from finance_bot.config import RAILWAY_ENV_VARS
 from finance_bot.database import connection
@@ -138,6 +139,7 @@ def create_app(
     app[BUDGET_BOT_KEY] = bot
     app.router.add_get("/health", health)
     setup_routes(app)
+    register_mcp(app)
     assets = TMA_DIST / "assets"
     if assets.exists():
         app.router.add_static("/assets", assets, append_version=False)

@@ -13,8 +13,22 @@ logger = logging.getLogger(__name__)
 
 BOT_TOKEN: str = os.getenv("BOT_TOKEN", "")
 ALLOWED_USER_ID: int = int(os.getenv("ALLOWED_USER_ID", "0"))
-# Отдельный credential для read-only MCP-маршрутов. Никогда не совпадает с BOT_TOKEN.
+# Отдельный credential для MCP (/mcp) и read-only маршрутов интеграции. Никогда не совпадает с BOT_TOKEN.
 FINANCE_AGENT_TOKEN: str = (os.getenv("FINANCE_AGENT_TOKEN", "") or "").strip()
+# Удалённый MCP-эндпоинт /mcp: 0 выключает маршрут (404), по умолчанию включён.
+FINANCE_MCP_HTTP_ENABLED: bool = (
+    os.getenv("FINANCE_MCP_HTTP_ENABLED", "1").strip() != "0"
+)
+# Запись через MCP: по умолчанию выключена, 1 включает инструменты записи.
+FINANCE_MCP_WRITE_ENABLED: bool = (
+    os.getenv("FINANCE_MCP_WRITE_ENABLED", "0").strip() == "1"
+)
+# Разрешённые Origin для браузерных MCP-клиентов; пусто — только запросы без Origin.
+FINANCE_MCP_ALLOWED_ORIGINS: tuple[str, ...] = tuple(
+    origin.strip()
+    for origin in os.getenv("FINANCE_MCP_ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+)
 
 
 def _sqlite_path(value: str) -> str:

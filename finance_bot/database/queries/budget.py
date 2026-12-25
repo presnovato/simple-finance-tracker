@@ -9,7 +9,7 @@ from decimal import Decimal
 
 from finance_bot.database.connection import get_pool
 
-from ._common import _row, to_cents
+from ._common import _row, _transaction, to_cents
 
 # --- недельный бюджет ----------------------------------------------------
 
@@ -47,7 +47,7 @@ async def save_weekly_budget_settings(
     """Атомарно обновляет шаблон и snapshot текущей недели."""
     pool = get_pool()
     async with pool.acquire() as conn:
-        async with conn.transaction():
+        async with _transaction(conn):
             await conn.execute(
                 """
                 INSERT INTO weekly_budget_template (id, overall_limit)

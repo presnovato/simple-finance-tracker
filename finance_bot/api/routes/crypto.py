@@ -10,14 +10,18 @@ from finance_bot.services import crypto as crypto_service
 from ._common import _error
 
 
-async def crypto(request: web.Request) -> web.Response:
+async def crypto_payload() -> dict:
     holdings = await queries.list_crypto_holdings()
     transactions = await queries.list_crypto_transactions()
-    return web.json_response({
+    return {
         "items": [schemas.crypto_holding_json(row) for row in holdings],
         "transactions": [schemas.crypto_transaction_json(row) for row in transactions],
         "overview_visible": await crypto_service.is_overview_visible(),
-    })
+    }
+
+
+async def crypto(_: web.Request) -> web.Response:
+    return web.json_response(await crypto_payload())
 
 
 async def crypto_overview_visibility(request: web.Request) -> web.Response:

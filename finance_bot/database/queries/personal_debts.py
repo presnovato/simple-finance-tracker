@@ -9,7 +9,7 @@ from decimal import Decimal
 
 from finance_bot.database.connection import get_pool
 
-from ._common import _date_value, _db_value, _row, _rows, to_cents
+from ._common import _date_value, _db_value, _row, _rows, _transaction, to_cents
 from .debts import DebtPaymentError
 
 # --- личные долги ---------------------------------------------------------
@@ -63,7 +63,7 @@ async def set_personal_debt_archived(
 async def delete_personal_debt(personal_debt_id: int) -> bool:
     pool = get_pool()
     async with pool.acquire() as conn:
-        async with conn.transaction():
+        async with _transaction(conn):
             row = await conn.fetchrow(
                 "SELECT COUNT(*) AS count FROM personal_debt_payments "
                 "WHERE personal_debt_id = ?",
@@ -162,7 +162,7 @@ async def record_personal_debt_payment(
 ) -> dict | None:
     pool = get_pool()
     async with pool.acquire() as conn:
-        async with conn.transaction():
+        async with _transaction(conn):
             duplicate = await conn.fetchrow(
                 """
                 SELECT personal_debt_id FROM personal_debt_payments
@@ -231,7 +231,7 @@ async def create_personal_debt_payment(
     """Атомарно записывает возврат и при необходимости создаёт перевод."""
     pool = get_pool()
     async with pool.acquire() as conn:
-        async with conn.transaction():
+        async with _transaction(conn):
             if idempotency_key:
                 duplicate = await conn.fetchrow(
                     """

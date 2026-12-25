@@ -1,4 +1,4 @@
-"""Dependency-free STDIO MCP bridge to the owner-only Finance Tracker API."""
+"""Dependency-free STDIO MCP bridge to the owner-only Finance Tracker MCP endpoint."""
 
 from __future__ import annotations
 
@@ -15,69 +15,22 @@ from urllib.parse import urlencode, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from . import __version__
+from finance_bot.mcp_protocol import (
+    LEGACY_PROTOCOL_VERSIONS as LEGACY_PROTOCOL_VERSIONS,
+    MODERN_PROTOCOL_VERSION as MODERN_PROTOCOL_VERSION,
+    MCPServer as ProtocolServer,
+    _json_result,
+    _rpc_error,
+)
+from finance_bot.mcp_tools import READ_TOOLS, WRITE_TOOLS
 
 logger = logging.getLogger(__name__)
 MAX_RESPONSE_BYTES = 1_048_576
 REQUEST_TIMEOUT_SECONDS = 15
-LEGACY_PROTOCOL_VERSIONS = {
-    "2024-11-05",
-    "2025-03-26",
-    "2025-06-18",
-    "2025-11-25",
-}
-MODERN_PROTOCOL_VERSION = "2026-07-28"
 
-TOOLS = [
-    {
-        "name": "finance_get_week",
-        "description": (
-            "Read recorded Finance Tracker totals for one Monday-to-Sunday week. "
-            "This does not confirm that every real-world transaction was recorded."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "week_start": {
-                    "type": "string",
-                    "format": "date",
-                    "description": "Optional Monday in YYYY-MM-DD format; defaults to the current finance week.",
-                }
-            },
-            "additionalProperties": False,
-        },
-        "annotations": {"readOnlyHint": True, "destructiveHint": False},
-    },
-    {
-        "name": "finance_get_snapshot",
-        "description": (
-            "Read current dated cash-anchor and debt snapshot. Missing or untracked "
-            "values remain null with an explanation."
-        ),
-        "inputSchema": {"type": "object", "additionalProperties": False},
-        "annotations": {"readOnlyHint": True, "destructiveHint": False},
-    },
-    {
-        "name": "finance_list_operations",
-        "description": (
-            "Read a page of recorded active operations for a date range of at most "
-            "31 days. Use only when weekly aggregates need investigation."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "date_from": {"type": "string", "format": "date"},
-                "date_to": {"type": "string", "format": "date"},
-                "type": {"type": "string", "enum": ["расход", "доход", "перевод"]},
-                "category": {"type": "string"},
-                "needs_review": {"type": "boolean"},
-                "cursor": {"type": "string"},
-            },
-            "required": ["date_from", "date_to"],
-            "additionalProperties": False,
-        },
-        "annotations": {"readOnlyHint": True, "destructiveHint": False},
-    },
-]
+TOOLS = READ_TOOLS
+_ALL_TOOL_NAMES = {tool["name"] for tool in READ_TOOLS + WRITE_TOOLS}
+_PROXY_METHODS = {"tools/list", "tools/call"}
 
 
 class FinanceAPIError(RuntimeError):
@@ -136,17 +89,7 @@ class FinanceClient:
             raise ValueError("FINANCE_API_URL must use HTTPS outside loopback development")
         return normalized
 
-    def request(self, path: str, *, params: dict[str, str] | None = None) -> object:
-        if not self.token:
-            raise FinanceAPIError(None, "integration_not_configured")
-        url = f"{self.base_url}{path}"
-        if params:
-            url = f"{url}?{urlencode(params)}"
-        request = Request(
-            url,
-            headers={"Authorization": f"Bearer {self.token}", "Accept": "application/json"},
-            method="GET",
-        )
+    def _send(self, request: Request) -> bytes:
         try:
             with build_opener(_NoRedirectHandler()).open(
                 request, timeout=REQUEST_TIMEOUT_SECONDS
@@ -175,10 +118,53 @@ class FinanceClient:
             raise FinanceTransportError("Finance Tracker API is unreachable") from exc
         if len(raw) > MAX_RESPONSE_BYTES:
             raise FinanceAPIError(None, "response_too_large")
+        return raw
+
+    def request(self, path: str, *, params: dict[str, str] | None = None) -> object:
+        if not self.token:
+            raise FinanceAPIError(None, "integration_not_configured")
+        url = f"{self.base_url}{path}"
+        if params:
+            url = f"{url}?{urlencode(params)}"
+        request = Request(
+            url,
+            headers={"Authorization": f"Bearer {self.token}", "Accept": "application/json"},
+            method="GET",
+        )
+        raw = self._send(request)
         try:
             return json.loads(raw.decode("utf-8")) if raw else {}
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise FinanceAPIError(None, "invalid_api_response") from exc
+
+    def mcp_post(self, message: dict) -> dict:
+        if not self.token:
+            raise FinanceAPIError(None, "integration_not_configured")
+        request = Request(
+            f"{self.base_url}/mcp",
+            data=json.dumps(message, ensure_ascii=False).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            raw = self._send(request)
+        except FinanceAPIError as exc:
+            if exc.status == 404:
+                raise FinanceAPIError(404, "mcp_not_available") from exc
+            raise
+        if not raw:
+            raise FinanceAPIError(None, "invalid_mcp_response")
+        try:
+            response = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise FinanceAPIError(None, "invalid_mcp_response") from exc
+        if not isinstance(response, dict):
+            raise FinanceAPIError(None, "invalid_mcp_response")
+        return response
 
 
 def _parse_date(value: object, name: str) -> date:
@@ -246,18 +232,15 @@ def call_tool(name: str, arguments: dict, client: FinanceClient) -> object:
     return client.request("/api/integrations/finance/operations", params=params)
 
 
-def _json_result(value: object, *, is_error: bool = False) -> dict:
-    result = {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}]}
-    if isinstance(value, dict):
-        result["structuredContent"] = value
-    if is_error:
-        result["isError"] = True
-    return result
+def _api_error_code(detail: object) -> object:
+    if isinstance(detail, dict) and isinstance(detail.get("error"), str):
+        return detail["error"]
+    return detail
 
 
 def _tool_error(exc: Exception) -> dict:
     if isinstance(exc, FinanceAPIError):
-        value = {"error": exc.detail}
+        value = {"error": _api_error_code(exc.detail)}
         if exc.status is not None:
             value["status"] = exc.status
     elif isinstance(exc, FinanceTransportError):
@@ -270,162 +253,95 @@ def _tool_error(exc: Exception) -> dict:
     return _json_result(value, is_error=True)
 
 
-def _rpc_error(request_id: object, code: int, message: str) -> dict:
-    return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
+def _proxy_list_error(
+    request_id: object, exc: FinanceAPIError | FinanceTransportError
+) -> dict:
+    if isinstance(exc, FinanceTransportError):
+        return _rpc_error(request_id, -32603, "finance_api_unreachable")
+    code = _api_error_code(exc.detail)
+    message = code if isinstance(code, str) else "invalid_mcp_response"
+    error = {"code": -32603, "message": message}
+    if exc.status is not None:
+        error["data"] = {"status": exc.status}
+    return {"jsonrpc": "2.0", "id": request_id, "error": error}
 
 
-def _modern_rpc_error(request_id: object, requested: str) -> dict:
-    return {
-        "jsonrpc": "2.0",
-        "id": request_id,
-        "error": {
-            "code": -32022,
-            "message": "Unsupported protocol version",
-            "data": {
-                "supported": [MODERN_PROTOCOL_VERSION],
-                "requested": requested,
-            },
-        },
-    }
-
-
-def _modern_result(result: dict) -> dict:
-    return {"resultType": "complete", **result}
-
-
-def _request_protocol_version(message: dict) -> tuple[str | None, dict | None]:
-    params = message.get("params")
-    if params is None:
-        return None, None
-    if not isinstance(params, dict):
-        return None, {"code": -32602, "message": "params must be an object"}
-    meta = params.get("_meta")
-    if meta is None:
-        return None, None
-    if not isinstance(meta, dict):
-        return None, {"code": -32602, "message": "_meta must be an object"}
-    version = meta.get("io.modelcontextprotocol/protocolVersion")
-    if version is None and "io.modelcontextprotocol/clientCapabilities" not in meta:
-        # Legacy revisions may put progressToken or other metadata here without
-        # per-request protocol fields.
-        return None, None
-    if not isinstance(version, str) or not version:
-        return None, {
-            "code": -32602,
-            "message": "_meta.io.modelcontextprotocol/protocolVersion is required",
-        }
-    if not isinstance(meta.get("io.modelcontextprotocol/clientCapabilities"), dict):
-        return None, {
-            "code": -32602,
-            "message": "_meta.io.modelcontextprotocol/clientCapabilities is required",
-        }
-    if version != MODERN_PROTOCOL_VERSION:
-        return version, {"unsupported_version": True, "requested": version}
-    return version, None
-
-
-class MCPServer:
+class MCPServer(ProtocolServer):
     def __init__(self, client: FinanceClient | None = None):
         self.client = client or FinanceClient()
-        self.shutdown_requested = False
+        super().__init__(
+            READ_TOOLS,
+            self._call_tool,
+            server_version=__version__,
+            tool_error=_tool_error,
+            tool_names=_ALL_TOOL_NAMES,
+        )
+
+    def _supports_mcp_post(self) -> bool:
+        return callable(getattr(self.client, "mcp_post", None))
+
+    def _proxy_tools_list(self) -> bool:
+        return self._supports_mcp_post() and bool(getattr(self.client, "token", ""))
+
+    def _call_tool(self, name: str, arguments: dict) -> object:
+        return call_tool(name, arguments, self.client)
+
+    def _log_proxy_failure(self, exc: FinanceAPIError | FinanceTransportError) -> None:
+        if isinstance(exc, FinanceTransportError):
+            logger.warning("Finance MCP proxy transport failure")
+        elif exc.status is not None:
+            logger.warning("Finance MCP proxy HTTP error status=%s", exc.status)
+
+    def _proxy_failure(
+        self,
+        exc: FinanceAPIError | FinanceTransportError,
+        request_id: object,
+        modern: bool,
+        *,
+        is_tool: bool,
+    ) -> dict:
+        self._log_proxy_failure(exc)
+        if is_tool:
+            return self._tool_response(request_id, modern, _tool_error(exc))
+        return _proxy_list_error(request_id, exc)
+
+    def _proxy(
+        self, message: dict, request_id: object, modern: bool, *, is_tool: bool
+    ) -> dict:
+        try:
+            response = self.client.mcp_post(message)
+        except (FinanceAPIError, FinanceTransportError) as exc:
+            return self._proxy_failure(exc, request_id, modern, is_tool=is_tool)
+        if not isinstance(response, dict):
+            return self._proxy_failure(
+                FinanceAPIError(None, "invalid_mcp_response"),
+                request_id,
+                modern,
+                is_tool=is_tool,
+            )
+        return response
 
     def handle(self, message: dict) -> dict | None:
-        method = message.get("method")
-        request_id = message.get("id")
-        is_request = "id" in message
-        version, protocol_error = _request_protocol_version(message)
-        modern = version == MODERN_PROTOCOL_VERSION
-        if protocol_error is not None:
-            if protocol_error.get("unsupported_version"):
-                return _modern_rpc_error(request_id, protocol_error["requested"])
-            return _rpc_error(
-                request_id, protocol_error["code"], protocol_error["message"]
-            )
-
-        if method == "server/discover":
-            if version is None:
-                return _rpc_error(
-                    request_id, -32602, "modern request metadata is required"
-                )
-            return {
-                "jsonrpc": "2.0",
-                "id": request_id,
-                "result": _modern_result({
-                    "supportedVersions": [MODERN_PROTOCOL_VERSION],
-                    "capabilities": {"tools": {"listChanged": False}},
-                    "_meta": {
-                        "io.modelcontextprotocol/serverInfo": {
-                            "name": "finance-tracker",
-                            "version": __version__,
-                        }
-                    },
-                    "instructions": (
-                        "All Finance Tracker tools are read-only. Weekly data covers "
-                        "recorded operations; snapshot data is current as of its returned date."
-                    ),
-                    "ttlMs": 3_600_000,
-                    "cacheScope": "public",
-                }),
-            }
-        if method == "initialize":
-            requested = str((message.get("params") or {}).get("protocolVersion", ""))
-            if requested not in LEGACY_PROTOCOL_VERSIONS:
-                return _rpc_error(
-                    request_id,
-                    -32602,
-                    "unsupported legacy protocol version; supported legacy versions: "
-                    + ", ".join(sorted(LEGACY_PROTOCOL_VERSIONS)),
-                )
-            return {
-                "jsonrpc": "2.0",
-                "id": request_id,
-                "result": {
-                    "protocolVersion": requested,
-                    "capabilities": {"tools": {"listChanged": False}},
-                    "serverInfo": {"name": "finance-tracker", "version": __version__},
-                    "instructions": "All Finance Tracker tools are read-only. Weekly data covers recorded operations; snapshot data is current as of its returned date.",
-                },
-            }
-        if method in {"notifications/initialized", "notifications/cancelled"}:
-            return None
-        if method == "ping":
-            return {
-                "jsonrpc": "2.0",
-                "id": request_id,
-                "result": _modern_result({}) if modern else {},
-            } if is_request else None
-        if method == "shutdown":
-            self.shutdown_requested = True
-            return {
-                "jsonrpc": "2.0",
-                "id": request_id,
-                "result": _modern_result({}) if modern else None,
-            }
-        if method == "tools/list":
-            result = {"tools": TOOLS}
-            if modern:
-                result = _modern_result(result)
-            return {"jsonrpc": "2.0", "id": request_id, "result": result}
-        if method == "tools/call":
-            params = message.get("params") or {}
-            name = params.get("name")
-            if not isinstance(name, str):
-                return _rpc_error(request_id, -32602, "tool name is required")
-            if name not in {tool["name"] for tool in TOOLS}:
-                return _rpc_error(request_id, -32601, f"unknown tool: {name}")
-            arguments = params.get("arguments") or {}
-            if not isinstance(arguments, dict):
-                return _rpc_error(request_id, -32602, "tool arguments must be an object")
-            try:
-                result = _json_result(call_tool(name, arguments, self.client))
-            except Exception as exc:
-                result = _tool_error(exc)
-            if modern:
-                result = _modern_result(result)
-            return {"jsonrpc": "2.0", "id": request_id, "result": result}
-        if not is_request:
-            return None
-        return _rpc_error(request_id, -32601, f"method not found: {method}")
+        if (
+            isinstance(message, dict)
+            and message.get("method") in _PROXY_METHODS
+            and self._supports_mcp_post()
+        ):
+            prepared = self._prepare(message)
+            if isinstance(prepared, tuple):
+                request_id, _name, _arguments, modern = prepared
+                if "id" not in message:
+                    return None
+                return self._proxy(message, request_id, modern, is_tool=True)
+            if (
+                message.get("method") == "tools/list"
+                and isinstance(prepared, dict)
+                and "error" not in prepared
+                and self._proxy_tools_list()
+            ):
+                return self._proxy(message, prepared.get("id"), False, is_tool=False)
+            return prepared
+        return super().handle(message)
 
 
 def _configure_stdio_utf8() -> None:

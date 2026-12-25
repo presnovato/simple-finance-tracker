@@ -1,5 +1,6 @@
 """Сводка за период."""
 
+from datetime import date
 from decimal import Decimal
 
 from aiohttp import web
@@ -19,21 +20,21 @@ from finance_bot.services import balance as balance_service
 from ._common import _error
 
 
-async def summary(request: web.Request) -> web.Response:
+async def summary_payload(
+    month: object | None = None, *, today: date | None = None
+) -> dict:
+    today = today or effective_today()
     balance_snapshot = await balance_service.get_snapshot()
     start_ts = None
     if balance_snapshot is not None:
         start = balance_snapshot["anchor_date"]
-        end = effective_today()
+        end = today
         start_ts = balance_snapshot.get("anchor_ts")
         month = start.strftime("%Y-%m")
         period_mode = "anchor"
     else:
-        try:
-            month = request.query.get("month") or effective_today().strftime("%Y-%m")
-            start, end = parse_month(month)
-        except ValueError as exc:
-            return _error(str(exc))
+        month = month if month is not None else today.strftime("%Y-%m")
+        start, end = parse_month(month)
         period_mode = "month"
 
     if period_mode == "anchor":
@@ -70,7 +71,7 @@ async def summary(request: web.Request) -> web.Response:
         totals.get("transfer_in", Decimal("0")),
         totals.get("transfer_out", Decimal("0")),
     )
-    return web.json_response({
+    return {
         "month": month,
         "period_mode": period_mode,
         "period_start": start.isoformat(),
@@ -101,7 +102,18 @@ async def summary(request: web.Request) -> web.Response:
             {"category": row["category"], "total": schemas.money_string(row["total"])}
             for row in category_rows
         ],
-    })
+    }
+
+
+async def summary(request: web.Request) -> web.Response:
+    try:
+        payload = await summary_payload(
+            request.query.get("month") or None,
+            today=effective_today(),
+        )
+    except ValueError as exc:
+        return _error(str(exc))
+    return web.json_response(payload)
 
 
 def register(app: web.Application) -> None:

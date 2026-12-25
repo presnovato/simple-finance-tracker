@@ -44,52 +44,50 @@ def _mcp_iso_date(value: object) -> date:
     return parsed
 
 
-async def finance_week(request: web.Request) -> web.Response:
-    try:
-        today = effective_today()
-        current_start, _ = week_bounds(today)
-        raw_start = request.query.get("week_start")
-        week_start = _mcp_iso_date(raw_start) if raw_start else current_start
-        if week_start.weekday() != 0:
-            raise schemas.ValidationError("week_start должен быть понедельником")
-        if week_start > current_start:
-            raise schemas.ValidationError("нельзя запросить будущую неделю")
-    except (ValueError, schemas.ValidationError) as exc:
-        return _error(str(exc))
+async def mcp_week_result(raw_week_start: object | None) -> dict:
+    today = effective_today()
+    current_start, _ = week_bounds(today)
+    week_start = (
+        current_start if raw_week_start is None else _mcp_iso_date(raw_week_start)
+    )
+    if week_start.weekday() != 0:
+        raise schemas.ValidationError("week_start должен быть понедельником")
+    if week_start > current_start:
+        raise schemas.ValidationError("нельзя запросить будущую неделю")
     result = await weekly_sync_service.build_mcp_week(week_start, today=today)
-    return web.json_response(_mcp_json_value(result))
+    return _mcp_json_value(result)
 
 
-async def finance_snapshot(_: web.Request) -> web.Response:
+async def mcp_snapshot_result() -> dict:
     snapshot = await weekly_sync_service.build_finance_snapshot()
-    return web.json_response(_mcp_json_value(snapshot))
+    return _mcp_json_value(snapshot)
 
 
-async def finance_operations(request: web.Request) -> web.Response:
-    try:
-        date_from = _mcp_iso_date(request.query.get("date_from"))
-        date_to = _mcp_iso_date(request.query.get("date_to"))
-        if date_from > date_to:
-            raise schemas.ValidationError("date_from не может быть позже date_to")
-        if (date_to - date_from).days + 1 > 31:
-            raise schemas.ValidationError("период не может превышать 31 день")
-        type_ = request.query.get("type") or None
-        if type_ is not None and type_ not in OPERATION_TYPES:
-            raise schemas.ValidationError("неизвестный тип операции")
-        needs_review = schemas.query_bool(request.query.get("needs_review"))
-        before = schemas.decode_cursor(request.query["before"]) \
-            if request.query.get("before") else None
-        category = request.query.get("category") or None
-    except schemas.ValidationError as exc:
-        return _error(str(exc))
-
+async def mcp_operations_result(
+    *,
+    date_from: object,
+    date_to: object,
+    type_: object = None,
+    category: object = None,
+    needs_review: bool | None = None,
+    cursor: object = None,
+) -> dict:
+    parsed_from = _mcp_iso_date(date_from)
+    parsed_to = _mcp_iso_date(date_to)
+    if parsed_from > parsed_to:
+        raise schemas.ValidationError("date_from не может быть позже date_to")
+    if (parsed_to - parsed_from).days + 1 > 31:
+        raise schemas.ValidationError("период не может превышать 31 день")
+    if type_ is not None and type_ not in OPERATION_TYPES:
+        raise schemas.ValidationError("неизвестный тип операции")
+    before = schemas.decode_cursor(cursor) if cursor is not None else None
     rows = await queries.list_operations(
         before=before,
         category=category,
         type_=type_,
         needs_review=needs_review,
-        date_from=date_from,
-        date_to=date_to,
+        date_from=parsed_from,
+        date_to=parsed_to,
         limit=PAGE_SIZE + 1,
     )
     has_more = len(rows) > PAGE_SIZE
@@ -104,12 +102,39 @@ async def finance_operations(request: web.Request) -> web.Response:
         _mcp_json_value({key: row.get(key) for key in fields})
         for row in rows
     ]
-    return web.json_response({
-        "date_from": date_from.isoformat(),
-        "date_to": date_to.isoformat(),
+    return {
+        "date_from": parsed_from.isoformat(),
+        "date_to": parsed_to.isoformat(),
         "items": items,
         "next_cursor": next_cursor,
-    })
+    }
+
+
+async def finance_week(request: web.Request) -> web.Response:
+    try:
+        result = await mcp_week_result(request.query.get("week_start") or None)
+    except (ValueError, schemas.ValidationError) as exc:
+        return _error(str(exc))
+    return web.json_response(result)
+
+
+async def finance_snapshot(_: web.Request) -> web.Response:
+    return web.json_response(await mcp_snapshot_result())
+
+
+async def finance_operations(request: web.Request) -> web.Response:
+    try:
+        result = await mcp_operations_result(
+            date_from=request.query.get("date_from"),
+            date_to=request.query.get("date_to"),
+            type_=request.query.get("type") or None,
+            category=request.query.get("category") or None,
+            needs_review=schemas.query_bool(request.query.get("needs_review")),
+            cursor=request.query["before"] if request.query.get("before") else None,
+        )
+    except schemas.ValidationError as exc:
+        return _error(str(exc))
+    return web.json_response(result)
 
 
 def register(app: web.Application) -> None:

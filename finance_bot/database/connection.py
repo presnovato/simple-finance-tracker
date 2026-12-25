@@ -33,6 +33,10 @@ class SQLiteAdapter:
     def _owns_transaction(self) -> bool:
         return self._transaction_owner is asyncio.current_task()
 
+    @property
+    def in_transaction(self) -> bool:
+        return self._owns_transaction()
+
     @asynccontextmanager
     async def _access(self) -> AsyncIterator[None]:
         if self._owns_transaction():

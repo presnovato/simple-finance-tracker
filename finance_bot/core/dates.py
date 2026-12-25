@@ -1,5 +1,5 @@
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pytz
 
@@ -52,6 +52,10 @@ _DATE_PREFIX_RE = re.compile(
 
 def now_local() -> datetime:
     return datetime.now(TZ)
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def effective_today(moment: datetime | None = None) -> date:

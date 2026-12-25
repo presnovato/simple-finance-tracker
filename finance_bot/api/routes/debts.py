@@ -197,7 +197,7 @@ async def delete_debt(request: web.Request) -> web.Response:
     return web.json_response({"deleted": True})
 
 
-async def debts_summary(_: web.Request) -> web.Response:
+async def debts_summary_data() -> dict:
     debt_rows = await queries.list_debts()
     loans = [row for row in debt_rows if row.get("kind") != "credit_card"]
     cards = [row for row in debt_rows if row.get("kind") == "credit_card"]
@@ -219,7 +219,7 @@ async def debts_summary(_: web.Request) -> web.Response:
             and row["principal_amount"] > 0
         ],
     )
-    return web.json_response({
+    return {
         "total_principal": schemas.money_string(total_principal),
         "total_balance": schemas.money_string(total_balance),
         "card_balance": schemas.money_string(card_balance),
@@ -234,7 +234,11 @@ async def debts_summary(_: web.Request) -> web.Response:
              "balance": schemas.money_string(point["balance"])}
             for point in curve
         ],
-    })
+    }
+
+
+async def debts_summary(_: web.Request) -> web.Response:
+    return web.json_response(await debts_summary_data())
 
 
 def register(app: web.Application) -> None:

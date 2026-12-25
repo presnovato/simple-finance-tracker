@@ -11,7 +11,7 @@ from decimal import Decimal
 from finance_bot.core.debts import estimate_principal as estimate_debt_principal
 from finance_bot.database.connection import get_pool
 
-from ._common import _date_value, _db_value, _row, _rows, from_cents, to_cents
+from ._common import _date_value, _db_value, _row, _rows, _transaction, from_cents, to_cents
 
 def _advance_month(value: date, payment_day: int | None = None) -> date:
     """Сдвигает ежемесячную дату, не ломаясь на коротких месяцах."""
@@ -377,7 +377,7 @@ async def create_debt_payment(
     """Атомарно записывает платёж и известную часть, ушедшую в тело."""
     pool = get_pool()
     async with pool.acquire() as conn:
-        async with conn.transaction():
+        async with _transaction(conn):
             if idempotency_key:
                 duplicate = await conn.fetchrow(
                     """
@@ -523,7 +523,7 @@ async def adjust_debt_balance(
 ) -> dict | None:
     pool = get_pool()
     async with pool.acquire() as conn:
-        async with conn.transaction():
+        async with _transaction(conn):
             debt = await conn.fetchrow(
                 "SELECT id, principal, archived, kind FROM debts WHERE id = ?",
                 debt_id,

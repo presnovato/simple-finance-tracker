@@ -34,6 +34,7 @@ from .budget import (
 from .cards import card_annotations, find_credit_card, post_card_operation
 from .crypto import (
     delete_crypto_transaction,
+    get_crypto_transaction,
     insert_crypto_transaction,
     list_crypto_holdings,
     list_crypto_transactions,
@@ -55,6 +56,7 @@ from .debts import (
     set_debt_archived,
 )
 from .operations import (
+    complete_idempotency_response,
     create_pending_capture,
     delete_manual_capture_session,
     delete_operation,
@@ -70,6 +72,7 @@ from .operations import (
     insert_operation_once,
     purge_expired_idempotency,
     remember_capture_file,
+    reserve_idempotency_key,
     save_idempotent_response,
     save_manual_capture_session,
     set_tg_message_id,
@@ -93,6 +96,7 @@ from .settings import (
 from .subscriptions import (
     cancel_subscription,
     charge_subscription,
+    find_subscription_charge_operation,
     get_subscription,
     insert_subscription,
     list_subscriptions,
@@ -133,6 +137,7 @@ __all__ = [
     "charge_subscription",
     "claim_weekly_budget_notification",
     "claim_weekly_budget_notifications",
+    "complete_idempotency_response",
     "confirm_operation",
     "confirm_review_for_date",
     "create_debt_payment",
@@ -156,9 +161,11 @@ __all__ = [
     "expenses_by_day",
     "find_possible_duplicates",
     "find_credit_card",
+    "find_subscription_charge_operation",
     "from_cents",
     "get_by_tg_message_id",
     "get_capture_file",
+    "get_crypto_transaction",
     "get_debt",
     "get_idempotent_response",
     "get_manual_capture_session",
@@ -204,6 +211,7 @@ __all__ = [
     "record_debt_payment",
     "record_personal_debt_payment",
     "remember_capture_file",
+    "reserve_idempotency_key",
     "restore_operation",
     "save_idempotent_response",
     "save_manual_capture_session",

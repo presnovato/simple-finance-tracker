@@ -1,5 +1,69 @@
 # Changelog
 
+## [1.3.0] — 2026-12-25 — Полноценный MCP-сервер
+
+### Добавлено
+
+- Удалённый MCP-сервер `POST /mcp` (Streamable HTTP, без сессий и SSE) и
+  STDIO-мост `python -m finance_mcp`, проксирующий `tools/list` и `tools/call`
+  на `/mcp`.
+- Чтение категорий и операций: `finance_list_categories` и
+  `finance_get_operation`.
+- Запись операций через MCP: создание, правка, подтверждение, мягкое удаление
+  и восстановление. Каждый вызов требует `idempotency_key`, поддерживает
+  проверку возможных дублей, `dry_run` для создания и правки и пишет аудит
+  `mcp_write` в лог.
+- Личные долги через MCP: `finance_list_personal_debts`,
+  `finance_get_personal_debt`, `finance_create_personal_debt`,
+  `finance_update_personal_debt`, `finance_set_personal_debt_archived` и
+  `finance_pay_personal_debt`. Архивация и закрытие долга не создают операций
+  и не меняют остаток денег; возврат с `cash_effect = "movement"` создаёт
+  перевод, повтор с тем же ключом не создаёт второй платёж.
+- Кредиты и кредитные карты через MCP: `finance_list_debts`,
+  `finance_get_debt`, `finance_get_debts_summary`, `finance_create_debt`,
+  `finance_update_debt`, `finance_adjust_debt_balance` и
+  `finance_set_debt_archived`. Чтение, создание, правка, корректировка остатка
+  и архивация не создают операций и не меняют остаток денег; повтор с тем же
+  ключом не создаёт вторую корректировку или второй долг.
+- Платёж по кредиту через MCP: `finance_pay_debt`. С
+  `cash_effect = "movement"` создаёт расход и меняет остаток денег, с
+  `already_in_balance` операцию не создаёт; `payment_type = "early"` и
+  `principal_amount` работают как в TMA; повтор с тем же ключом не создаёт
+  второй платёж и операцию.
+- Остаток денег и недельный бюджет через MCP: `finance_get_balance`,
+  `finance_get_balance_history`, `finance_get_budget`,
+  `finance_get_budget_settings`, `finance_set_balance_anchor` и
+  `finance_update_budget_settings`. Установка якоря меняет точку отсчёта
+  остатка денег; правка настроек бюджета проверяет категории как TMA; повтор с
+  тем же ключом не пишет повторно; чтение текущей недели может создать её
+  бюджетный снимок, как `GET /api/budget`.
+- Подписки и ближайшие платежи через MCP: `finance_list_subscriptions`,
+  `finance_get_upcoming`, `finance_create_subscription`,
+  `finance_update_subscription`, `finance_cancel_subscription` и
+  `finance_charge_subscription`. Списание с `confirmed: true` создаёт расход
+  «Подписки» и меняет остаток денег, с `confirmed: false` расход не создаётся;
+  повтор с тем же ключом не списывает второй раз, отмена не удаляет подписку
+  физически, возобновление сдвигает дату вперёд как TMA.
+- Сводка, аналитика, расширенный поиск операций и крипта через MCP:
+  `finance_get_summary`, `finance_get_category_comparison`,
+  `finance_search_operations` и `finance_get_crypto`. Поиск не ограничен 31
+  днём (до 3660 дней), поддерживает текст до 100 символов, удалённые операции
+  и фильтр «Без категории»; ответы совпадают с TMA.
+- Запись крипты через MCP: `finance_create_crypto_transaction`,
+  `finance_set_crypto_holding`, `finance_delete_crypto_transaction` и
+  `finance_set_crypto_overview_visibility`. Создание криптооперации двигает
+  остаток актива и создаёт перевод рублей, удаление с `confirm: true`
+  откатывает остаток и мягко удаляет перевод; повтор с тем же ключом не создаёт
+  второй перевод.
+
+### Безопасность
+
+- Запись через MCP выключена по умолчанию (`FINANCE_MCP_WRITE_ENABLED=0`) и
+  включается только значением `1`. `/mcp` требует
+  `Authorization: Bearer <FINANCE_AGENT_TOKEN>`, проверяет `Origin` по
+  `FINANCE_MCP_ALLOWED_ORIGINS`, ограничен 60 запросами в минуту и 64 КиБ
+  на запрос; выключается `FINANCE_MCP_HTTP_ENABLED=0`.
+
 ## [1.2.0] — 2026-12-13 — Карты, долги и ежедневные правки
 
 ### Добавлено
