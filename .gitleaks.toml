@@ -17,3 +17,13 @@ id = "openrouter-api-key"
 description = "OpenRouter API key"
 regex = '''\bsk-or-v1-[a-f0-9]{32,}\b'''
 tags = ["key", "openrouter"]
+
+[[allowlists]]
+description = "Allow synthetic idempotency_key fixtures in MCP tests"
+paths = [
+    '''^tests/test_mcp_.*\.py$''',
+]
+regexTarget = "line"
+regexes = [
+    '''"idempotency_key"\s*:''',
+]
