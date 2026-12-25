@@ -290,6 +290,87 @@ READ_TOOLS = [
         "inputSchema": {"type": "object", "additionalProperties": False},
         "annotations": {"readOnlyHint": True, "destructiveHint": False},
     },
+    {
+        "name": "finance_get_summary",
+        "description": (
+            "Read the period summary like GET /api/summary: totals, average "
+            "daily, review_count, chart days and categories. When a balance "
+            "anchor is set the anchor period is used and month is ignored; "
+            "otherwise month (YYYY-MM) is used and defaults to the current "
+            "month. Does not write anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "month": {
+                    "type": "string",
+                    "description": "Optional month in YYYY-MM format.",
+                },
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False},
+    },
+    {
+        "name": "finance_get_category_comparison",
+        "description": (
+            "Compare expense categories for one month against the previous "
+            "period like GET /api/analytics/categories, returning current, "
+            "previous, change, percent and appeared. month is YYYY-MM and "
+            "defaults to the current month. Does not write anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "month": {
+                    "type": "string",
+                    "description": "Optional month in YYYY-MM format.",
+                },
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False},
+    },
+    {
+        "name": "finance_search_operations",
+        "description": (
+            "Search operations like GET /api/operations with up to 40 items per "
+            "page, next_cursor, totals and credit card annotations. All filters "
+            "are optional: date_from and date_to allow up to 3660 calendar days "
+            "inclusive (no 31-day limit), date is one exact day, type is "
+            "расход/доход/перевод, category filters by exact name including "
+            "archived categories, category_null filters operations without a "
+            "category, q searches comments up to 100 characters, needs_review "
+            "and deleted filter by flags, and cursor continues paging. Does not "
+            "write anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "date_from": {"type": "string", "format": "date"},
+                "date_to": {"type": "string", "format": "date"},
+                "date": {"type": "string", "format": "date"},
+                "type": {"type": "string", "enum": ["расход", "доход", "перевод"]},
+                "category": {"type": "string"},
+                "category_null": {"type": "boolean"},
+                "q": {"type": "string", "maxLength": 100},
+                "needs_review": {"type": "boolean"},
+                "deleted": {"type": "boolean"},
+                "cursor": {"type": "string"},
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False},
+    },
+    {
+        "name": "finance_get_crypto",
+        "description": (
+            "Read crypto holdings, recent transactions and overview visibility "
+            "like GET /api/crypto. Does not write anything."
+        ),
+        "inputSchema": {"type": "object", "additionalProperties": False},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False},
+    },
 ]
 
 _IDEMPOTENCY_KEY_SCHEMA = {
@@ -1359,6 +1440,154 @@ WRITE_TOOLS = [
                 "dry_run": _DRY_RUN_SCHEMA,
             },
             "required": ["idempotency_key", "id", "confirmed"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_create_crypto_transaction",
+        "description": (
+            "Create a crypto transaction and move money. Requires "
+            "idempotency_key, asset (Latin ticker), quantity_delta and "
+            "rub_amount as signed decimal strings; also op_date, comment and "
+            "dry_run. Positive quantity_delta buys the asset and creates a "
+            "ruble transfer out, negative sells and creates a transfer in; the "
+            "asset holding changes and the cash balance is affected through the "
+            "transfer operation. Selling more than the current holding is "
+            "rejected. The same idempotency_key with the same arguments replays "
+            "the stored result without a second transfer or holding change. "
+            "dry_run validates and shows the transaction, transfer preview and "
+            "projected holding without writing anything or storing the key."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "asset": {
+                    "type": "string",
+                    "description": "Crypto ticker in Latin letters and digits, e.g. BTC.",
+                },
+                "quantity_delta": {
+                    "type": "string",
+                    "description": "Non-zero signed decimal quantity as a string, e.g. \"0.001\".",
+                },
+                "rub_amount": {
+                    "type": "string",
+                    "description": "Positive ruble amount as a string, e.g. \"5000.00\".",
+                },
+                "op_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Date in YYYY-MM-DD format; defaults to today.",
+                },
+                "comment": {
+                    "type": ["string", "null"],
+                    "description": "Optional comment up to 500 characters.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": [
+                "idempotency_key", "asset", "quantity_delta", "rub_amount",
+            ],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_set_crypto_holding",
+        "description": (
+            "Set the quantity of a crypto asset holding by asset ticker. "
+            "Requires idempotency_key, asset and quantity as a non-negative "
+            "decimal string; zero is allowed. A missing asset is created as in "
+            "the Mini App. Does not create operations and does not change the "
+            "cash balance. dry_run shows the holding before and after without "
+            "writing anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "asset": {
+                    "type": "string",
+                    "description": "Crypto ticker in Latin letters and digits, e.g. BTC.",
+                },
+                "quantity": {
+                    "type": "string",
+                    "description": "Non-negative decimal quantity as a string.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": ["idempotency_key", "asset", "quantity"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_delete_crypto_transaction",
+        "description": (
+            "Delete a crypto transaction by id. Requires idempotency_key and id; "
+            "confirm must be true to delete. Without confirm true nothing is "
+            "deleted and confirmation_required is returned with the transaction "
+            "and holding preview. With confirm true the asset balance is rolled "
+            "back and the linked ruble transfer operation is soft-deleted as in "
+            "the Mini App; repeating with a new key returns not_found. dry_run "
+            "true previews the rollback without writing anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Crypto transaction id.",
+                },
+                "confirm": {
+                    "type": "boolean",
+                    "description": "Must be true to delete the transaction.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": ["idempotency_key", "id"],
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": True,
+        },
+    },
+    {
+        "name": "finance_set_crypto_overview_visibility",
+        "description": (
+            "Show or hide the crypto overview block. Requires idempotency_key "
+            "and visible (boolean). Does not create operations and does not "
+            "change balances. dry_run shows the setting before and after without "
+            "writing anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "idempotency_key": _IDEMPOTENCY_KEY_SCHEMA,
+                "visible": {
+                    "type": "boolean",
+                    "description": "True to show the crypto overview, false to hide it.",
+                },
+                "dry_run": _DRY_RUN_SCHEMA,
+            },
+            "required": ["idempotency_key", "visible"],
             "additionalProperties": False,
         },
         "annotations": {

@@ -36,6 +36,7 @@ from finance_bot.mcp_protocol import (
     _rpc_error,
 )
 from finance_bot.services import (
+    mcp_analytics,
     mcp_balance_budget,
     mcp_debts,
     mcp_operations,
@@ -87,6 +88,13 @@ _ALLOWED_ARGUMENTS = {
     "finance_get_budget_settings": set(),
     "finance_list_subscriptions": {"status"},
     "finance_get_upcoming": set(),
+    "finance_get_summary": {"month"},
+    "finance_get_category_comparison": {"month"},
+    "finance_search_operations": {
+        "date_from", "date_to", "date", "type", "category", "category_null",
+        "q", "needs_review", "deleted", "cursor",
+    },
+    "finance_get_crypto": set(),
 }
 
 _DEBT_MONEY_FIELDS = ("principal", "min_payment", "next_payment_amount")
@@ -424,6 +432,45 @@ async def _write_tool_result(name: str, arguments: dict, *, bot) -> dict:
             dry_run=dry_run,
             bot=bot,
         )
+    if name == "finance_create_crypto_transaction":
+        dry_run = _bool_argument(arguments, "dry_run")
+        payload = {
+            field: arguments[field]
+            for field in (
+                "asset", "quantity_delta", "rub_amount", "op_date", "comment",
+            )
+            if field in arguments
+        }
+        return await mcp_analytics.create_crypto_transaction(
+            payload, idempotency_key=key, dry_run=dry_run
+        )
+    if name == "finance_set_crypto_holding":
+        dry_run = _bool_argument(arguments, "dry_run")
+        payload = {
+            field: arguments[field]
+            for field in ("asset", "quantity")
+            if field in arguments
+        }
+        return await mcp_analytics.set_crypto_holding(
+            payload, idempotency_key=key, dry_run=dry_run
+        )
+    if name == "finance_delete_crypto_transaction":
+        transaction_id = _require_id(arguments)
+        dry_run = _bool_argument(arguments, "dry_run")
+        confirm = arguments.get("confirm")
+        if confirm is not None and not isinstance(confirm, bool):
+            raise ValueError("confirm must be a boolean")
+        return await mcp_analytics.delete_crypto_transaction(
+            transaction_id,
+            confirm=confirm,
+            idempotency_key=key,
+            dry_run=dry_run,
+        )
+    if name == "finance_set_crypto_overview_visibility":
+        dry_run = _bool_argument(arguments, "dry_run")
+        return await mcp_analytics.set_crypto_overview_visibility(
+            arguments.get("visible"), idempotency_key=key, dry_run=dry_run
+        )
 
     op_id = _require_id(arguments)
     if name == "finance_update_operation":
@@ -499,6 +546,12 @@ SUBSCRIPTION_WRITE_TOOLS = {
     "finance_cancel_subscription",
     "finance_charge_subscription",
 }
+CRYPTO_WRITE_TOOLS = {
+    "finance_create_crypto_transaction",
+    "finance_set_crypto_holding",
+    "finance_delete_crypto_transaction",
+    "finance_set_crypto_overview_visibility",
+}
 
 
 def _valid_entity_id(value: object) -> int | None:
@@ -547,6 +600,25 @@ def _audit_write(name: str, arguments: dict, result: dict) -> None:
             outcome,
             code,
             _audit_entity_id(arguments, result),
+            _key_hash(arguments),
+        )
+        return
+    if name in CRYPTO_WRITE_TOOLS:
+        transaction = result.get("transaction")
+        op_id = _valid_entity_id(result.get("operation_id"))
+        if op_id is None and isinstance(transaction, dict):
+            op_id = _valid_entity_id(transaction.get("operation_id"))
+        entity_id = _valid_entity_id(arguments.get("id"))
+        if entity_id is None and isinstance(transaction, dict):
+            entity_id = _valid_entity_id(transaction.get("id"))
+        logger.info(
+            "mcp_write tool=%s outcome=%s code=%s operation_id=%s entity_id=%s "
+            "key_hash=%s",
+            name,
+            outcome,
+            code,
+            op_id if op_id is not None else "-",
+            entity_id if entity_id is not None else "-",
             _key_hash(arguments),
         )
         return
@@ -645,6 +717,27 @@ async def _call_tool(name: str, arguments: dict, *, bot=None) -> dict:
         return await mcp_subscriptions.list_subscriptions(status)
     if name == "finance_get_upcoming":
         return await mcp_subscriptions.get_upcoming()
+    if name == "finance_get_summary":
+        return await mcp_analytics.get_summary(arguments.get("month"))
+    if name == "finance_get_category_comparison":
+        return await mcp_analytics.get_category_comparison(
+            arguments.get("month")
+        )
+    if name == "finance_search_operations":
+        return await mcp_analytics.search_operations(
+            date_from=arguments.get("date_from"),
+            date_to=arguments.get("date_to"),
+            date=arguments.get("date"),
+            type_=arguments.get("type"),
+            category=arguments.get("category"),
+            category_null=arguments.get("category_null"),
+            q=arguments.get("q"),
+            needs_review=arguments.get("needs_review"),
+            deleted=arguments.get("deleted"),
+            cursor=arguments.get("cursor"),
+        )
+    if name == "finance_get_crypto":
+        return await mcp_analytics.get_crypto()
 
     type_ = arguments.get("type")
     category = arguments.get("category")

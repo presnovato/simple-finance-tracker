@@ -34,6 +34,7 @@ from .budget import (
 from .cards import card_annotations, find_credit_card, post_card_operation
 from .crypto import (
     delete_crypto_transaction,
+    get_crypto_transaction,
     insert_crypto_transaction,
     list_crypto_holdings,
     list_crypto_transactions,
@@ -164,6 +165,7 @@ __all__ = [
     "from_cents",
     "get_by_tg_message_id",
     "get_capture_file",
+    "get_crypto_transaction",
     "get_debt",
     "get_idempotent_response",
     "get_manual_capture_session",

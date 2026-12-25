@@ -180,6 +180,10 @@ Finance Tracker предоставляет удалённый MCP-эндпоин
 | `finance_get_budget_settings` | — | сохранённые лимиты бюджета как в `GET /api/budget/settings` |
 | `finance_list_subscriptions` | `status` (`active` / `cancelled`, по умолчанию `active`) | подписки как в `GET /api/subscriptions`: признак `due`, `monthly_cost`, `yearly_cost`, `month_expenses`, `share_percent` и `upcoming` |
 | `finance_get_upcoming` | — | ближайшие платежи по подпискам и долгам за 7 дней как в `GET /api/upcoming`, включая `errors` недоступных источников |
+| `finance_get_summary` | `month` — необязательный `YYYY-MM` | сводка за период как в `GET /api/summary`: итоги, средние за день, `review_count`, дни и категории; при заданном якоре остатка используется период от якоря, иначе месяц (по умолчанию текущий) |
+| `finance_get_category_comparison` | `month` — необязательный `YYYY-MM` | сравнение категорий расходов с предыдущим периодом как в `GET /api/analytics/categories` |
+| `finance_search_operations` | `date_from`, `date_to` (не более 3660 дней), `date`, `type`, `category`, `category_null`, `q` (до 100 символов), `needs_review`, `deleted`, `cursor` | поиск операций как в `GET /api/operations`: страница до 40 операций, `next_cursor`, итоги и аннотации карты |
+| `finance_get_crypto` | — | криптоактивы, последние операции и видимость обзора как в `GET /api/crypto` |
 
 Запись операций включается переменной `FINANCE_MCP_WRITE_ENABLED=1`; по
 умолчанию она выключена (`0`). При `0` инструментов записи нет в
@@ -212,15 +216,21 @@ Finance Tracker предоставляет удалённый MCP-эндпоин
 | `finance_update_subscription` | `false` | обязательны `id` и `changes` (минимум одно поле из `subscription_patch`), необязательные `expected` и `dry_run`. Возобновление отменённой (`status: active`) сдвигает `next_charge` вперёд, как TMA; расхождение `expected` — `conflict`. Операций не создаёт. |
 | `finance_cancel_subscription` | `false` | `id`, `dry_run`. Переводит подписку в `cancelled` без физического удаления; повторная отмена отвечает `already_cancelled: true`, отсутствующая — `not_found`. Операций не создаёт. |
 | `finance_charge_subscription` | `false` | обязательны `id` и `confirmed` (boolean); также `op_date` (по умолчанию `next_charge`) и `dry_run`. При `confirmed: true` создаёт расход «Подписки» (если его ещё нет за эту дату) и меняет остаток денег; при `confirmed: false` расход не создаёт. В обоих случаях сдвигает `next_charge` вперёд; повтор с тем же ключом не списывает второй раз. |
+| `finance_create_crypto_transaction` | `false` | обязательны `asset` (латинский тикер), `quantity_delta` и `rub_amount` (строками); также `op_date` (по умолчанию сегодня), `comment`, `dry_run`. Положительная дельта — покупка (перевод рублей `out`), отрицательная — продажа (`in`); создаёт перевод со `source = "tma-крипта"` и двигает остаток актива, как `POST /api/crypto/transactions`. Продажа сверх остатка отклоняется. Повтор с тем же ключом не создаёт второй перевод и движение остатка. |
+| `finance_set_crypto_holding` | `false` | обязательны `asset` и `quantity` (неотрицательная строка, `0` допустим); также `dry_run`. Устанавливает остаток актива; отсутствующий актив создаётся, как в TMA. Операций не создаёт и остаток денег не меняет. |
+| `finance_delete_crypto_transaction` | `true` | `id`, `confirm`, `dry_run`. Без `confirm: true` ничего не удаляет и возвращает `confirmation_required` с предпросмотром операции и остатка. С `confirm: true` откатывает остаток актива и мягко удаляет связанный перевод рублей, как `DELETE /api/crypto/transactions/{id}`; повтор с новым ключом — `not_found`. |
+| `finance_set_crypto_overview_visibility` | `false` | обязателен `visible` (boolean); также `dry_run`. Показывает или скрывает блок крипты в обзоре, как `PATCH /api/crypto/overview`. Операций не создаёт и балансы не меняет. |
 
 `dry_run: true` у создания, правки и платежа операций, личных долгов и
-кредитов, подписок, архивации, возврата, корректировки, установки якоря остатка,
-списания подписки и правки настроек бюджета выполняет валидацию, возвращает
-предпросмотр (для правки, архивации, возврата, корректировки, правки подписок и
-настроек бюджета — состояние до и после, для возврата, платежа по кредиту и
-списания подписки — `operation_created`, для корректировки — `difference`, для
-якоря — состояние до и после с расчётным остатком после), но не пишет данные и
-не сохраняет ключ идемпотентности.
+кредитов, подписок, крипты, архивации, возврата, корректировки, установки якоря
+остатка, списания подписки и правки настроек бюджета выполняет валидацию,
+возвращает предпросмотр (для правки, архивации, возврата, корректировки, правки
+подписок, настроек бюджета, остатка крипты и видимости обзора — состояние до и
+после, для возврата, платежа по кредиту и списания подписки —
+`operation_created`, для корректировки — `difference`, для якоря — состояние до
+и после с расчётным остатком после, для криптооперации — операцию перевода и
+прогноз остатка актива, для удаления криптооперации — откат остатка), но не
+пишет данные и не сохраняет ключ идемпотентности.
 
 Идемпотентность: ключ хранится в `api_idempotency` как
 `mcp:<инструмент>:<idempotency_key>` 24 часа, как у TMA. Повтор с тем же
@@ -244,6 +254,8 @@ mcp_write tool=<имя> outcome=<ok|replayed|rejected|error> code=<код или
 `operation_id` пишутся `operation_id=-` и `entity_id=<id долга или ->`.
 У инструментов остатка денег и бюджета `operation_id=-` без `entity_id`.
 У инструментов подписок `operation_id` — id созданной операции списания или `-`.
+У инструментов крипты пишутся `operation_id` (id перевода рублей по операции
+крипты или `-`) и `entity_id` (id криптооперации или `-`).
 
 `outcome` равен `ok` при успехе, `replayed` при повторе по ключу,
 `rejected` при ошибке инструмента, `error` при `internal_error`. `code` —
@@ -259,7 +271,7 @@ STDIO-мост. Он не ходит в базу сам: `tools/list` и `tools/
 `Authorization: Bearer <FINANCE_AGENT_TOKEN>`, а `initialize`,
 `server/discover`, `ping` и `shutdown` обрабатываются локально. Список
 инструментов определяет сервер: при `FINANCE_MCP_WRITE_ENABLED=0` это
-шестнадцать инструментов чтения, при `1` — все тридцать шесть.
+двадцать инструментов чтения, при `1` — все сорок четыре.
 
 Переменные окружения моста:
 
@@ -268,11 +280,11 @@ STDIO-мост. Он не ходит в базу сам: `tools/list` и `tools/
   запрещены.
 - `FINANCE_AGENT_TOKEN` — тот же секрет, что на сервере. Без него
   `tools/call` возвращает `integration_not_configured`, а `tools/list`
-  показывает локальный список из шестнадцати инструментов чтения.
+  показывает локальный список из двадцати инструментов чтения.
 
 Пример для пользовательского `config.toml` Codex (учитывай, что инструменты
 записи работают только при включённом на сервере `FINANCE_MCP_WRITE_ENABLED`;
-если запись не нужна, убери шестнадцать инструментов записи из `enabled_tools`):
+если запись не нужна, убери двадцать четыре инструмента записи из `enabled_tools`):
 
 ```toml
 [mcp_servers.finance_tracker]
@@ -295,6 +307,12 @@ enabled_tools = [
   "finance_get_balance_history",
   "finance_get_budget",
   "finance_get_budget_settings",
+  "finance_list_subscriptions",
+  "finance_get_upcoming",
+  "finance_get_summary",
+  "finance_get_category_comparison",
+  "finance_search_operations",
+  "finance_get_crypto",
   "finance_create_operation",
   "finance_update_operation",
   "finance_confirm_operation",
@@ -315,6 +333,10 @@ enabled_tools = [
   "finance_update_subscription",
   "finance_cancel_subscription",
   "finance_charge_subscription",
+  "finance_create_crypto_transaction",
+  "finance_set_crypto_holding",
+  "finance_delete_crypto_transaction",
+  "finance_set_crypto_overview_visibility",
 ]
 env_vars = ["FINANCE_AGENT_TOKEN"]
 

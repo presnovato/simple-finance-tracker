@@ -490,6 +490,10 @@ def test_python_module_stdio_end_to_end_and_junk_framing():
         "finance_get_budget_settings",
         "finance_list_subscriptions",
         "finance_get_upcoming",
+        "finance_get_summary",
+        "finance_get_category_comparison",
+        "finance_search_operations",
+        "finance_get_crypto",
     ]
     assert responses[2]["error"]["code"] == -32700
     assert responses[3]["error"]["code"] == -32600

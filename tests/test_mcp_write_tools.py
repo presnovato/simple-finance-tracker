@@ -35,6 +35,10 @@ READ_TOOL_NAMES = [
     "finance_get_budget_settings",
     "finance_list_subscriptions",
     "finance_get_upcoming",
+    "finance_get_summary",
+    "finance_get_category_comparison",
+    "finance_search_operations",
+    "finance_get_crypto",
 ]
 WRITE_TOOL_NAMES = [
     "finance_create_operation",
@@ -57,6 +61,10 @@ WRITE_TOOL_NAMES = [
     "finance_update_subscription",
     "finance_cancel_subscription",
     "finance_charge_subscription",
+    "finance_create_crypto_transaction",
+    "finance_set_crypto_holding",
+    "finance_delete_crypto_transaction",
+    "finance_set_crypto_overview_visibility",
 ]
 
 
@@ -286,6 +294,10 @@ async def test_enabled_write_tools_listed_with_annotations_and_descriptions(
             if name == "finance_delete_operation":
                 assert tool["annotations"]["destructiveHint"] is True
                 assert "Soft-delete" in tool["description"]
+                assert "confirm true" in tool["description"]
+                assert "confirmation_required" in tool["description"]
+            elif name == "finance_delete_crypto_transaction":
+                assert tool["annotations"]["destructiveHint"] is True
                 assert "confirm true" in tool["description"]
                 assert "confirmation_required" in tool["description"]
             else:

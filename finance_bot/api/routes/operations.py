@@ -15,6 +15,68 @@ from ._common import _error
 PAGE_SIZE = 40
 
 
+async def operations_payload(
+    *,
+    before: tuple | None = None,
+    category: str | None = None,
+    category_null: bool | None = None,
+    type_: str | None = None,
+    q: str | None = None,
+    needs_review: bool | None = None,
+    op_date=None,
+    date_from=None,
+    date_to=None,
+    deleted: bool | None = None,
+) -> dict:
+    if category == "Без категории":
+        # Отображаемое имя NULL — не категория; фильтруем отдельным признаком.
+        category = None
+        if category_null is None:
+            category_null = True
+    query = (q or "").strip()[:100] or None
+    rows = await queries.list_operations(
+        before=before,
+        category=category,
+        category_null=category_null,
+        type_=type_,
+        query=query,
+        needs_review=needs_review,
+        op_date=op_date,
+        date_from=date_from,
+        date_to=date_to,
+        deleted=deleted,
+        limit=PAGE_SIZE + 1,
+    )
+    has_more = len(rows) > PAGE_SIZE
+    rows = rows[:PAGE_SIZE]
+    annotations = await queries.card_annotations([row["id"] for row in rows])
+    for row in rows:
+        row.update(annotations.get(row["id"], {}))
+    next_cursor = schemas.encode_cursor(rows[-1]["op_date"], rows[-1]["id"]) \
+        if has_more and rows else None
+    totals = await queries.operations_totals(
+        category=category,
+        category_null=category_null,
+        type_=type_,
+        query=query,
+        needs_review=needs_review,
+        op_date=op_date,
+        date_from=date_from,
+        date_to=date_to,
+        deleted=deleted,
+    )
+    return {
+        "items": [schemas.operation_json(row) for row in rows],
+        "next_cursor": next_cursor,
+        "totals": {
+            "total_count": totals["total_count"],
+            "expense": schemas.money_string(totals["expense"]),
+            "income": schemas.money_string(totals["income"]),
+            "transfer": schemas.money_string(totals["transfer"]),
+        },
+    }
+
+
 async def operations(request: web.Request) -> web.Response:
     try:
         before = schemas.decode_cursor(request.query["before"]) \
@@ -36,54 +98,18 @@ async def operations(request: web.Request) -> web.Response:
     except schemas.ValidationError as exc:
         return _error(str(exc))
 
-    category = request.query.get("category") or None
-    if category == "Без категории":
-        # Отображаемое имя NULL — не категория; фильтруем отдельным признаком.
-        category = None
-        if category_null is None:
-            category_null = True
-    query = (request.query.get("q") or "").strip()[:100] or None
-    rows = await queries.list_operations(
+    return web.json_response(await operations_payload(
         before=before,
-        category=category,
+        category=request.query.get("category") or None,
         category_null=category_null,
         type_=type_,
-        query=query,
+        q=request.query.get("q") or None,
         needs_review=needs_review,
         op_date=date_filter,
         date_from=date_from,
         date_to=date_to,
         deleted=deleted,
-        limit=PAGE_SIZE + 1,
-    )
-    has_more = len(rows) > PAGE_SIZE
-    rows = rows[:PAGE_SIZE]
-    annotations = await queries.card_annotations([row["id"] for row in rows])
-    for row in rows:
-        row.update(annotations.get(row["id"], {}))
-    next_cursor = schemas.encode_cursor(rows[-1]["op_date"], rows[-1]["id"]) \
-        if has_more and rows else None
-    totals = await queries.operations_totals(
-        category=category,
-        category_null=category_null,
-        type_=type_,
-        query=query,
-        needs_review=needs_review,
-        op_date=date_filter,
-        date_from=date_from,
-        date_to=date_to,
-        deleted=deleted,
-    )
-    return web.json_response({
-        "items": [schemas.operation_json(row) for row in rows],
-        "next_cursor": next_cursor,
-        "totals": {
-            "total_count": totals["total_count"],
-            "expense": schemas.money_string(totals["expense"]),
-            "income": schemas.money_string(totals["income"]),
-            "transfer": schemas.money_string(totals["transfer"]),
-        },
-    })
+    ))
 
 
 async def create_operation(request: web.Request) -> web.Response:

@@ -1,5 +1,6 @@
 """Аналитика: сравнение категорий по месяцам (spec 06)."""
 
+from datetime import date
 from decimal import Decimal
 
 from aiohttp import web
@@ -12,14 +13,13 @@ from finance_bot.database import queries
 from ._common import _error
 
 
-async def category_comparison(request: web.Request) -> web.Response:
-    month = request.query.get("month") or effective_today().strftime("%Y-%m")
-    try:
-        start, end = parse_month(month)
-    except ValueError as exc:
-        return _error(str(exc))
+async def category_comparison_payload(
+    month: object | None = None, *, today: date | None = None
+) -> dict:
+    today = today or effective_today()
+    month = month if month is not None else today.strftime("%Y-%m")
+    start, end = parse_month(month)
 
-    today = effective_today()
     cur_start, cur_end, prev_start, prev_end = comparison_periods(
         start, end, today
     )
@@ -47,14 +47,25 @@ async def category_comparison(request: web.Request) -> web.Response:
         })
     categories.sort(key=lambda item: Decimal(item["current"]), reverse=True)
 
-    return web.json_response({
+    return {
         "month": month,
         "period_start": cur_start.isoformat(),
         "period_end": cur_end.isoformat(),
         "previous_start": prev_start.isoformat(),
         "previous_end": prev_end.isoformat(),
         "categories": categories,
-    })
+    }
+
+
+async def category_comparison(request: web.Request) -> web.Response:
+    try:
+        payload = await category_comparison_payload(
+            request.query.get("month") or None,
+            today=effective_today(),
+        )
+    except ValueError as exc:
+        return _error(str(exc))
+    return web.json_response(payload)
 
 
 def register(app: web.Application) -> None:

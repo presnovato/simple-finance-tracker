@@ -10,7 +10,7 @@ from decimal import Decimal
 from finance_bot.core.crypto import apply_crypto_transaction
 from finance_bot.database.connection import get_pool
 
-from ._common import _row, _rows, to_cents
+from ._common import _row, _rows, _transaction, to_cents
 
 # --- криптоактивы --------------------------------------------------------
 
@@ -40,6 +40,13 @@ async def list_crypto_transactions(limit: int = 50) -> list[dict]:
     return _rows(rows)
 
 
+async def get_crypto_transaction(transaction_id: int) -> dict | None:
+    row = await get_pool().fetchrow(
+        "SELECT * FROM crypto_transactions WHERE id = ?", transaction_id
+    )
+    return _row(row) if row else None
+
+
 async def insert_crypto_transaction(
     *,
     asset: str,
@@ -62,7 +69,7 @@ async def insert_crypto_transaction(
     )
     pool = get_pool()
     async with pool.acquire() as conn:
-        async with conn.transaction():
+        async with _transaction(conn):
             holding = await conn.fetchrow(
                 "SELECT quantity FROM crypto_holdings WHERE asset = ?", asset
             )
@@ -126,7 +133,7 @@ async def patch_crypto_holding(asset: str, quantity: Decimal) -> dict | None:
     asset = asset.strip().upper()
     pool = get_pool()
     async with pool.acquire() as conn:
-        async with conn.transaction():
+        async with _transaction(conn):
             existing = await conn.fetchrow(
                 "SELECT id FROM crypto_holdings WHERE asset = ?", asset
             )
@@ -156,7 +163,7 @@ async def delete_crypto_transaction(transaction_id: int) -> dict | None:
     """Удаляет движение крипты, откатывает остаток и soft-delete операции."""
     pool = get_pool()
     async with pool.acquire() as conn:
-        async with conn.transaction():
+        async with _transaction(conn):
             transaction = await conn.fetchrow(
                 "SELECT * FROM crypto_transactions WHERE id = ?",
                 transaction_id,
