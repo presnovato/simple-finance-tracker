@@ -343,7 +343,12 @@ button { color: inherit; }
 .debt-obligation-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
 .debt-obligation-grid > div { display: grid; min-width: 0; gap: 4px; padding: 10px 9px; border: 1px solid rgba(255,255,255,.06); border-radius: 12px; background: rgba(255,255,255,.035); }
 .debt-obligation-grid span { overflow: hidden; color: var(--muted); font-size: 10px; line-height: 1.25; text-overflow: ellipsis; }
-.debt-obligation-grid strong { font-size: 14px; white-space: nowrap; }
+.debt-obligation-grid strong { font-size: 14px; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .debt-obligation-grid { grid-template-columns: 1fr; }
+  .debt-obligation-grid > div { grid-template-columns: 1fr auto; align-items: center; }
+  .debt-obligation-grid strong { grid-row: span 2; }
+}
 .debts-page .positive { color: var(--green); }
 .debts-page .negative { color: var(--red); }
 .upcoming-payment-list { display: grid; gap: 0; margin-top: 12px; }

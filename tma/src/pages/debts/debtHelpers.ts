@@ -96,11 +96,11 @@ export function buildUpcomingPayments(
     const amountValue = debt.next_payment_amount
       ?? (debt.kind === 'credit_card' ? null : debt.min_payment)
     const days = daysUntil(debt.next_payment_date, today)
-    if (days > 30 && days >= 0) continue
+    if (days >= 30) continue
     payments.push({
       key: `credit-${debt.id}`,
       title: debt.loan_name || debt.creditor,
-      subtitle: `Кредит · ${debt.creditor}`,
+      subtitle: `${debt.kind === 'credit_card' ? 'Кредитная карта' : 'Кредит'} · ${debt.creditor}`,
       date: debt.next_payment_date,
       days,
       amount: amountValue && Number(amountValue) > 0 ? Number(amountValue) : null,
@@ -111,7 +111,7 @@ export function buildUpcomingPayments(
   for (const debt of personal) {
     if (debt.status !== 'open' || debt.archived || debt.direction !== 'i_owe' || !debt.due_date) continue
     const days = daysUntil(debt.due_date, today)
-    if (days > 30 && days >= 0) continue
+    if (days >= 30) continue
     payments.push({
       key: `personal-${debt.id}`,
       title: debt.person,

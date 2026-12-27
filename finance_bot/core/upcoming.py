@@ -73,10 +73,10 @@ def payment_context(
 ) -> tuple[list[dict], list[dict]]:
     """Return overdue items and a separate inclusive 30-day future window."""
     context = scheduled_payments(
-        None, today + timedelta(days=CONTEXT_WINDOW_DAYS),
+        None, today + timedelta(days=CONTEXT_WINDOW_DAYS - 1),
         subscriptions, debts, personal_debts,
     )
     return (
         [item for item in context if item["date"] < today],
-        [item for item in context if today <= item["date"] <= today + timedelta(days=CONTEXT_WINDOW_DAYS)],
+        [item for item in context if today <= item["date"]],
     )

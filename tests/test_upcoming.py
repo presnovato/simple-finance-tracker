@@ -95,8 +95,8 @@ def test_payment_context_keeps_overdue_and_thirty_day_windows_separate():
     subscriptions = [
         _subscription(id=1, next_charge=date(2026, 9, 13)),
         _subscription(id=2, next_charge=date(2026, 9, 20)),
-        _subscription(id=3, next_charge=date(2026, 10, 14)),
-        _subscription(id=4, next_charge=date(2026, 10, 15)),
+        _subscription(id=3, next_charge=date(2026, 10, 13)),
+        _subscription(id=4, next_charge=date(2026, 10, 14)),
     ]
 
     overdue, next_30_days = payment_context(today, subscriptions, [], [])
@@ -105,7 +105,7 @@ def test_payment_context_keeps_overdue_and_thirty_day_windows_separate():
         (1, date(2026, 9, 13)),
     ]
     assert [(item["id"], item["date"]) for item in next_30_days] == [
-        (2, date(2026, 9, 20)), (3, date(2026, 10, 14)),
+        (2, date(2026, 9, 20)), (3, date(2026, 10, 13)),
     ]
 
 

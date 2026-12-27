@@ -24,12 +24,12 @@ describe('buildUpcomingPayments', () => {
       credit({ id: 1, next_payment_date: '2026-09-13' }),
       credit({ id: 2, next_payment_date: '2026-09-20' }),
       credit({ id: 3, next_payment_date: '2026-09-21' }),
-      credit({ id: 4, next_payment_date: '2026-10-14' }),
-      credit({ id: 5, next_payment_date: '2026-10-15' }),
+      credit({ id: 4, next_payment_date: '2026-10-13' }),
+      credit({ id: 5, next_payment_date: '2026-10-14' }),
     ], [], '2026-09-14')
 
     expect(payments.map((payment) => [payment.key, payment.days])).toEqual([
-      ['credit-1', -1], ['credit-2', 6], ['credit-3', 7], ['credit-4', 30],
+      ['credit-1', -1], ['credit-2', 6], ['credit-3', 7], ['credit-4', 29],
     ])
   })
 
@@ -39,5 +39,6 @@ describe('buildUpcomingPayments', () => {
     ], [], '2026-09-14')
 
     expect(payment.amount).toBeNull()
+    expect(payment.subtitle).toContain('Кредитная карта')
   })
 })

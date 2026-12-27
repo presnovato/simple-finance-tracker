@@ -33,6 +33,7 @@ export function UpcomingPaymentsCard({
   }, [includeContext])
 
   const items = data?.items ?? []
+  const incomplete = Boolean(data?.errors?.length)
   const laterItems = (data?.next_30_days ?? []).filter((item) => item.date > (data?.date_to ?? ''))
 
   return (
@@ -62,9 +63,9 @@ export function UpcomingPaymentsCard({
           {!data && !error && <p role="status">Загружаю платежи…</p>}
           {includeContext && data && (
             <div className="debt-obligation-grid" aria-label="Сводка платежей">
-              <PaymentTotal title="Просрочено" items={data.overdue ?? []} />
-              <PaymentTotal title="Ближайшие 7 дней" items={items} />
-              <PaymentTotal title="Ближайшие 30 дней" items={data.next_30_days ?? []} />
+              <PaymentTotal incomplete={incomplete} title="Просрочено" items={data.overdue ?? []} />
+              <PaymentTotal incomplete={incomplete} title="Ближайшие 7 дней" items={items} />
+              <PaymentTotal incomplete={incomplete} title="Ближайшие 30 дней" items={data.next_30_days ?? []} />
             </div>
           )}
           {data && items.length === 0 && (
@@ -94,15 +95,21 @@ export function UpcomingPaymentsCard({
   )
 }
 
-function PaymentTotal({ title, items }: { title: string; items: UpcomingPayment[] }) {
+export function PaymentTotal({ title, items, incomplete }: {
+  title: string
+  items: UpcomingPayment[]
+  incomplete: boolean
+}) {
   const knownCents = items.reduce((total, item) => (
     total + (item.amount === null ? 0 : Math.round(Number(item.amount) * 100))
   ), 0)
   const unknown = items.filter((item) => item.amount === null).length
+  const partial = incomplete || unknown > 0
+  const amount = formatMoney(knownCents / 100)
   return (
     <div>
       <span>{title}</span>
-      <strong>{formatMoney(knownCents / 100)}</strong>
+      <strong>{partial ? (items.length === unknown ? '—' : `от ${amount}`) : amount}</strong>
       <small>{unknown ? `Ещё без суммы: ${unknown}` : `Платежей: ${items.length}`}</small>
     </div>
   )
