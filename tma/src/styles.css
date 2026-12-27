@@ -267,6 +267,7 @@ button { color: inherit; }
 .history-day-title .history-day-net.positive { color: var(--green); }
 .history-day-title .history-day-net.negative { color: var(--red); }
 .operation-cell { width: 100%; min-width: 0; max-width: 100%; }
+.operation-swipe { touch-action: pan-y; }
 .operation-cell.needs-review { background: linear-gradient(90deg, rgba(255,202,106,.12), transparent 78%); box-shadow: inset 3px 0 0 var(--yellow); }
 .operation-amount { white-space: nowrap; }
 .operation-amount.расход { color: var(--red); }

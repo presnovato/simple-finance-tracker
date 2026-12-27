@@ -76,6 +76,7 @@ export function HistoryPage({
   const [undo, setUndo] = useState<Operation | null>(null)
   const undoTimer = useRef<number | null>(null)
   const requestVersion = useRef(0)
+  const activeActions = useRef(new Set<string>())
   const sentinel = useRef<HTMLDivElement | null>(null)
   const handledCreateRequest = useRef(createRequest)
 
@@ -203,6 +204,9 @@ export function HistoryPage({
   }
 
   const confirm = async (operation: Operation) => {
+    const actionKey = `confirm:${operation.id}`
+    if (activeActions.current.has(actionKey)) return
+    activeActions.current.add(actionKey)
     try {
       await api<Operation>(`/api/operations/${operation.id}/confirm`, { method: 'POST' })
       setEditing(null)
@@ -210,10 +214,15 @@ export function HistoryPage({
       haptic('medium')
     } catch (reason) {
       setError((reason as Error).message)
+    } finally {
+      activeActions.current.delete(actionKey)
     }
   }
 
   const remove = async (operation: Operation) => {
+    const actionKey = `delete:${operation.id}`
+    if (activeActions.current.has(actionKey)) return
+    activeActions.current.add(actionKey)
     try {
       await api(`/api/operations/${operation.id}`, { method: 'DELETE' })
       setItems((current) => current.filter((item) => item.id !== operation.id))
@@ -225,6 +234,8 @@ export function HistoryPage({
       haptic('medium')
     } catch (reason) {
       setError((reason as Error).message)
+    } finally {
+      activeActions.current.delete(actionKey)
     }
   }
 
@@ -426,6 +437,8 @@ export function HistoryPage({
           cursor={cursor}
           hasFilters={hasFilters}
           onOpen={setEditing}
+          onConfirm={(operation) => void confirm(operation)}
+          onDelete={(operation) => void remove(operation)}
           sentinelRef={sentinel}
         />
       )}
