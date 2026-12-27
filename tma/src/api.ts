@@ -8,7 +8,7 @@ import type {
 } from './types'
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number, readonly currentAmount?: string) {
+  constructor(message: string, readonly status: number, readonly currentBalance?: import('./types').CashBalance) {
     super(message)
   }
 }
@@ -21,7 +21,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   const response = await fetch(path, { ...options, headers })
   const payload = await response.json().catch(() => ({}))
   if (!response.ok) {
-    throw new ApiError(payload.error || 'Ошибка запроса', response.status, payload.current_amount)
+    throw new ApiError(payload.error || 'Ошибка запроса', response.status, payload.current_balance)
   }
   return payload as T
 }

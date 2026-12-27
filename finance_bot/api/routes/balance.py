@@ -66,8 +66,9 @@ async def adjust_cash_balance(request: web.Request) -> web.Response:
     except balance_service.BalanceAdjustmentConflict as exc:
         payload = {"error": str(exc)}
         if exc.current is not None:
-            payload["current_amount"] = schemas.money_string(exc.current["amount"])
-            payload["anchor_date"] = exc.current["anchor_date"].isoformat()
+            payload["current_balance"] = _cash_balance_payload(exc.current)
+            payload["current_amount"] = payload["current_balance"]["amount"]
+            payload["anchor_date"] = payload["current_balance"]["anchor_date"]
         return web.json_response(payload, status=409)
     except ValueError as exc:
         return _error(str(exc))

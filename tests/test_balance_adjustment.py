@@ -172,6 +172,15 @@ async def test_adjustment_api_records_signed_history_and_replays(sqlite_database
             headers={"Idempotency-Key": "api-s17-adjust"},
         )
         assert await replay.json() == payload
+        conflict = await client.post(
+            "/api/balance/adjust",
+            json={"amount": "29500.00", "expected_amount": "30000.00"},
+            headers={"Idempotency-Key": "api-s17-conflict"},
+        )
+        assert conflict.status == 409
+        assert (await conflict.json())["current_balance"] == await (
+            await client.get("/api/balance")
+        ).json()
         op = await connection.get_pool().fetchrow(
             "SELECT * FROM operations WHERE source = ?", balance.ADJUSTMENT_SOURCE
         )

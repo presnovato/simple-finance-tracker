@@ -41,8 +41,9 @@ export function AnchorForm({
         onSaved(await updateCashBalance(amount.replace(',', '.'), anchorDate))
       }
     } catch (reason) {
-      if (balance && reason instanceof ApiError && reason.status === 409 && reason.currentAmount != null) {
-        onConflict({ ...balance, amount: reason.currentAmount })
+      if (balance && reason instanceof ApiError && reason.status === 409 && reason.currentBalance?.anchor_date) {
+        onConflict(reason.currentBalance)
+        setAnchorDate(reason.currentBalance.anchor_date)
         setAttempt(null)
         setError('Остаток изменился. Проверь новую разницу и подтверди корректировку.')
       } else {
