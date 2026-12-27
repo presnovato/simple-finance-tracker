@@ -87,10 +87,10 @@ async def try_handle_credit_card(message: Message) -> bool:
         return True
     if replayed:
         return True
+    await budget_service.notify_after_new_expense(
+        getattr(message, "bot", None), effective_today()
+    )
     if command["status"] == "purchase":
-        await budget_service.notify_after_new_expense(
-            getattr(message, "bot", None), effective_today()
-        )
         await message.reply(
             f"✅ Покупка {command['amount']} · {command['category']} "
             f"по карте {card['creditor']}. Свои деньги не списал, "
@@ -99,7 +99,7 @@ async def try_handle_credit_card(message: Message) -> bool:
         return True
     await message.reply(
         f"✅ Погашение {command['amount']} по карте {card['creditor']}. "
-        "Это не расход и не доход: уменьшил свои деньги и долг карты."
+        "Расходы и собственные деньги уменьшились на эту сумму."
     )
     return True
 
@@ -176,10 +176,10 @@ async def try_post_parsed_card(
     stored = await queries.get_debt(card["id"])
     balance = stored["balance"] if stored is not None else card["balance"]
     balance_text = _balance_with_kopecks(balance)
+    await budget_service.notify_after_new_expense(
+        getattr(message, "bot", None), op_date
+    )
     if effect == "purchase":
-        await budget_service.notify_after_new_expense(
-            getattr(message, "bot", None), op_date
-        )
         category_part = f" · {category}" if isinstance(category, str) and category else ""
         await message.reply(
             f"✅ Покупка {amount}{category_part} по карте {card['creditor']}. "
@@ -189,7 +189,7 @@ async def try_post_parsed_card(
         return "posted"
     await message.reply(
         f"✅ Погашение {amount} по карте {card['creditor']}. "
-        "Это не расход и не доход: уменьшил свои деньги и долг карты. "
+        "Расходы и собственные деньги уменьшились на эту сумму. "
         f"Долг карты теперь {balance_text}."
     )
     return "posted"

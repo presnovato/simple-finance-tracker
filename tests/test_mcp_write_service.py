@@ -361,9 +361,10 @@ async def test_dry_run_card_validates_and_writes_nothing(
         dry_run=True,
         idempotency_key=_key(),
     )
-    assert repay_preview["operation"]["type"] == "перевод"
-    assert repay_preview["operation"]["category"] is None
-    assert repay_preview["operation"]["transfer_direction"] == "out"
+    assert repay_preview["operation"]["type"] == "расход"
+    assert repay_preview["operation"]["category"] == "Финансовые обязательства"
+    assert repay_preview["operation"]["card_effect"] == "repayment"
+    assert repay_preview["operation"]["transfer_direction"] is None
     too_much = await mcp_operations.create(
         {
             "type": "перевод",

@@ -29,7 +29,7 @@ export function CreditCard({
           </div>
           <strong>{formatMoney(debt.balance)}</strong>
         </div>
-        <p className="sheet-hint">Покупки и погашения записывай сообщением с тегом карты. Покупка не списывает наличные.</p>
+        <p className="sheet-hint">Покупки и погашения записывай сообщением с тегом карты. Покупка не списывает свои деньги; погашение записывается как расход.</p>
         {!debt.archived ? (
           <div className="credit-actions"><TKButton size="sm" variant="surface" onClick={onMore}>Ещё</TKButton></div>
         ) : (

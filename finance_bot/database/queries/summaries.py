@@ -77,6 +77,10 @@ async def expenses_by_category(
         FROM operations
         WHERE type = 'расход' AND {period_clause}
           AND deleted_at IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM card_movements m WHERE m.operation_id = operations.id
+              AND m.effect = 'purchase' AND m.voided = 0
+          )
         GROUP BY 1 ORDER BY total DESC
         """,
         *period_args,
@@ -127,7 +131,10 @@ async def totals(
     row = await get_pool().fetchrow(
         f"""
         SELECT
-          coalesce(sum(amount) FILTER (WHERE type = 'расход'), 0) AS expense,
+          coalesce(sum(amount) FILTER (WHERE type = 'расход' AND NOT EXISTS (
+            SELECT 1 FROM card_movements m WHERE m.operation_id = operations.id
+              AND m.effect = 'purchase' AND m.voided = 0
+          )), 0) AS expense,
           coalesce(sum(amount) FILTER (WHERE type = 'расход' AND EXISTS (
             SELECT 1 FROM card_movements m WHERE m.operation_id = operations.id
               AND m.effect = 'purchase' AND m.voided = 0

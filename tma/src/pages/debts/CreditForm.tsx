@@ -77,7 +77,7 @@ export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void
           ) : (
             <TKInput label="Текущий долг *" inputMode="decimal" value={form.principal} onChange={(value) => setForm({ ...form, principal: value.replace(',', '.') })} />
           )}
-          <p className="sheet-hint">Покупка: «Продукты 3000 #кредитка_тег». Погашение: «Погашение 2000 #кредитка_тег». Покупка не списывает наличные. Проценты и комиссии автоматически не считаются.</p>
+          <p className="sheet-hint">Покупка: «Продукты 3000 #кредитка_тег». Погашение: «Погашение 2000 #кредитка_тег». Покупка не списывает свои деньги; погашение считается расходом. Проценты и комиссии автоматически не считаются.</p>
         </>
       ) : (
         <>

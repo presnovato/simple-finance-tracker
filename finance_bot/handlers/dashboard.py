@@ -91,7 +91,6 @@ async def render_month(offset: int) -> str:
         total["expense"],
         total.get("transfer_in", 0),
         total.get("transfer_out", 0),
-        card_purchase=total.get("card_purchase", 0),
     )]
     return "\n".join(parts)
 
@@ -119,7 +118,6 @@ async def render_period(snapshot: dict) -> str:
         total["expense"],
         total.get("transfer_in", 0),
         total.get("transfer_out", 0),
-        card_purchase=total.get("card_purchase", 0),
     )]
     return "\n".join(parts)
 
@@ -157,7 +155,6 @@ async def render_range(start, end, title: str) -> str:
             total["expense"],
             total.get("transfer_in", 0),
             total.get("transfer_out", 0),
-            card_purchase=total.get("card_purchase", 0),
         ),
     ])
 

@@ -67,7 +67,7 @@ async def summary_payload(
     review_count = await queries.needs_review_count()
     balance = calculate_period_balance(
         totals["income"],
-        totals["expense"] - totals.get("card_purchase", Decimal("0")),
+        totals["expense"],
         totals.get("transfer_in", Decimal("0")),
         totals.get("transfer_out", Decimal("0")),
     )

@@ -190,6 +190,10 @@ async def weekly_budget_spent(
         WHERE type = 'расход'
           AND deleted_at IS NULL
           AND op_date BETWEEN ? AND ?
+          AND NOT EXISTS (
+            SELECT 1 FROM card_movements m WHERE m.operation_id = operations.id
+              AND m.effect = 'purchase' AND m.voided = 0
+          )
           {category_clause}
         GROUP BY category
         """,
@@ -219,6 +223,10 @@ async def weekly_budget_daily_spent(
         WHERE type = 'расход'
           AND deleted_at IS NULL
           AND op_date BETWEEN ? AND ?
+          AND NOT EXISTS (
+            SELECT 1 FROM card_movements m WHERE m.operation_id = operations.id
+              AND m.effect = 'purchase' AND m.voided = 0
+          )
           {category_clause}
         GROUP BY op_date, category
         ORDER BY op_date, category

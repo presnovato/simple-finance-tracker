@@ -533,8 +533,9 @@ WRITE_TOOLS = [
             "likely duplicate is found, nothing is created and possible_duplicate is "
             "returned with duplicate_id and duplicate; retry with allow_duplicate true "
             "to create it anyway. A comment containing #кредитка_ goes through the "
-            "credit-card path and moves that card's debt (unknown card returns "
-            "card_not_found, invalid card rule returns debt_rule_violation). dry_run "
+            "credit-card path: purchases increase debt without spending own money; "
+            "repayments are expenses that reduce own money and card debt. Unknown card "
+            "returns card_not_found; an invalid card rule returns debt_rule_violation. dry_run "
             "true validates and previews without writing anything."
         ),
         "inputSchema": {

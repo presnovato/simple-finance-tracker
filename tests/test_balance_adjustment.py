@@ -52,7 +52,7 @@ async def test_adjustment_preserves_anchor_and_undo_keeps_later_expense(sqlite_d
         "source": balance.ADJUSTMENT_SOURCE, "transfer_direction": "out",
         "comment": "Корректировка",
     }]).decode("utf-8-sig")
-    assert "Корректировка;-500.00" in export
+    assert "Корректировка;;-500.00" in export
 
     pool = connection.get_pool()
     await pool.execute(

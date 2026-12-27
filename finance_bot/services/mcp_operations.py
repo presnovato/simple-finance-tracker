@@ -243,9 +243,16 @@ async def _card_preview(fields: dict) -> dict:
     if command["status"] == "repayment":
         if fields["amount"] > card["balance"]:
             raise queries.DebtPaymentError("погашение больше текущего долга карты")
-        preview.update(type="перевод", category=None, transfer_direction="out")
+        preview.update(
+            type="расход", category="Финансовые обязательства",
+            transfer_direction=None,
+        )
     else:
         preview.update(type="расход", category=command["category"])
+    preview.update(
+        card_effect=command["status"], card_tag=card["card_tag"],
+        card_label=card["creditor"],
+    )
     # post_card_operation не сохраняет account.
     preview["account"] = None
     return preview
