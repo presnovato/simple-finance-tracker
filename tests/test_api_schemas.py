@@ -84,6 +84,15 @@ def test_other_category_is_valid_for_income_and_remains_type_scoped_on_patch():
         )
 
 
+def test_type_only_patch_checks_retained_category_and_allows_clearing_it():
+    current = {"type": "расход", "category": "Еда дома"}
+    with pytest.raises(ValidationError):
+        operation_patch({"type": "доход"}, current)
+    assert operation_patch({"category": None}, current) == {"category": None}
+    current["category"] = "Прочее"
+    assert operation_patch({"type": "доход"}, current)["type"] == "доход"
+
+
 def test_operation_create_requires_manual_fields_and_normalizes_transfers():
     today = date(2026, 9, 17)
     assert operation_create({

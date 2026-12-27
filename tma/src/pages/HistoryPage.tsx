@@ -439,7 +439,10 @@ export function HistoryPage({
         onClosePeriod={() => setPeriodSheetOpen(false)}
         onCategory={(value, categoryType) => {
           setCategory(value)
-          if (value) setType(categoryType)
+          if (value) {
+            setCategoryNull(false)
+            setType(categoryType)
+          }
         }}
         onToggleCategoryNull={() => {
           setCategory('')
