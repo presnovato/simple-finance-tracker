@@ -33,7 +33,6 @@ export function CategoryBreakdown({
         onClick={onToggle}
       >
         <span className="category-disclosure-copy">
-          <span className="eyebrow">Структура</span>
           <span className="category-disclosure-title">Расходы по категориям</span>
         </span>
         <span className="category-disclosure-summary">

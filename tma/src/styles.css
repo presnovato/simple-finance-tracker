@@ -320,13 +320,13 @@ button { color: inherit; }
 .bottom-tabs button { display: grid; min-height: 44px; min-width: 0; gap: 3px; place-items: center; padding: 6px 3px; border: 0; border-radius: 14px; background: transparent; color: var(--tk-text-2); font-size: clamp(11px, 3vw, 12px); white-space: nowrap; }
 .bottom-tabs .tab-icon { display: block; width: 20px; height: 20px; }
 .bottom-tabs button.active { background: var(--tk-accent-12); color: var(--tk-accent); }
-.add-fab { position: fixed; z-index: 12; right: 23px; bottom: calc(84px + env(safe-area-inset-bottom)); display: grid; width: 50.4px; height: 50.4px; place-items: center; border: 0; border-radius: 50%; background: var(--green); color: #0b0d12; box-shadow: 0 8px 24px rgba(0,0,0,.32); }
-.app-shell:has(.subscriptions-page [role="dialog"]) .add-fab { display: none; }
+.add-fab { position: relative; z-index: 1; align-self: flex-end; flex: 0 0 auto; display: grid; width: 50px; height: 50px; margin: 4px max(16px, calc((100vw - 780px) / 2 + env(safe-area-inset-right))) 8px 0; place-items: center; border: 0; border-radius: 50%; background: var(--green); color: #0b0d12; box-shadow: 0 8px 24px rgba(0,0,0,.32); }
+.app-shell:has([aria-modal="true"]) .add-fab { opacity: 0; pointer-events: none; }
 .add-fab svg { width: 25.2px; height: 25.2px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .add-choice-list { display: grid; gap: 10px; padding-bottom: 8px; }
 
 .sheet-backdrop { position: fixed; z-index: 30; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: rgba(3,4,7,.7); backdrop-filter: blur(5px); }
-.sheet { width: min(100%, 640px); max-height: calc(94vh - env(safe-area-inset-top)); overflow-y: auto; padding: 8px 18px calc(20px + env(safe-area-inset-bottom)); border: 1px solid #343a48; border-bottom: 0; border-radius: 24px 24px 0 0; background: #151820; box-shadow: 0 -20px 70px rgba(0,0,0,.5); animation: sheet-in .22s ease-out; }
+.sheet { width: min(100%, 640px); max-height: calc(94vh - env(safe-area-inset-top)); max-height: calc(94dvh - env(safe-area-inset-top)); overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: 16px; padding: 8px 18px calc(20px + env(safe-area-inset-bottom)); border: 1px solid #343a48; border-bottom: 0; border-radius: 24px 24px 0 0; background: #151820; box-shadow: 0 -20px 70px rgba(0,0,0,.5); animation: sheet-in .22s ease-out; }
 [role="dialog"][aria-modal="true"] { position: fixed !important; top: auto !important; right: 0 !important; bottom: 0 !important; left: 0 !important; max-height: calc(100dvh - var(--tk-safe-top, 0px) - 24px) !important; }
 @keyframes sheet-in { from { transform: translateY(30px); opacity: .5; } }
 .sheet-handle { width: 44px; height: 4px; margin: 2px auto 14px; border-radius: 99px; background: #3c4251; }
@@ -337,6 +337,15 @@ button { color: inherit; }
 .editor-form label span { display: block; margin: 0 0 6px 2px; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
 .editor-form input, .editor-form select, .editor-form textarea { width: 100%; padding: 12px; border: 1px solid #323846; border-radius: 12px; outline: 0; background: #0f1218; color: #fff; }
 .editor-form input:focus, .editor-form select:focus, .editor-form textarea:focus { border-color: rgba(119,230,182,.7); }
+[aria-modal="true"] div:has(> :is(input:not([type="hidden"], [type="checkbox"], [type="radio"]), textarea)) {
+  --tk-surface: #10141b;
+  outline: 1px solid #596777;
+  outline-offset: -1px;
+}
+[aria-modal="true"] div:has(> :is(input, textarea)):focus-within {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+}
 .editor-form select:disabled { opacity: .4; }
 .primary-button, .danger-button { min-height: 46px; border-radius: 13px; font-weight: 700; }
 .primary-button { border: 0; background: var(--green); color: #09241a; }

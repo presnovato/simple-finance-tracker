@@ -42,7 +42,6 @@ export function RhythmChart({
     <TKCard className="overview-chart-card">
       <div className="chart-heading">
         <div>
-          <span className="eyebrow">Ритм периода</span>
           <h2>Динамика по дням</h2>
         </div>
         <div className="chart-averages">
