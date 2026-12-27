@@ -49,6 +49,10 @@ async def _amounts_by_day(
         FROM operations
         WHERE type = ? {category_clause} AND {period_clause}
           AND deleted_at IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM card_movements m WHERE m.operation_id = operations.id
+              AND m.effect = 'purchase' AND m.voided = 0
+          )
         GROUP BY op_date ORDER BY op_date
         """,
         type_, *category_args, *period_args,
@@ -96,7 +100,11 @@ async def operations_for_export(
         args.append(end.isoformat())
     rows = await get_pool().fetch(
         f"""
-        SELECT * FROM operations
+        SELECT operations.*,
+               (SELECT effect FROM card_movements m
+                WHERE m.operation_id = operations.id AND m.voided = 0)
+                 AS card_effect
+        FROM operations
         WHERE {' AND '.join(conditions)}
         ORDER BY op_date, id
         """,
@@ -234,13 +242,10 @@ async def operations_totals(
     row = await get_pool().fetchrow(
         f"""
         SELECT
-          count(*) FILTER (WHERE NOT EXISTS (
-            SELECT 1 FROM card_movements m WHERE m.operation_id = operations.id
-              AND m.effect = 'purchase' AND m.voided = 0
-          )) AS total_count,
+          count(*) AS total_count,
           coalesce(sum(amount) FILTER (WHERE type = 'расход' AND NOT EXISTS (
             SELECT 1 FROM card_movements m WHERE m.operation_id = operations.id
-              AND m.effect = 'purchase' AND m.voided = 0
+              AND m.effect = 'purchase'
           )), 0) AS expense,
           coalesce(sum(amount) FILTER (WHERE type = 'доход'), 0) AS income,
           coalesce(sum(amount) FILTER (WHERE type = 'перевод'), 0) AS transfer

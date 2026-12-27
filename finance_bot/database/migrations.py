@@ -372,6 +372,22 @@ async def _migrate_loan_payment_schedule(conn: aiosqlite.Connection) -> None:
     await conn.execute(SCHEDULE_TRIGGER)
 
 
+async def _migrate_card_repayment_expenses(conn: aiosqlite.Connection) -> None:
+    """Reclassify linked repayments without changing their amount or card link."""
+    await conn.execute(
+        """
+        UPDATE operations
+        SET type = 'расход',
+            category = coalesce(category, 'Финансовые обязательства'),
+            transfer_direction = NULL
+        WHERE id IN (
+          SELECT operation_id FROM card_movements
+          WHERE effect = 'repayment'
+        )
+        """
+    )
+
+
 _MIGRATIONS = (
     (1, "legacy_columns", _migrate_legacy_columns),
     (2, "indexes_after_columns", _migrate_indexes),
@@ -386,6 +402,7 @@ _MIGRATIONS = (
     (11, "subscription_billing_day", _migrate_subscription_billing_day),
     (12, "credit_cards", _migrate_credit_cards),
     (13, "loan_payment_schedule", _migrate_loan_payment_schedule),
+    (14, "card_repayment_expenses", _migrate_card_repayment_expenses),
 )
 
 

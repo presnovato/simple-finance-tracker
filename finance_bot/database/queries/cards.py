@@ -86,12 +86,12 @@ async def _sync_card_movement(conn, operation_id: int, updates: dict) -> None:
     if movement is None or movement["voided"]:
         return
     if "type" in updates:
-        expected = "расход" if movement["effect"] == "purchase" else "перевод"
+        expected = "расход"
         if updates["type"] != expected:
             raise DebtPaymentError("нельзя сменить тип операции кредитной карты")
     if (
         movement["effect"] == "repayment"
-        and updates.get("transfer_direction", "out") != "out"
+        and updates.get("transfer_direction") not in (None, "out")
     ):
         raise DebtPaymentError("погашение карты должно уменьшать остаток своих денег")
     if "amount" not in updates:
@@ -136,7 +136,7 @@ async def card_annotations(operation_ids: list[int]) -> dict[int, dict]:
         SELECT m.operation_id, m.effect, d.card_tag, d.creditor
         FROM card_movements m
         JOIN debts d ON d.id = m.debt_id
-        WHERE m.voided = 0 AND m.operation_id IN ({placeholders})
+        WHERE m.operation_id IN ({placeholders})
         """,
         *operation_ids,
     )
@@ -203,10 +203,9 @@ async def post_card_operation(
             new_balance = _card_balance_after(
                 int(card["balance"]), effect, 0, amount_cents
             )
-            if effect == "purchase":
-                op_type, direction = "расход", None
-            else:
-                op_type, direction, category = "перевод", "out", None
+            op_type, direction = "расход", None
+            if effect == "repayment":
+                category = "Финансовые обязательства"
             operation = await conn.fetchrow(
                 """
                 INSERT INTO operations (

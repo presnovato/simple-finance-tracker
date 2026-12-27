@@ -24,10 +24,13 @@ async def resolve_card_command(
         return None
     command = parse_credit_card_command(f"{amount} {comment}")
     if command and command["status"] == "repayment":
-        # Older TMA clients submit repayments as uncategorized expenses.
-        if not ((type_ == "перевод" and transfer_direction == "out")
-                or (type_ == "расход" and category == "Прочее")):
-            raise queries.DebtPaymentError("Для погашения выбери исходящий перевод")
+        if not (
+            type_ == "расход"
+            or (type_ == "перевод" and transfer_direction == "out")
+        ):
+            raise queries.DebtPaymentError(
+                "Для погашения выбери расход или исходящий перевод"
+            )
     else:
         command = parse_credit_card_command(f"{category or ''} {amount} {comment}")
         if not command or command["status"] != "purchase" or type_ != "расход" or not category:

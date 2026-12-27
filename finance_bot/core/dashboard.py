@@ -56,13 +56,11 @@ def render_balance(
     expense: Decimal,
     transfer_in: Decimal = Decimal("0"),
     transfer_out: Decimal = Decimal("0"),
-    *,
-    card_purchase: Decimal = Decimal("0"),
 ) -> str:
-    # Покупка по карте остаётся в расходах по категориям, но не в дельте периода:
-    # свои деньги она не двигает. Тот же вычет, что у баланса периода.
-    cash_expense = Decimal(expense) - Decimal(card_purchase or 0)
-    balance = Decimal(income) - cash_expense + Decimal(transfer_in) - Decimal(transfer_out)
+    balance = (
+        Decimal(income) - Decimal(expense)
+        + Decimal(transfer_in) - Decimal(transfer_out)
+    )
     sign = "＋" if balance >= 0 else "－"
     return (f"Доходы: {fmt_amount(income)}\n"
             f"Дельта за период: {sign}{fmt_amount(abs(balance))}")

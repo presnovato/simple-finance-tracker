@@ -55,17 +55,15 @@ def test_render_balance_labels_delta_as_period():
     assert "Дельта за месяц" not in rendered
 
 
-def test_render_balance_excludes_card_purchases_from_period_delta():
+def test_render_balance_uses_cash_expenses_only():
     rendered = render_balance(
         Decimal("1000"),
-        Decimal("400"),
-        card_purchase=Decimal("300"),
+        Decimal("100"),
     )
     assert "Дельта за период: ＋900₽" in rendered
-    assert "600₽" not in rendered
 
 
-async def test_period_dashboard_keeps_card_purchase_in_expenses_not_delta(
+async def test_period_dashboard_excludes_card_purchase_from_expenses_and_delta(
     sqlite_database, monkeypatch,
 ):
     monkeypatch.setattr(dashboard_handlers, "effective_today", lambda: date(2026, 11, 10))
@@ -86,8 +84,8 @@ async def test_period_dashboard_keeps_card_purchase_in_expenses_not_delta(
     )
     snapshot = await balance_service.get_snapshot()
     text = await dashboard_handlers.render_period(snapshot)
-    assert "Расходы: 400₽" in text
-    assert "Продукты" in text
+    assert "Расходы: 100₽" in text
+    assert "Продукты" not in text
     assert "Дельта за период: －100₽" in text
     assert "－400₽" not in text
 

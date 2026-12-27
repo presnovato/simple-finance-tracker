@@ -156,7 +156,7 @@ async def test_card_purchase_amount_edit_updates_debt_payment_and_reports(
     assert history[0]["amount"] == Decimal("2500.00")
     assert history[0]["card_effect"] == "purchase"
     month = await queries.totals(*NOV)
-    assert month["expense"] == Decimal("2500.00")
+    assert month["expense"] == Decimal("0.00")
     assert month["card_purchase"] == Decimal("2500.00")
     assert await _cash() == Decimal("10000.00")
 
@@ -179,7 +179,7 @@ async def test_card_purchase_date_moves_between_periods_without_touching_debt(
         "transfer_out": Decimal("0.00"),
     }
     december = await queries.totals(*DEC)
-    assert december["expense"] == Decimal("3000.00")
+    assert december["expense"] == Decimal("0.00")
     assert december["card_purchase"] == Decimal("3000.00")
     history = await queries.debt_history(card["id"])
     assert len(history) == 1
@@ -199,11 +199,12 @@ async def test_card_repayment_date_moves_between_periods_and_cash(
     assert (await queries.get_debt(card["id"]))["balance"] == Decimal("2000.00")
     assert await _cash() == Decimal("9000.00")
     november = await queries.totals(*NOV)
-    assert november["expense"] == Decimal("3000.00")
+    assert november["expense"] == Decimal("0.00")
     assert november["card_purchase"] == Decimal("3000.00")
     assert november["transfer_out"] == Decimal("0.00")
     december = await queries.totals(*DEC)
-    assert december["transfer_out"] == Decimal("1000.00")
+    assert december["expense"] == Decimal("1000.00")
+    assert december["transfer_out"] == Decimal("0.00")
     history = {
         item["card_effect"]: item for item in await queries.debt_history(card["id"])
     }
@@ -217,7 +218,7 @@ async def test_card_type_change_is_rejected_without_partial_update(
     purchase = await _purchase(card)
     repayment = await _repay(card, "1000")
 
-    for operation, new_type in ((purchase, "доход"), (repayment, "расход")):
+    for operation, new_type in ((purchase, "доход"), (repayment, "доход")):
         with pytest.raises(queries.DebtPaymentError):
             await queries.patch_operation(operation["id"], {"type": new_type})
         assert (await queries.get_operation(operation["id"]))["type"] == operation["type"]
@@ -325,6 +326,28 @@ async def test_card_restore_uses_the_edited_movement_amount(sqlite_database):
     history = await queries.debt_history(card["id"])
     assert len(history) == 1
     assert history[0]["amount"] == Decimal("2500.00")
+
+
+async def test_old_card_repayment_migration_preserves_link_and_amount(sqlite_database):
+    from finance_bot.database.migrations import _migrate_card_repayment_expenses
+
+    card = await _card()
+    await _purchase(card, "3000")
+    repayment = await _repay(card, "1000")
+    pool = connection.get_pool()
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE operations SET type = 'перевод', category = NULL, "
+            "transfer_direction = 'out' WHERE id = ?", repayment["id"],
+        )
+        await _migrate_card_repayment_expenses(conn)
+
+    migrated = await queries.get_operation(repayment["id"])
+    assert migrated["type"] == "расход"
+    assert migrated["category"] == "Финансовые обязательства"
+    assert migrated["transfer_direction"] is None
+    assert migrated["amount"] == Decimal("1000.00")
+    assert (await queries.get_debt(card["id"]))["balance"] == Decimal("2000.00")
 
 
 async def test_linked_loan_payment_edit_date_delete_restore_and_repeat(

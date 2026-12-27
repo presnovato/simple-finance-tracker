@@ -22,7 +22,7 @@ def test_generate_csv_is_excel_friendly_and_keeps_decimal_text():
 
     assert content.startswith(b"\xef\xbb\xbf")
     text = content.decode("utf-8-sig")
-    assert "Дата;Тип;Сумма;Категория" in text
+    assert "Дата;Тип;Эффект по карте;Сумма;Категория" in text
     assert "1234.50" in text
     assert '"Кафе;досуг"' in text
     assert '"строка 1\nстрока 2"' in text
@@ -37,8 +37,28 @@ def test_export_keeps_same_named_income_and_expense_as_separate_types():
 
     rows = generate_csv(operations).decode("utf-8-sig").splitlines()
 
-    assert any(";доход;2000.00;Прочее;" in row for row in rows)
-    assert any(";расход;200.00;Прочее;" in row for row in rows)
+    assert any(";доход;;2000.00;Прочее;" in row for row in rows)
+    assert any(";расход;;200.00;Прочее;" in row for row in rows)
+
+
+def test_card_purchase_is_labeled_and_excluded_from_export_expense_totals():
+    operations = [
+        {
+            **_operations()[0], "amount": Decimal("5000.00"),
+            "card_effect": "purchase",
+        },
+        {
+            **_operations()[0], "amount": Decimal("2000.00"),
+            "category": "Финансовые обязательства", "card_effect": "repayment",
+        },
+    ]
+    csv_text = generate_csv(operations).decode("utf-8-sig")
+    markdown = generate_md(operations).decode("utf-8")
+
+    assert "Эффект по карте" in csv_text
+    assert "Покупка по карте;purchase;5000.00" in csv_text
+    assert "Расходы за период: 2000.00 ₽" in markdown
+    assert "Покупка по карте: 5000.00 ₽" in markdown
 
 
 def test_generate_empty_csv_and_grouped_markdown():

@@ -78,24 +78,37 @@ async def test_card_purchase_and_repayment_split_cash_expense_and_debt(
     assert card["balance"] == Decimal("0.00")
     assert card["kind"] == "credit_card"
 
-    purchase = FakeMessage(1, "Еда дома 3000 #кредитка_альфа")
+    purchase = FakeMessage(1, "Еда дома 5000 #кредитка_альфа")
     repayment = FakeMessage(2, "Погашение 2000 #кредитка_альфа")
     assert await capture.on_text(purchase) is None
     assert await capture.on_text(repayment) is None
 
     stored = await queries.get_debt(card["id"])
     assert stored is not None
-    assert stored["balance"] == Decimal("1000.00")
+    assert stored["balance"] == Decimal("3000.00")
     assert await _cash() == Decimal("8000.00")
     month = await queries.totals(date(2026, 11, 1), date(2026, 11, 30))
-    assert month["expense"] == Decimal("3000.00")
+    assert month["expense"] == Decimal("2000.00")
+    assert month["card_purchase"] == Decimal("5000.00")
     assert month["income"] == Decimal("0.00")
     rows = await queries.list_operations()
+    history = await queries.operations_totals()
+    assert history["total_count"] == 2
+    assert history["expense"] == Decimal("2000.00")
     grocery = next(row for row in rows if row["category"] == "Еда дома")
-    assert grocery["amount"] == Decimal("3000.00")
+    assert grocery["amount"] == Decimal("5000.00")
     assert grocery["type"] == "расход"
     assert all(row["type"] != "доход" for row in rows)
-    assert sum(row["amount"] for row in rows if row["type"] == "расход") == Decimal("3000.00")
+    assert sum(
+        row["amount"] for row in rows if row["type"] == "расход"
+    ) == Decimal("7000.00")
+    spent = await queries.weekly_budget_spent(
+        date(2026, 11, 9), date(2026, 11, 15),
+        ["Еда дома", "Финансовые обязательства"],
+    )
+    assert spent == {
+        "Финансовые обязательства": Decimal("2000.00"),
+    }
 
 
 async def test_two_cards_initial_debt_unknown_tag_and_ambiguous_text(
@@ -149,7 +162,7 @@ async def test_card_replay_edit_delete_and_restore_apply_once(
     await queries.update_operation(operation["id"], {"amount": Decimal("2500")})
     assert (await queries.get_debt(card["id"]))["balance"] == Decimal("2500.00")
     month = await queries.totals(date(2026, 11, 1), date(2026, 11, 30))
-    assert month["expense"] == Decimal("2500.00")
+    assert month["expense"] == Decimal("0.00")
 
     await queries.soft_delete_operation(operation["id"])
     assert (await queries.get_debt(card["id"]))["balance"] == Decimal("0.00")
@@ -236,13 +249,14 @@ async def test_api_card_flow_keeps_loan_forecast_away_from_cards(sqlite_database
         assert (await purchase.json())["category"] == "Еда дома"
         assert (await purchase.json())["card_label"] == "Альфа"
         assert repayment.status == 201
-        assert (await repayment.json())["type"] == "перевод"
+        assert (await repayment.json())["type"] == "расход"
+        assert (await repayment.json())["category"] == "Финансовые обязательства"
         assert (await repayment.json())["card_effect"] == "repayment"
         direction_change = await client.patch(
             f"/api/operations/{(await repayment.json())['id']}",
             json={"transfer_direction": "in"},
         )
-        assert direction_change.status == 409
+        assert direction_change.status == 400
 
         cash = await client.get("/api/balance")
         summary = await client.get("/api/summary")
@@ -250,9 +264,10 @@ async def test_api_card_flow_keeps_loan_forecast_away_from_cards(sqlite_database
         history = await client.get("/api/operations", params={
             "date_from": "2026-11-01", "date_to": "2026-11-13",
         })
+        exported = await queries.operations_for_export()
         assert (await cash.json())["amount"] == "8000.00"
         summary_payload = await summary.json()
-        assert summary_payload["expense"] == "3000.00"
+        assert summary_payload["expense"] == "2000.00"
         assert summary_payload["income"] == "0.00"
         listed = (await debts.json())["items"][0]
         assert listed["balance"] == "1000.00"
@@ -260,6 +275,7 @@ async def test_api_card_flow_keeps_loan_forecast_away_from_cards(sqlite_database
         items = (await history.json())["items"]
         assert {item.get("card_effect") for item in items} == {"purchase", "repayment"}
         assert len(items) == 2
+        assert {item["card_effect"] for item in exported} == {"purchase", "repayment"}
 
         loan = await client.post("/api/debts", json={
             "creditor": "Банк",

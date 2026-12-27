@@ -10,6 +10,7 @@ MONEY_STEP = Decimal("0.01")
 CSV_HEADERS = (
     "Дата",
     "Тип",
+    "Эффект по карте",
     "Сумма",
     "Категория",
     "Комментарий",
@@ -49,7 +50,11 @@ def generate_csv(operations: list[dict]) -> bytes:
             amount = -amount
         writer.writerow([
             _date_text(operation.get("op_date")),
-            "Корректировка" if adjustment else _text(operation.get("type")),
+            "Корректировка" if adjustment else (
+                "Покупка по карте" if operation.get("card_effect") == "purchase"
+                else _text(operation.get("type"))
+            ),
+            _text(operation.get("card_effect")),
             _money_text(amount),
             _text(operation.get("category")),
             _text(operation.get("comment")),
@@ -306,7 +311,8 @@ def generate_md(
     """Группирует операции по дням и добавляет фактический финансовый snapshot."""
     expenses = sum(
         (Decimal(operation["amount"]) for operation in operations
-         if operation.get("type") == "расход"),
+        if operation.get("type") == "расход"
+         and operation.get("card_effect") != "purchase"),
         Decimal("0"),
     )
     income = sum(
@@ -340,9 +346,12 @@ def generate_md(
         day_income = Decimal("0")
         for operation in grouped[day]:
             adjustment = operation.get("source") == "balance_adjustment"
-            kind = "Корректировка" if adjustment else _text(operation.get("type"))
+            kind = "Корректировка" if adjustment else (
+                "Покупка по карте" if operation.get("card_effect") == "purchase"
+                else _text(operation.get("type"))
+            )
             amount = Decimal(operation["amount"])
-            if kind == "расход":
+            if kind == "расход" and operation.get("card_effect") != "purchase":
                 day_expense += amount
             elif kind == "доход":
                 day_income += amount
