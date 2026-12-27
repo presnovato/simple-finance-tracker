@@ -1,4 +1,4 @@
-"""Ближайшие платежи по подпискам и долгам за 7 дней (spec 04).
+"""Ближайшие платежи по регулярным расходам и долгам за 7 дней (spec 04).
 
 Чистая логика без БД: общий источник для TMA-карточки и воскресного отчёта.
 """
@@ -17,6 +17,7 @@ def upcoming_payments(
     today: date,
     subscriptions: list[dict],
     debts: list[dict],
+    personal_debts: list[dict] | None = None,
 ) -> list[dict]:
     """Единый список известных платежей в окне семи дней.
 
@@ -53,6 +54,21 @@ def upcoming_payments(
             "id": debt["id"],
             "name": name,
             "amount": debt.get("next_payment_amount"),
+            "date": payment_date,
+        })
+
+    for debt in personal_debts or []:
+        if debt.get("archived") or debt.get("status") != "open" \
+                or debt.get("direction") != "i_owe":
+            continue
+        payment_date = debt.get("due_date")
+        if payment_date is None or not today <= payment_date <= end:
+            continue
+        items.append({
+            "kind": "personal_debt",
+            "id": debt["id"],
+            "name": debt["person"],
+            "amount": None,
             "date": payment_date,
         })
 

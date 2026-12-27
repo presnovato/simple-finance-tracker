@@ -308,7 +308,7 @@ export interface CryptoPageData {
 }
 
 export interface UpcomingPayment {
-  kind: 'subscription' | 'debt'
+  kind: 'subscription' | 'debt' | 'personal_debt'
   id: number
   name: string
   amount: string | null
@@ -323,7 +323,7 @@ export interface UpcomingResponse {
 }
 
 export interface UpcomingFocus {
-  kind: 'subscription' | 'debt'
+  kind: 'subscription' | 'debt' | 'personal_debt'
   id: number
   nonce: number
 }

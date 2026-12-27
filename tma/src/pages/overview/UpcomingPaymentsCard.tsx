@@ -7,12 +7,14 @@ import type { UpcomingResponse } from '../../types'
 
 export function UpcomingPaymentsCard({
   onOpen,
+  defaultOpen = false,
 }: {
-  onOpen: (kind: 'subscription' | 'debt', id: number) => void
+  onOpen: (kind: 'subscription' | 'debt' | 'personal_debt', id: number) => void
+  defaultOpen?: boolean
 }) {
   const [data, setData] = useState<UpcomingResponse | null>(null)
   const [error, setError] = useState('')
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(defaultOpen)
 
   useEffect(() => {
     let active = true
@@ -56,7 +58,7 @@ export function UpcomingPaymentsCard({
             <TKCell
               key={`${item.kind}-${item.id}`}
               title={item.name}
-              subtitle={`${formatDay(item.date)} · ${item.kind === 'subscription' ? 'регулярный платёж' : 'платёж по долгу'}`}
+              subtitle={`${formatDay(item.date)} · ${{ subscription: 'регулярный платёж', debt: 'кредит', personal_debt: 'личный долг' }[item.kind]}`}
               value={item.amount === null ? 'сумма не указана' : formatMoney(item.amount)}
               onClick={() => onOpen(item.kind, item.id)}
             />

@@ -205,6 +205,33 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
     highlightTimer.current = window.setTimeout(() => setHighlightId(null), 2500)
   }, [focus, loading, activeCredits])
 
+  useEffect(() => {
+    const resolution = resolveUpcomingFocus(
+      focus,
+      'personal_debt',
+      handledFocus.current,
+      !loading,
+      openPersonal.filter((item) => item.direction === 'i_owe').map((item) => item.id),
+    )
+    if (resolution.status === 'ignore' || resolution.status === 'wait') return
+    handledFocus.current = resolution.focus.nonce
+    if (resolution.status === 'missing') {
+      setActionError('Личный долг недоступен')
+      return
+    }
+    setPersonalScope('open')
+    setDirection('i_owe')
+    setHighlightId(resolution.focus.id)
+    window.setTimeout(() => {
+      document.getElementById(`personal-debt-card-${resolution.focus.id}`)?.scrollIntoView({
+        block: 'center',
+        behavior: 'smooth',
+      })
+    }, 0)
+    if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current)
+    highlightTimer.current = window.setTimeout(() => setHighlightId(null), 2500)
+  }, [focus, loading, openPersonal])
+
   useEffect(() => () => {
     if (sheetSwitchTimer.current !== null) window.clearTimeout(sheetSwitchTimer.current)
     if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current)
@@ -464,6 +491,8 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
                 {shownPersonal.map((debt) => (
                   <PersonalDebtCard
                     key={debt.id}
+                    id={`personal-debt-card-${debt.id}`}
+                    className={highlightId === debt.id ? 'focus-highlight' : undefined}
                     debt={debt}
                     onPay={() => setPaying({ kind: 'personal', debt })}
                     onMore={() => setActions({ kind: 'personal', debt })}

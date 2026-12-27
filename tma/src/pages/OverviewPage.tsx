@@ -27,7 +27,7 @@ const SHOW_CATEGORY_BREAKDOWN = true
 interface Props {
   onRestoreCrypto?: (visible: boolean) => void
   openHistory: (preset: HistoryPreset) => void
-  openUpcoming: (kind: 'subscription' | 'debt', id: number) => void
+  openUpcoming: (kind: 'subscription' | 'debt' | 'personal_debt', id: number) => void
 }
 
 export function OverviewPage({ openHistory, openUpcoming, onRestoreCrypto }: Props) {

@@ -6,11 +6,15 @@ import { dueStatus, isStale, personalSubtitle } from './debtHelpers'
 
 
 export function PersonalDebtCard({
+  id,
+  className,
   debt,
   onPay,
   onMore,
   onRestore,
 }: {
+  id?: string
+  className?: string
   debt: PersonalDebt
   onPay: () => void
   onMore: () => void
@@ -20,7 +24,7 @@ export function PersonalDebtCard({
     ? dueStatus(debt.due_date)
     : null
   return (
-    <TKCard className={isStale(debt) ? 'personal-debt-card stale' : 'personal-debt-card'}>
+    <TKCard id={id} className={[isStale(debt) ? 'personal-debt-card stale' : 'personal-debt-card', className].filter(Boolean).join(' ')}>
       <div className="personal-debt-head">
         <div>
           <span className="eyebrow">{debt.status === 'closed' ? 'Закрыт' : debt.direction === 'owed_to_me' ? 'Мне должны' : 'Я должен'}</span>

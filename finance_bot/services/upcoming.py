@@ -31,4 +31,11 @@ async def get_upcoming(today: date) -> tuple[list[dict], list[str]]:
         debts = []
         errors.append("debts")
 
-    return upcoming_payments(today, subscriptions, debts), errors
+    try:
+        personal_debts = await queries.list_personal_debts("open")
+    except Exception:
+        logger.exception("Не удалось получить личные долги для ближайших платежей")
+        personal_debts = []
+        errors.append("personal_debts")
+
+    return upcoming_payments(today, subscriptions, debts, personal_debts), errors

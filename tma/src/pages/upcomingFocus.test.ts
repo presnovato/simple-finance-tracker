@@ -23,6 +23,14 @@ describe('resolveUpcomingFocus', () => {
     })
   })
 
+  it('keeps a personal debt distinct from a credit with the same id', () => {
+    const personal = focus({ kind: 'personal_debt', id: 7 })
+    expect(resolveUpcomingFocus(personal, 'debt', 0, true, [7])).toEqual({ status: 'ignore' })
+    expect(resolveUpcomingFocus(personal, 'personal_debt', 0, true, [7])).toEqual({
+      status: 'open', focus: personal,
+    })
+  })
+
   it('ignore an already handled (stale) request', () => {
     expect(resolveUpcomingFocus(focus({ nonce: 5 }), 'subscription', 5, true, [7])).toEqual({
       status: 'ignore',

@@ -67,6 +67,19 @@ def test_upcoming_payments_filters_and_sorts():
     assert items[2]["amount"] is None
 
 
+def test_upcoming_payments_window_excludes_yesterday_and_day_seven():
+    today = date(2026, 9, 14)
+    items = upcoming_payments(today, [
+        _subscription(id=1, next_charge=date(2026, 9, 13)),
+        _subscription(id=2, next_charge=today),
+        _subscription(id=3, next_charge=date(2026, 9, 20)),
+        _subscription(id=4, next_charge=date(2026, 9, 21)),
+        _subscription(id=5, next_charge=date(2026, 10, 14)),
+    ], [], [])
+
+    assert [item["id"] for item in items] == [2, 3]
+
+
 def test_upcoming_payments_keep_duplicate_ids_across_kinds():
     today = date(2026, 9, 14)
     subscriptions = [
@@ -83,6 +96,26 @@ def test_upcoming_payments_keep_duplicate_ids_across_kinds():
         ("subscription", 5),
         ("debt", 5),
     ]
+
+
+def test_upcoming_payments_include_only_due_outgoing_personal_debts():
+    today = date(2026, 9, 14)
+    personal = [
+        {"id": 5, "person": "Аня", "direction": "i_owe", "status": "open",
+         "due_date": date(2026, 9, 20), "archived": 0},
+        {"id": 6, "person": "Борис", "direction": "owed_to_me", "status": "open",
+         "due_date": date(2026, 9, 15), "archived": 0},
+        {"id": 7, "person": "Вера", "direction": "i_owe", "status": "open",
+         "due_date": date(2026, 9, 21), "archived": 0},
+    ]
+
+    items = upcoming_payments(today, [], [
+        _debt(id=5, next_payment_date=date(2026, 9, 20)),
+    ], personal)
+
+    assert {(item["kind"], item["id"]) for item in items} == {
+        ("debt", 5), ("personal_debt", 5),
+    }
 
 
 def test_upcoming_payments_exclude_closed_debts_and_inactive_subscriptions():
@@ -106,13 +139,34 @@ async def test_upcoming_service_isolates_source_errors(monkeypatch):
     async def debts(_status="active"):
         return [_debt()]
 
+    async def personal_debts(_status="open"):
+        return []
+
     monkeypatch.setattr(upcoming_service.queries, "list_subscriptions", broken)
     monkeypatch.setattr(upcoming_service.queries, "list_debts", debts)
+    monkeypatch.setattr(upcoming_service.queries, "list_personal_debts", personal_debts)
 
     items, errors = await upcoming_service.get_upcoming(today)
 
     assert errors == ["subscriptions"]
     assert [item["kind"] for item in items] == ["debt"]
+
+
+async def test_upcoming_service_reports_personal_source_failure(monkeypatch):
+    async def empty(*_args, **_kwargs):
+        return []
+
+    async def broken(*_args, **_kwargs):
+        raise RuntimeError("personal debts unavailable")
+
+    monkeypatch.setattr(upcoming_service.queries, "list_subscriptions", empty)
+    monkeypatch.setattr(upcoming_service.queries, "list_debts", empty)
+    monkeypatch.setattr(upcoming_service.queries, "list_personal_debts", broken)
+
+    items, errors = await upcoming_service.get_upcoming(date(2026, 9, 14))
+
+    assert items == []
+    assert errors == ["personal_debts"]
 
 
 class AllowAuthenticator:
@@ -128,6 +182,9 @@ async def test_upcoming_endpoint_serializes(monkeypatch):
         return ([{
             "kind": "debt", "id": 5, "name": "Кредит",
             "amount": Decimal("10000"), "date": date(2026, 9, 18),
+        }, {
+            "kind": "personal_debt", "id": 5, "name": "Аня",
+            "amount": None, "date": date(2026, 9, 20),
         }], [])
 
     monkeypatch.setattr("finance_bot.api.routes.upcoming.effective_today", lambda: today)
@@ -143,6 +200,9 @@ async def test_upcoming_endpoint_serializes(monkeypatch):
         assert payload["items"] == [{
             "kind": "debt", "id": 5, "name": "Кредит",
             "amount": "10000.00", "date": "2026-09-18",
+        }, {
+            "kind": "personal_debt", "id": 5, "name": "Аня",
+            "amount": None, "date": "2026-09-20",
         }]
         assert payload["errors"] == []
     finally:
