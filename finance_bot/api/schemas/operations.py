@@ -62,8 +62,14 @@ def operation_patch(payload: object, current: dict) -> dict:
         result["category"] = None
         if "transfer_direction" not in result and current.get("type") != "перевод":
             result["transfer_direction"] = "out"
-    elif "type" in payload or "transfer_direction" in payload:
-        result["transfer_direction"] = None
+    else:
+        if "category" in payload or final_type != current["type"]:
+            category = result.get("category", current.get("category"))
+            allowed = EXPENSE_CATEGORIES if final_type == "расход" else INCOME_CATEGORIES
+            if category is not None and category not in allowed:
+                raise ValidationError("категория не подходит типу операции")
+        if "type" in payload or "transfer_direction" in result:
+            result["transfer_direction"] = None
     return result
 
 

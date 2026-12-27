@@ -22,6 +22,7 @@ import type {
 import { HistoryFilterSheets } from './history/HistoryFilterSheets'
 import { HistoryGroups } from './history/HistoryGroups'
 import { claimHistoryCreateRequest } from './history/historyCreateRequest'
+import { historyCategoryChips } from './history/historyHelpers'
 import { OperationEditor } from './history/OperationEditor'
 import { ReviewQueueCard } from './overview/ReviewQueueCard'
 
@@ -303,13 +304,10 @@ export function HistoryPage({
     setDateTo('')
   }
 
-  const categoryChips = [
-    ...categories.expense.map((value) => ({ value, label: value })),
-    ...categories.archived_expense.map((value) => ({ value, label: `${value} · архив` })),
-    ...categories.income
-      .filter((item) => !categories.expense.includes(item) && !categories.archived_expense.includes(item))
-      .map((value) => ({ value, label: value })),
-  ]
+  const categoryChips = historyCategoryChips(categories)
+  const selectedCategoryLabel = categoryChips.find(
+    (chip) => chip.value === category && chip.type === type,
+  )?.label ?? category
   const periodLabel = dateFrom || dateTo
     ? dateFrom && dateTo
       ? `${formatDay(dateFrom)} — ${formatDay(dateTo)}`
@@ -387,7 +385,7 @@ export function HistoryPage({
             )}
             {category && (
               <TKChip selected removable onClick={() => setCategory('')} onRemove={() => setCategory('')}>
-                {category}
+                {selectedCategoryLabel}
               </TKChip>
             )}
             {categoryNull && (
@@ -429,6 +427,7 @@ export function HistoryPage({
         periodOpen={periodSheetOpen}
         category={category}
         categoryNull={categoryNull}
+        type={type}
         date={date}
         needsReview={needsReview}
         categoryChips={categoryChips}
@@ -438,7 +437,13 @@ export function HistoryPage({
         activeFilterCount={activeFilterCount}
         onCloseFilter={() => setFilterSheetOpen(false)}
         onClosePeriod={() => setPeriodSheetOpen(false)}
-        onCategory={setCategory}
+        onCategory={(value, categoryType) => {
+          setCategory(value)
+          if (value) {
+            setCategoryNull(false)
+            setType(categoryType)
+          }
+        }}
         onToggleCategoryNull={() => {
           setCategory('')
           setCategoryNull((value) => !value)

@@ -69,6 +69,30 @@ def test_transfer_patch_clears_category_and_any_patch_is_validated():
         operation_patch({"needs_review": True}, current)
 
 
+def test_other_category_is_valid_for_income_and_remains_type_scoped_on_patch():
+    assert operation_create({
+        "type": "доход", "amount": "2000", "category": "Прочее",
+    }, date(2026, 9, 17))["category"] == "Прочее"
+    assert operation_patch(
+        {"type": "доход", "category": "Прочее"},
+        {"type": "расход", "category": "Прочее"},
+    ) == {"type": "доход", "category": "Прочее", "transfer_direction": None}
+    with pytest.raises(ValidationError):
+        operation_patch(
+            {"type": "доход", "category": "Еда дома"},
+            {"type": "расход", "category": "Прочее"},
+        )
+
+
+def test_type_only_patch_checks_retained_category_and_allows_clearing_it():
+    current = {"type": "расход", "category": "Еда дома"}
+    with pytest.raises(ValidationError):
+        operation_patch({"type": "доход"}, current)
+    assert operation_patch({"category": None}, current) == {"category": None}
+    current["category"] = "Прочее"
+    assert operation_patch({"type": "доход"}, current)["type"] == "доход"
+
+
 def test_operation_create_requires_manual_fields_and_normalizes_transfers():
     today = date(2026, 9, 17)
     assert operation_create({

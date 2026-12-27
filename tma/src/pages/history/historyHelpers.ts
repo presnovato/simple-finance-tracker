@@ -1,5 +1,28 @@
 import { formatMoney } from '../../format'
-import type { Operation } from '../../types'
+import type { Categories, Operation } from '../../types'
+
+export function historyCategoryChips(
+  categories: Categories,
+): Array<{ value: string; type: 'расход' | 'доход'; label: string }> {
+  const expenseValues = new Set([...categories.expense, ...categories.archived_expense])
+  return [
+    ...categories.expense.map((value) => ({
+      value,
+      type: 'расход' as const,
+      label: categories.income.includes(value) ? `${value} · расход` : value,
+    })),
+    ...categories.archived_expense.map((value) => ({
+      value,
+      type: 'расход' as const,
+      label: `${value}${categories.income.includes(value) ? ' · расход' : ''} · архив`,
+    })),
+    ...categories.income.map((value) => ({
+      value,
+      type: 'доход' as const,
+      label: expenseValues.has(value) ? `${value} · доход` : value,
+    })),
+  ]
+}
 
 export function compareOperations(left: Operation, right: Operation): number {
   return right.op_date.localeCompare(left.op_date) || right.id - left.id

@@ -29,6 +29,18 @@ def test_generate_csv_is_excel_friendly_and_keeps_decimal_text():
     assert "Да" in text
 
 
+def test_export_keeps_same_named_income_and_expense_as_separate_types():
+    operations = [
+        {**_operations()[0], "type": "доход", "amount": Decimal("2000.00"), "category": "Прочее"},
+        {**_operations()[0], "type": "расход", "amount": Decimal("200.00"), "category": "Прочее"},
+    ]
+
+    rows = generate_csv(operations).decode("utf-8-sig").splitlines()
+
+    assert any(";доход;2000.00;Прочее;" in row for row in rows)
+    assert any(";расход;200.00;Прочее;" in row for row in rows)
+
+
 def test_generate_empty_csv_and_grouped_markdown():
     assert len(generate_csv([])) > 0
     markdown = generate_md(_operations()).decode("utf-8")
