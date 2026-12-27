@@ -53,6 +53,7 @@ export function OverviewPage({ openHistory, openUpcoming, onRestoreCrypto }: Pro
   const [previousSummary, setPreviousSummary] = useState<Summary | null>(null)
   const [cashBalance, setCashBalance] = useState<CashBalance | null>(null)
   const [cashBalanceError, setCashBalanceError] = useState('')
+  const [savingBalance, setSavingBalance] = useState(false)
   const [anchorSheetOpen, setAnchorSheetOpen] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -174,6 +175,7 @@ export function OverviewPage({ openHistory, openUpcoming, onRestoreCrypto }: Pro
         <LiquidityMetricTile
           balance={cashBalance}
           error={cashBalanceError}
+          saving={savingBalance}
           onOpen={() => setAnchorSheetOpen(true)}
         />
       </div>
@@ -213,6 +215,8 @@ export function OverviewPage({ openHistory, openUpcoming, onRestoreCrypto }: Pro
       >
         {anchorSheetOpen && <AnchorForm
           balance={cashBalance}
+          saving={savingBalance}
+          setSaving={setSavingBalance}
           onConflict={setCashBalance}
           onSaved={(next) => {
             setCashBalance(next)

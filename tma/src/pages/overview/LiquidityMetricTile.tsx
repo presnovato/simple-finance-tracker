@@ -6,10 +6,12 @@ import type { CashBalance } from '../../types'
 export function LiquidityMetricTile({
   balance,
   error,
+  saving,
   onOpen,
 }: {
   balance: CashBalance | null
   error: string
+  saving: boolean
   onOpen: () => void
 }) {
   const hasAnchor = Boolean(balance?.has_anchor && balance.amount && balance.anchor_date)
@@ -24,6 +26,7 @@ export function LiquidityMetricTile({
             variant="plain"
             icon="edit"
             label={hasAnchor ? 'Сверить остаток' : 'Задать начальный остаток'}
+            disabled={saving}
             onClick={onOpen}
           />
         </span>

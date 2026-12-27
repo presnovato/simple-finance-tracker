@@ -8,10 +8,14 @@ import { todayIsoDate } from './overviewHelpers'
 
 export function AnchorForm({
   balance,
+  saving,
+  setSaving,
   onConflict,
   onSaved,
 }: {
   balance: CashBalance | null
+  saving: boolean
+  setSaving: (saving: boolean) => void
   onConflict: (balance: CashBalance) => void
   onSaved: (balance: CashBalance) => void
 }) {
@@ -19,7 +23,6 @@ export function AnchorForm({
   const [anchorDate, setAnchorDate] = useState(balance?.anchor_date || todayIsoDate())
   const [mode, setMode] = useState<'anchor' | 'adjustment'>(balance?.has_anchor ? 'adjustment' : 'anchor')
   const [attempt, setAttempt] = useState<SubmissionKey | null>(null)
-  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
   async function submit() {
