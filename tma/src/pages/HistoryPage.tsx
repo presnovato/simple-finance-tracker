@@ -73,9 +73,9 @@ export function HistoryPage({
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [editing, setEditing] = useState<Operation | null>(null)
   const [creating, setCreating] = useState(false)
-  const [undo, setUndo] = useState<Operation | null>(null)
-  const undoTimer = useRef<number | null>(null)
+  const [undo, setUndo] = useState<Operation[]>([])
   const requestVersion = useRef(0)
+  const activeActions = useRef(new Set<number>())
   const sentinel = useRef<HTMLDivElement | null>(null)
   const handledCreateRequest = useRef(createRequest)
 
@@ -187,8 +187,8 @@ export function HistoryPage({
     return () => observer.disconnect()
   }, [loadMore])
 
-  useEffect(() => () => {
-    if (undoTimer.current !== null) window.clearTimeout(undoTimer.current)
+  const dismissUndo = useCallback((id: number) => {
+    setUndo((current) => current.filter((item) => item.id !== id))
   }, [])
 
   const refreshHistory = () => {
@@ -202,56 +202,27 @@ export function HistoryPage({
     refreshHistory()
   }
 
-  const confirm = async (operation: Operation) => {
+  const changeOperation = async (operation: Operation, action: 'confirm' | 'delete' | 'restore') => {
+    const { id } = operation
+    if (activeActions.current.has(id)) return
+    activeActions.current.add(id)
     try {
-      await api<Operation>(`/api/operations/${operation.id}/confirm`, { method: 'POST' })
-      setEditing(null)
-      refreshHistory()
-      haptic('medium')
-    } catch (reason) {
-      setError((reason as Error).message)
-    }
-  }
-
-  const remove = async (operation: Operation) => {
-    try {
-      await api(`/api/operations/${operation.id}`, { method: 'DELETE' })
-      setItems((current) => current.filter((item) => item.id !== operation.id))
-      setEditing(null)
-      setUndo(operation)
-      refreshHistory()
-      if (undoTimer.current !== null) window.clearTimeout(undoTimer.current)
-      undoTimer.current = window.setTimeout(() => setUndo(null), 5_000)
-      haptic('medium')
-    } catch (reason) {
-      setError((reason as Error).message)
-    }
-  }
-
-  const restore = async () => {
-    if (!undo) return
-    try {
-      await api<Operation>(`/api/operations/${undo.id}/restore`, { method: 'POST' })
-      setUndo(null)
-      refreshHistory()
-      if (undoTimer.current !== null) window.clearTimeout(undoTimer.current)
-    } catch (reason) {
-      setError((reason as Error).message)
-    }
-  }
-
-  const restoreDeleted = async (operation: Operation) => {
-    try {
-      await api<Operation>(`/api/operations/${operation.id}/restore`, { method: 'POST' })
-      if (undo?.id === operation.id) {
-        setUndo(null)
-        if (undoTimer.current !== null) window.clearTimeout(undoTimer.current)
+      const path = `/api/operations/${id}`
+      if (action === 'delete') {
+        await api(path, { method: 'DELETE' })
+        setItems((current) => current.filter((item) => item.id !== id))
+        setUndo((current) => [...current, operation])
+      } else {
+        await api(`${path}/${action}`, { method: 'POST' })
+        if (action === 'restore') dismissUndo(id)
       }
-      setEditing(null)
+      setEditing((current) => current?.id === id ? null : current)
       refreshHistory()
       haptic('medium')
     } catch (reason) {
       setError((reason as Error).message)
+    } finally {
+      activeActions.current.delete(id)
     }
   }
 
@@ -426,6 +397,8 @@ export function HistoryPage({
           cursor={cursor}
           hasFilters={hasFilters}
           onOpen={setEditing}
+          onConfirm={(operation) => void changeOperation(operation, 'confirm')}
+          onDelete={(operation) => void changeOperation(operation, 'delete')}
           sentinelRef={sentinel}
         />
       )}
@@ -483,7 +456,7 @@ export function HistoryPage({
             </p>
             {editing.comment && <p>{editing.comment}</p>}
             <p>{formatDay(editing.op_date)}</p>
-            <TKButton full variant="filled" onClick={() => void restoreDeleted(editing)}>
+            <TKButton full variant="filled" onClick={() => void changeOperation(editing, 'restore')}>
               Вернуть
             </TKButton>
           </div>
@@ -493,7 +466,7 @@ export function HistoryPage({
             <div className="history-editor-form">
               <p>Корректировка · {formatMoney(editing.amount)}</p>
               <p>{formatDay(editing.op_date)}</p>
-              <TKButton full variant="destructive" onClick={() => void remove(editing)}>Отменить корректировку</TKButton>
+              <TKButton full variant="destructive" onClick={() => void changeOperation(editing, 'delete')}>Отменить корректировку</TKButton>
             </div>
           ) : (
           <OperationEditor
@@ -501,21 +474,19 @@ export function HistoryPage({
             operation={editing}
             categories={categories}
             onSaved={replaceItem}
-            onConfirm={() => void confirm(editing)}
-            onDelete={() => void remove(editing)}
+            onConfirm={() => void changeOperation(editing, 'confirm')}
+            onDelete={() => void changeOperation(editing, 'delete')}
           />
           )
         )}
       </TKSheet>
 
-      {undo && (
+      {undo.length > 0 && (
         <div className="undo-toast">
-          <TKNoticeBar
-            tone="accent"
-            action={<TKButton size="sm" variant="plain" onClick={() => void restore()}>Отменить</TKButton>}
-          >
-            Операция удалена
-          </TKNoticeBar>
+          {undo.map((item) => (
+            <UndoNotice key={item.id} operation={item} onDismiss={dismissUndo}
+              onRestore={() => void changeOperation(item, 'restore')} />
+          ))}
         </div>
       )}
 
@@ -528,5 +499,22 @@ export function HistoryPage({
         />
       </TKSheet>
     </div>
+  )
+}
+
+function UndoNotice({ operation, onDismiss, onRestore }: {
+  operation: Operation
+  onDismiss: (id: number) => void
+  onRestore: () => void
+}) {
+  useEffect(() => {
+    const timer = window.setTimeout(() => onDismiss(operation.id), 5_000)
+    return () => window.clearTimeout(timer)
+  }, [operation.id, onDismiss])
+
+  return (
+    <TKNoticeBar tone="accent" action={<TKButton size="sm" variant="plain" onClick={onRestore}>Отменить</TKButton>}>
+      Операция удалена · {formatMoney(operation.amount)}
+    </TKNoticeBar>
   )
 }

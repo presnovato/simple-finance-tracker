@@ -1,9 +1,10 @@
-import type { RefObject } from 'react'
+import { useRef, type PointerEvent, type RefObject } from 'react'
 import { TKCell, TKEmptyState, TKListGroup, TKSpinner } from 'tg-mini-app-uikit'
 
 import { formatDay, formatMoney } from '../../format'
 import type { Operation } from '../../types'
 import { calculateDayTotals, compareOperations, formatDayNet } from './historyHelpers'
+import { finishHistorySwipe, type SwipeStart } from './historySwipe'
 
 const EXPENSE = '#ff7f8e'
 const INCOME = '#77e6b6'
@@ -14,6 +15,8 @@ export function HistoryGroups({
   cursor,
   hasFilters,
   onOpen,
+  onConfirm,
+  onDelete,
   sentinelRef,
 }: {
   items: Operation[]
@@ -21,8 +24,12 @@ export function HistoryGroups({
   cursor: string | null
   hasFilters: boolean
   onOpen: (operation: Operation) => void
+  onConfirm: (operation: Operation) => void
+  onDelete: (operation: Operation) => void
   sentinelRef: RefObject<HTMLDivElement | null>
 }) {
+  const pointerStart = useRef<SwipeStart | null>(null)
+  const suppressClick = useRef<number | null>(null)
   const groups = new Map<string, Operation[]>()
   for (const item of [...items].sort(compareOperations)) {
     groups.set(item.op_date, [...(groups.get(item.op_date) || []), item])
@@ -59,7 +66,31 @@ export function HistoryGroups({
                   ? 'между своими'
                   : null
                 return (
-                  <div key={operation.id}>
+                  <div
+                    key={operation.id}
+                    className="operation-swipe"
+                    onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
+                      pointerStart.current = null
+                      if (event.button !== 0 || operation.deleted_at) return
+                      pointerStart.current = { id: event.pointerId, row: operation.id, x: event.clientX, y: event.clientY }
+                      suppressClick.current = null
+                    }}
+                    onPointerUp={(event: PointerEvent<HTMLDivElement>) => {
+                      const direction = finishHistorySwipe(pointerStart.current, event, operation)
+                      pointerStart.current = null
+                      if (!direction) return
+                      suppressClick.current = operation.id
+                      if (direction === 'left' && operation.needs_review) onConfirm(operation)
+                      if (direction === 'right') onDelete(operation)
+                    }}
+                    onPointerCancel={() => { pointerStart.current = null }}
+                    onClickCapture={(event) => {
+                      if (event.detail === 0 || suppressClick.current !== operation.id) return
+                      suppressClick.current = null
+                      event.preventDefault()
+                      event.stopPropagation()
+                    }}
+                  >
                     <TKCell
                       className={`operation-cell${operation.needs_review ? ' needs-review' : ''}`}
                       title={operation.comment || operation.category || 'Без описания'}
