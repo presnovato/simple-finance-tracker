@@ -80,6 +80,7 @@ def test_extract_prompts_name_active_cards_and_effects():
         assert "repayment" in text
         assert "вчера" in text
         assert "Обычный расход наличными" in text
+        assert "не указан, выбери «Прочее»" in text
     assert "Активных кредитных карт нет." in llm.build_extract_prompt(date(2026, 7, 21))
 
 
