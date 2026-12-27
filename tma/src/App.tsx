@@ -119,8 +119,7 @@ export default function App() {
   const returnToBudget = () => {
     if (!historyReturnWeek) return
     setBudgetWeekStart(historyReturnWeek)
-    setHistoryReturnWeek(null)
-    setTab('overview')
+    selectTab('overview')
   }
 
   return (
