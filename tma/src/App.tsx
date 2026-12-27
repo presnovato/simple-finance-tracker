@@ -20,7 +20,7 @@ const tabs: { id: Tab; label: string }[] = [
   { id: 'history', label: 'История' },
   { id: 'debts', label: 'Долги' },
   { id: 'crypto', label: 'Крипта' },
-  { id: 'subs', label: 'Подписки' },
+  { id: 'subs', label: 'Платежи' },
 ]
 
 function initialTab(): Tab {

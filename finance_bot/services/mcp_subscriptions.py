@@ -244,7 +244,7 @@ def _charge_preview(subscription: dict, charge_date: date) -> dict:
         "op_date": charge_date,
         "type": "расход",
         "amount": subscription["amount"],
-        "category": "Подписки",
+        "category": subscription.get("category") or "Подписки",
         "comment": subscription["title"],
         "account": None,
         "transfer_direction": None,
@@ -258,14 +258,16 @@ async def charge(
     subscription_id: object,
     *,
     confirmed: object = None,
-    op_date: object = None,
+    expected_next_charge: object = None,
     idempotency_key: object = None,
     dry_run: bool = False,
     bot=None,
 ) -> dict:
-    arguments = {"id": subscription_id, "confirmed": confirmed}
-    if op_date is not None:
-        arguments["op_date"] = op_date
+    arguments = {
+        "id": subscription_id,
+        "confirmed": confirmed,
+        "expected_next_charge": expected_next_charge,
+    }
     result = await _idempotent_write(
         "finance_charge_subscription",
         idempotency_key,
@@ -273,7 +275,7 @@ async def charge(
         dry_run=dry_run,
         action=lambda: _charge(
             subscription_id,
-            {"confirmed": confirmed, "op_date": op_date},
+            {"confirmed": confirmed, "expected_next_charge": expected_next_charge},
             dry_run=dry_run,
         ),
     )
@@ -304,7 +306,9 @@ async def _charge(
         current = await queries.get_subscription(subscription_id)
         if current is None or current.get("status") != "active":
             return _not_found()
-        charge_date = fields["op_date"] or current["next_charge"]
+        if fields["expected_next_charge"] != current["next_charge"]:
+            return {"error": "conflict"}
+        charge_date = current["next_charge"]
         operation_id = None
         operation_created = False
         if fields["confirmed"]:
@@ -340,12 +344,14 @@ async def _charge(
         result = await queries.charge_subscription(
             subscription_id,
             confirmed=fields["confirmed"],
-            op_date=fields["op_date"],
+            expected_next_charge=fields["expected_next_charge"],
         )
     except INPUT_ERRORS as exc:
         return _invalid(exc)
     if result is None:
         return _not_found()
+    if result.get("stale"):
+        return {"error": "conflict"}
     return {
         "charged": True,
         "subscription": schemas.subscription_json(

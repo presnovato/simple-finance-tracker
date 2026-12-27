@@ -56,7 +56,7 @@ export function UpcomingPaymentsCard({
             <TKCell
               key={`${item.kind}-${item.id}`}
               title={item.name}
-              subtitle={`${formatDay(item.date)} · ${item.kind === 'subscription' ? 'подписка' : 'платёж по долгу'}`}
+              subtitle={`${formatDay(item.date)} · ${item.kind === 'subscription' ? 'регулярный платёж' : 'платёж по долгу'}`}
               value={item.amount === null ? 'сумма не указана' : formatMoney(item.amount)}
               onClick={() => onOpen(item.kind, item.id)}
             />

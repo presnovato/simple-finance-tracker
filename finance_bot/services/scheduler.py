@@ -87,7 +87,7 @@ def _due_keyboard(due: list[dict]) -> InlineKeyboardMarkup | None:
     if not due:
         return None
     if len(due) > 3:
-        return web_app_markup("Отметить списания", tab="subs")
+        return web_app_markup("Отметить платежи", tab="subs")
 
     rows = []
     for subscription in due:
@@ -227,7 +227,7 @@ async def build_evening_message() -> tuple[str, InlineKeyboardMarkup | None]:
     ]
     if due_tomorrow:
         tail.append("")
-        tail.append("🔔 Завтра списываются подписки:")
+        tail.append("🔔 Завтра платежи:")
         for subscription in due_tomorrow:
             period = "/год" if subscription["period"] == "yearly" else "/мес"
             tail.append(
@@ -238,7 +238,7 @@ async def build_evening_message() -> tuple[str, InlineKeyboardMarkup | None]:
     due = due_subscriptions(active_subscriptions, today)
     if due:
         tail.append("")
-        tail.append("💳 Списались подписки?")
+        tail.append("💳 Платёж прошёл?")
         for subscription in due:
             charge_date = subscription["next_charge"]
             waiting = (

@@ -212,7 +212,7 @@ async def save_subscription_and_confirm(message: Message, parsed: dict) -> None:
     amount = parsed.get("amount")
     title = parsed.get("title")
     if amount is None or amount <= 0 or not title:
-        await message.reply("⚠️ Не разобрал подписку — укажи сервис и сумму.")
+        await message.reply("⚠️ Не разобрал платёж — укажи название и сумму.")
         return
 
     period = parsed.get("period") if parsed.get("period") in {"monthly", "yearly"} \
@@ -225,23 +225,23 @@ async def save_subscription_and_confirm(message: Message, parsed: dict) -> None:
         amount=amount,
         period=period,
         next_charge=next_charge,
-        category="Подписки",
+        category=parsed.get("category") or "Подписки",
         comment=parsed.get("comment"),
     )
     period_label = "/год" if period == "yearly" else "/мес"
     text = (
-        f"✅ Подписка: {title} — "
+        f"✅ Платёж: {title} — "
         f"{format_subscription_amount(amount)}{period_label}, "
         f"следующее списание {next_charge:%d.%m}"
     )
     if parsed.get("subscription_defaults"):
-        text += "\n⚠️ Период и дату уточни во вкладке «Подписки»."
+        text += "\n⚠️ Период и дату уточни во вкладке «Платежи»."
     rows = [[InlineKeyboardButton(
         text="❌ Удалить",
         callback_data=f"subdel:{subscription['id']}",
     )]]
     markup = InlineKeyboardMarkup(inline_keyboard=rows)
-    web_markup = web_app_markup("Открыть подписки", tab="subs")
+    web_markup = web_app_markup("Открыть платежи", tab="subs")
     if web_markup is not None:
         markup = InlineKeyboardMarkup(
             inline_keyboard=list(markup.inline_keyboard)

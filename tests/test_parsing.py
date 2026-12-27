@@ -139,7 +139,8 @@ def test_many_parser_keeps_valid_items_around_broken_one():
 def test_subscription_intent_parses_title_period_and_future_day():
     parsed = parse_llm_response(
         '{"intent":"subscription","title":"Netflix","amount":"899",'
-        '"period":"monthly","next_charge":"15","comment":"семейный"}',
+        '"period":"monthly","next_charge":"15","category":"Жильё",'
+        '"comment":"семейный"}',
         date(2026, 8, 10),
     )
     assert parsed["intent"] == "subscription"
@@ -147,6 +148,7 @@ def test_subscription_intent_parses_title_period_and_future_day():
     assert parsed["amount"] == Decimal("899")
     assert parsed["period"] == "monthly"
     assert parsed["next_charge"] == date(2026, 8, 15)
+    assert parsed["category"] == "Жильё"
     assert parsed["needs_review"] is False
 
 
@@ -157,6 +159,7 @@ def test_subscription_missing_period_or_date_defaults_and_marks_review():
     )
     assert parsed["period"] == "monthly"
     assert parsed["next_charge"] == date(2026, 9, 10)
+    assert parsed["category"] == "Подписки"
     assert parsed["subscription_defaults"] is True
     assert parsed["needs_review"] is True
 

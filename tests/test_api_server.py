@@ -460,11 +460,10 @@ async def test_subscription_charge_route_delegates_and_serializes(monkeypatch):
         "created_at": date(2026, 8, 8),
     }
 
-    async def charge(subscription_id, *, confirmed, op_date=None, expected_next_charge=None):
+    async def charge(subscription_id, *, confirmed, expected_next_charge=None):
         assert subscription_id == 5
         assert confirmed is True
-        assert op_date == date(2026, 8, 10)
-        assert expected_next_charge is None
+        assert expected_next_charge == date(2026, 8, 10)
         return {"subscription": subscription, "operation_id": 123, "stale": False}
 
     monkeypatch.setattr("finance_bot.database.queries.charge_subscription", charge)
@@ -473,7 +472,7 @@ async def test_subscription_charge_route_delegates_and_serializes(monkeypatch):
     try:
         response = await client.post(
             "/api/subscriptions/5/charge",
-            json={"confirmed": True, "op_date": "2026-08-10"},
+            json={"confirmed": True, "expected_next_charge": "2026-08-10"},
         )
         assert response.status == 200
         payload = await response.json()

@@ -178,12 +178,13 @@ async def charge_subscription(
                           op_date, type, amount, category, comment, account,
                           transfer_direction, source, needs_review, subscription_id
                         )
-                        VALUES (?, 'расход', ?, 'Подписки', ?, NULL, NULL,
+                        VALUES (?, 'расход', ?, ?, ?, NULL, NULL,
                                 'бот-подписка', 0, ?)
                         RETURNING id
                         """,
                         charge_date.isoformat(),
                         to_cents(subscription["amount"]),
+                        subscription.get("category") or "Подписки",
                         subscription["title"],
                         subscription_id,
                     )

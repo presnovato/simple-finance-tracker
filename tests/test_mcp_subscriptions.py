@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 import logging
@@ -242,7 +243,7 @@ async def test_subscription_tools_listed_with_schemas_and_annotations(
         ],
         "finance_cancel_subscription": ["idempotency_key", "id"],
         "finance_charge_subscription": [
-            "idempotency_key", "id", "confirmed",
+            "idempotency_key", "id", "confirmed", "expected_next_charge",
         ],
     }
     for name in WRITE_NAMES[16:20]:
@@ -282,8 +283,8 @@ async def test_subscription_tools_listed_with_schemas_and_annotations(
     charge = by_name["finance_charge_subscription"]
     properties = charge["inputSchema"]["properties"]
     assert properties["confirmed"]["type"] == "boolean"
-    assert properties["op_date"]["format"] == "date"
-    assert "Подписки" in charge["description"]
+    assert properties["expected_next_charge"]["format"] == "date"
+    assert "subscription category" in charge["description"]
     assert "confirmed false" in charge["description"]
     assert "without a second charge" in charge["description"]
 
@@ -923,15 +924,15 @@ async def test_charge_subscription_matches_route_and_moves_money(
     sqlite_database, write_enabled, today
 ):
     await _set_anchor("10000.00")
-    tma_sub = await _seed_subscription()
-    mcp_sub = await _seed_subscription()
+    tma_sub = await _seed_subscription(category="Жильё")
+    mcp_sub = await _seed_subscription(category="Жильё")
     async with _client() as client:
         before = await (await client.get("/api/balance")).json()
         assert before["amount"] == "10000.00"
 
         route = await client.post(
             f"/api/subscriptions/{tma_sub['id']}/charge",
-            json={"confirmed": True, "op_date": TODAY.isoformat()},
+            json={"confirmed": True, "expected_next_charge": TODAY.isoformat()},
         )
         assert route.status == 200
         tma_payload = await route.json()
@@ -942,7 +943,7 @@ async def test_charge_subscription_matches_route_and_moves_money(
                 "idempotency_key": "s13-charge-key1",
                 "id": mcp_sub["id"],
                 "confirmed": True,
-                "op_date": TODAY.isoformat(),
+                "expected_next_charge": TODAY.isoformat(),
             },
         )
         assert mcp_payload["charged"] is True
@@ -955,7 +956,7 @@ async def test_charge_subscription_matches_route_and_moves_money(
         tma_operation = await queries.get_operation(tma_payload["operation_id"])
         mcp_operation = await queries.get_operation(mcp_payload["operation_id"])
         assert mcp_operation["amount"] == Decimal("899.00")
-        assert mcp_operation["category"] == "Подписки"
+        assert mcp_operation["category"] == "Жильё"
         assert mcp_operation["comment"] == "Музыка"
         assert mcp_operation["type"] == "расход"
         assert mcp_operation["source"] == "бот-подписка"
@@ -986,6 +987,70 @@ async def test_charge_subscription_matches_route_and_moves_money(
         ]
 
 
+async def test_rent_forecast_concurrent_charge_and_skip(sqlite_database, today, monkeypatch):
+    await _set_anchor("30000.00")
+    rent = await _seed_subscription(title="Аренда", amount="8000.00", category="Жильё")
+    path = f"/api/subscriptions/{rent['id']}/charge"
+    body = {"confirmed": True, "expected_next_charge": today.isoformat()}
+    async with _client() as first, _client() as second:
+        monkeypatch.setattr(upcoming_routes, "effective_today", lambda: date(2026, 9, 20))
+        forecast = await (await first.get("/api/upcoming")).json()
+        assert [(i["name"], i["amount"], i["date"]) for i in forecast["items"]] == [
+            ("Аренда", "8000.00", today.isoformat())
+        ]
+        assert (await (await first.get("/api/balance")).json())["amount"] == "30000.00"
+        responses = await asyncio.gather(first.post(path, json=body), second.post(path, json=body))
+        assert sorted(r.status for r in responses) == [200, 409]
+        saved = await next(r for r in responses if r.status == 200).json()
+        assert (await queries.get_operation(saved["operation_id"]))["category"] == "Жильё"
+        assert (await (await first.get("/api/balance")).json())["amount"] == "22000.00"
+        skipped = await first.post(path, json={
+            "confirmed": False, "expected_next_charge": "2026-10-21",
+        })
+        assert skipped.status == 200
+        assert (await queries.get_subscription(rent["id"]))["next_charge"] == date(2026, 11, 21)
+        assert (await (await first.get("/api/balance")).json())["amount"] == "22000.00"
+
+
+async def test_charge_rejects_stale_schedule_in_api_and_mcp(
+    sqlite_database, write_enabled, today
+):
+    subscription = await _seed_subscription(category="Жильё")
+    async with _client() as client:
+        skipped = await _ok(
+            client,
+            "finance_charge_subscription",
+            {
+                "idempotency_key": "s15-stale-skip01",
+                "id": subscription["id"],
+                "confirmed": False,
+                "expected_next_charge": TODAY.isoformat(),
+            },
+        )
+        assert skipped["subscription"]["next_charge"] == "2026-10-21"
+
+        stale_api = await client.post(
+            f"/api/subscriptions/{subscription['id']}/charge",
+            json={"confirmed": True, "expected_next_charge": TODAY.isoformat()},
+        )
+        assert stale_api.status == 409
+        assert (await stale_api.json())["error"] == "платёж уже изменился; обновите список"
+
+        stale_mcp = await _call(
+            client,
+            "finance_charge_subscription",
+            {
+                "idempotency_key": "s15-stale-confirm",
+                "id": subscription["id"],
+                "confirmed": True,
+                "expected_next_charge": TODAY.isoformat(),
+            },
+        )
+        _assert_error(stale_mcp, "conflict")
+        assert (await queries.get_subscription(subscription["id"]))["next_charge"] == date(2026, 10, 21)
+        assert await queries.list_operations() == []
+
+
 async def test_charge_subscription_replay_conflict_skip_and_dry_run(
     sqlite_database, write_enabled, today, monkeypatch
 ):
@@ -1007,6 +1072,7 @@ async def test_charge_subscription_replay_conflict_skip_and_dry_run(
                 "idempotency_key": "s13-charge-dry1",
                 "id": subscription["id"],
                 "confirmed": True,
+                "expected_next_charge": TODAY.isoformat(),
                 "dry_run": True,
             },
         )
@@ -1062,6 +1128,7 @@ async def test_charge_subscription_replay_conflict_skip_and_dry_run(
                 "idempotency_key": "s13-charge-dry2",
                 "id": subscription["id"],
                 "confirmed": False,
+                "expected_next_charge": TODAY.isoformat(),
                 "dry_run": True,
             },
         )
@@ -1078,6 +1145,7 @@ async def test_charge_subscription_replay_conflict_skip_and_dry_run(
             "idempotency_key": key,
             "id": subscription["id"],
             "confirmed": True,
+                "expected_next_charge": TODAY.isoformat(),
         }
         charged = await _ok(
             client, "finance_charge_subscription", arguments
@@ -1128,7 +1196,7 @@ async def test_charge_subscription_replay_conflict_skip_and_dry_run(
                 "idempotency_key": "s13-charge-dup1",
                 "id": duplicate_sub["id"],
                 "confirmed": True,
-                "op_date": TODAY.isoformat(),
+                "expected_next_charge": TODAY.isoformat(),
             },
         )
         assert duplicate["charged"] is True
@@ -1147,6 +1215,7 @@ async def test_charge_subscription_replay_conflict_skip_and_dry_run(
                 "idempotency_key": "s13-charge-skip1",
                 "id": skip_sub["id"],
                 "confirmed": False,
+                "expected_next_charge": TODAY.isoformat(),
             },
         )
         assert skipped["charged"] is True
@@ -1163,6 +1232,7 @@ async def test_charge_subscription_replay_conflict_skip_and_dry_run(
                 "idempotency_key": "s13-charge-skip1",
                 "id": skip_sub["id"],
                 "confirmed": False,
+                "expected_next_charge": TODAY.isoformat(),
             },
         )
         assert skipped_replay["replayed"] is True
@@ -1178,6 +1248,7 @@ async def test_charge_subscription_replay_conflict_skip_and_dry_run(
                 "idempotency_key": "s13-charge-cancel1",
                 "id": skip_sub["id"],
                 "confirmed": True,
+                "expected_next_charge": TODAY.isoformat(),
             },
         )
         _assert_error(cancelled, "not_found")
@@ -1188,6 +1259,7 @@ async def test_charge_subscription_replay_conflict_skip_and_dry_run(
                 "idempotency_key": "s13-charge-miss1",
                 "id": 9999,
                 "confirmed": True,
+                "expected_next_charge": TODAY.isoformat(),
             },
         )
         _assert_error(missing, "not_found")
@@ -1200,7 +1272,7 @@ async def test_charge_subscription_replay_conflict_skip_and_dry_run(
                 {
                     "id": subscription["id"],
                     "confirmed": True,
-                    "op_date": "2026-13-01",
+                    "expected_next_charge": "2026-13-01",
                 },
                 "YYYY-MM-DD",
             ),
@@ -1208,7 +1280,7 @@ async def test_charge_subscription_replay_conflict_skip_and_dry_run(
                 {
                     "id": subscription["id"],
                     "confirmed": True,
-                    "op_date": 20260921,
+                    "expected_next_charge": 20260921,
                 },
                 "YYYY-MM-DD",
             ),
@@ -1254,7 +1326,7 @@ async def test_charge_subscription_replay_conflict_skip_and_dry_run(
                     "idempotency_key": retry_key,
                     "id": retry_sub["id"],
                     "confirmed": True,
-                    "op_date": "bad",
+                    "expected_next_charge": "bad",
                 },
             ),
             "invalid_tool_request",
@@ -1266,6 +1338,7 @@ async def test_charge_subscription_replay_conflict_skip_and_dry_run(
                 "idempotency_key": retry_key,
                 "id": retry_sub["id"],
                 "confirmed": False,
+                "expected_next_charge": TODAY.isoformat(),
             },
         )
         assert retried["charged"] is True
@@ -1294,6 +1367,7 @@ async def test_charge_subscription_notify_only_for_new_operation(
                 "idempotency_key": "s13-notify-dry1",
                 "id": sub["id"],
                 "confirmed": True,
+                "expected_next_charge": TODAY.isoformat(),
                 "dry_run": True,
             },
         )
@@ -1305,10 +1379,10 @@ async def test_charge_subscription_notify_only_for_new_operation(
                 "idempotency_key": "s13-notify-key1",
                 "id": sub["id"],
                 "confirmed": True,
-                "op_date": "2026-09-22",
+                "expected_next_charge": TODAY.isoformat(),
             },
         )
-        assert calls == [(bot, date(2026, 9, 22))]
+        assert calls == [(bot, TODAY)]
         await _ok(
             client,
             "finance_charge_subscription",
@@ -1316,10 +1390,10 @@ async def test_charge_subscription_notify_only_for_new_operation(
                 "idempotency_key": "s13-notify-key1",
                 "id": sub["id"],
                 "confirmed": True,
-                "op_date": "2026-09-22",
+                "expected_next_charge": TODAY.isoformat(),
             },
         )
-        assert calls == [(bot, date(2026, 9, 22))]
+        assert calls == [(bot, TODAY)]
 
         skip = await _seed_subscription(title="Пропуск", amount="50.00")
         await _ok(
@@ -1329,9 +1403,10 @@ async def test_charge_subscription_notify_only_for_new_operation(
                 "idempotency_key": "s13-notify-skip1",
                 "id": skip["id"],
                 "confirmed": False,
+                "expected_next_charge": TODAY.isoformat(),
             },
         )
-        assert calls == [(bot, date(2026, 9, 22))]
+        assert calls == [(bot, TODAY)]
 
         duplicate = await _seed_subscription(title="Дубль", amount="30.00")
         await queries.insert_operation(
@@ -1345,9 +1420,10 @@ async def test_charge_subscription_notify_only_for_new_operation(
                 "idempotency_key": "s13-notify-dup1",
                 "id": duplicate["id"],
                 "confirmed": True,
+                "expected_next_charge": TODAY.isoformat(),
             },
         )
-        assert calls == [(bot, date(2026, 9, 22))]
+        assert calls == [(bot, TODAY)]
 
 
 async def test_subscription_write_audit_lines(
@@ -1407,6 +1483,7 @@ async def test_subscription_write_audit_lines(
                 "idempotency_key": charge_key,
                 "id": charge_sub["id"],
                 "confirmed": True,
+                "expected_next_charge": TODAY.isoformat(),
             },
         )
         await _ok(
@@ -1416,6 +1493,7 @@ async def test_subscription_write_audit_lines(
                 "idempotency_key": charge_key,
                 "id": charge_sub["id"],
                 "confirmed": True,
+                "expected_next_charge": TODAY.isoformat(),
             },
         )
         _assert_error(
@@ -1426,6 +1504,7 @@ async def test_subscription_write_audit_lines(
                     "idempotency_key": bad_key,
                     "id": charge_sub["id"],
                     "confirmed": "yes",
+                "expected_next_charge": TODAY.isoformat(),
                 },
             ),
             "invalid_tool_request",
@@ -1527,6 +1606,7 @@ async def test_subscription_write_disabled_hides_and_rejects(
             "idempotency_key": keys["finance_charge_subscription"],
             "id": sub["id"],
             "confirmed": True,
+                    "expected_next_charge": TODAY.isoformat(),
         },
     }
     async with _client() as client:
@@ -1636,22 +1716,30 @@ async def test_mcp_subscriptions_service_guards(
     )["error"] == "invalid_tool_request"
     assert (
         await mcp_subscriptions._charge(
-            sub_id, {"confirmed": "yes"}, dry_run=True
+            sub_id,
+            {"confirmed": "yes", "expected_next_charge": TODAY.isoformat()},
+            dry_run=True,
         )
     )["error"] == "invalid_tool_request"
     assert (
         await mcp_subscriptions._charge(
-            0, {"confirmed": True}, dry_run=True
+            0,
+            {"confirmed": True, "expected_next_charge": TODAY.isoformat()},
+            dry_run=True,
         )
     )["error"] == "not_found"
     assert (
         await mcp_subscriptions._charge(
-            0, {"confirmed": True}, dry_run=False
+            0,
+            {"confirmed": True, "expected_next_charge": TODAY.isoformat()},
+            dry_run=False,
         )
     )["error"] == "not_found"
     assert (
         await mcp_subscriptions._charge(
-            9999, {"confirmed": True}, dry_run=True
+            9999,
+            {"confirmed": True, "expected_next_charge": TODAY.isoformat()},
+            dry_run=True,
         )
     )["error"] == "not_found"
 
@@ -1659,7 +1747,9 @@ async def test_mcp_subscriptions_service_guards(
     await queries.cancel_subscription(cancelled["id"])
     assert (
         await mcp_subscriptions._charge(
-            cancelled["id"], {"confirmed": True}, dry_run=True
+            cancelled["id"],
+            {"confirmed": True, "expected_next_charge": TODAY.isoformat()},
+            dry_run=True,
         )
     )["error"] == "not_found"
 
@@ -1695,7 +1785,9 @@ async def test_mcp_subscriptions_service_guards(
     monkeypatch.setattr(queries, "charge_subscription", charge_error)
     assert (
         await mcp_subscriptions._charge(
-            sub_id, {"confirmed": True}, dry_run=False
+            sub_id,
+            {"confirmed": True, "expected_next_charge": TODAY.isoformat()},
+            dry_run=False,
         )
     ) == {"error": "invalid_tool_request", "detail": "ошибка запроса"}
     monkeypatch.setattr(queries, "charge_subscription", original_charge)

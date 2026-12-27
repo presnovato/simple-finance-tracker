@@ -295,6 +295,7 @@ button { color: inherit; }
 .bottom-tabs .tab-icon { display: block; width: 20px; height: 20px; }
 .bottom-tabs button.active { background: var(--tk-accent-12); color: var(--tk-accent); }
 .add-fab { position: fixed; z-index: 12; right: 23px; bottom: calc(84px + env(safe-area-inset-bottom)); display: grid; width: 50.4px; height: 50.4px; place-items: center; border: 0; border-radius: 50%; background: var(--green); color: #0b0d12; box-shadow: 0 8px 24px rgba(0,0,0,.32); }
+.app-shell:has(.subscriptions-page [role="dialog"]) .add-fab { display: none; }
 .add-fab svg { width: 25.2px; height: 25.2px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .add-choice-list { display: grid; gap: 10px; padding-bottom: 8px; }
 

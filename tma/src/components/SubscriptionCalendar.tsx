@@ -67,7 +67,7 @@ export function SubscriptionCalendar({ today, charges, onOpen }: Props) {
         </div>
       </div>
       <div className="sub-list-title">
-        <h2>{selected ? formatDay(selected) : offset ? 'Списания за месяц' : 'Ближайшие списания'}</h2>
+        <h2>{selected ? formatDay(selected) : offset ? 'Платежи за месяц' : 'Ближайшие платежи'}</h2>
         {(selected || offset > 0) && <button onClick={() => selected ? select('') : move(-offset)}>
           {selected ? 'Все списания' : 'Текущий месяц'}
         </button>}
