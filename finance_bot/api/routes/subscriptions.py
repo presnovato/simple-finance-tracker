@@ -39,7 +39,21 @@ async def subscriptions_payload(status: str, today=None) -> dict:
     month_total = await queries.totals(month_start, min(month_end, today))
     monthly = monthly_cost(rows)
     share = share_of_expenses(monthly, month_total["expense"])
+    _, calendar_end = month_bounds(today, offset=12)
+
+    def serialize_charges(charges):
+        return [
+            {
+                "subscription_id": charge["subscription_id"],
+                "title": charge["title"],
+                "amount": schemas.money_string(charge["amount"]),
+                "charge_date": charge["charge_date"].isoformat(),
+            }
+            for charge in charges
+        ]
+
     return {
+        "today": today.isoformat(),
         "items": [
             schemas.subscription_json(row, due=row["id"] in due_ids)
             for row in rows
@@ -48,15 +62,10 @@ async def subscriptions_payload(status: str, today=None) -> dict:
         "yearly_cost": schemas.money_string(yearly_cost(rows)),
         "month_expenses": schemas.money_string(month_total["expense"]),
         "share_percent": f"{share:.1f}" if share is not None else None,
-        "upcoming": [
-            {
-                "subscription_id": charge["subscription_id"],
-                "title": charge["title"],
-                "amount": schemas.money_string(charge["amount"]),
-                "charge_date": charge["charge_date"].isoformat(),
-            }
-            for charge in upcoming_charges(rows, today)
-        ],
+        "upcoming": serialize_charges(upcoming_charges(rows, today)),
+        "calendar": serialize_charges(upcoming_charges(
+            rows, today, days=(calendar_end - today).days, include_today=True
+        )),
     }
 
 

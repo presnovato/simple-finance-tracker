@@ -57,7 +57,11 @@ def due_subscriptions(subscriptions: list[dict], today: date) -> list[dict]:
 
 
 def upcoming_charges(
-    subscriptions: list[dict], today: date, days: int = 30
+    subscriptions: list[dict],
+    today: date,
+    days: int = 30,
+    *,
+    include_today: bool = False,
 ) -> list[dict]:
     """Строит ленту будущих списаний в полуоткрытом окне от today."""
     if days < 0:
@@ -69,7 +73,7 @@ def upcoming_charges(
         if subscription.get("status") != "active":
             continue
         charge_date = subscription["next_charge"]
-        while charge_date <= today:
+        while charge_date < today or (charge_date == today and not include_today):
             charge_date = next_charge_after(
                 charge_date, subscription["period"], subscription.get("billing_day")
             )

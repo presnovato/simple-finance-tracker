@@ -268,6 +268,8 @@ export interface SubscriptionsResponse {
   yearly_cost: string | null
   month_expenses: string | null
   share_percent: string | null
+  today?: string
+  calendar?: UpcomingCharge[]
   upcoming: UpcomingCharge[]
 }
 

@@ -1,3 +1,4 @@
+import { SubscriptionCalendar } from '../components/SubscriptionCalendar'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   TKButton,
@@ -28,7 +29,6 @@ import type {
   Subscription,
   SubscriptionPeriod,
   SubscriptionsResponse,
-  UpcomingCharge,
   UpcomingFocus,
 } from '../types'
 import { resolveUpcomingFocus } from './upcomingFocus'
@@ -93,11 +93,6 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
 
   const active = useMemo(
     () => [...(data?.items ?? [])].sort((a, b) => a.next_charge.localeCompare(b.next_charge)),
-    [data],
-  )
-  const groupedUpcoming = useMemo(() => groupUpcoming(data?.upcoming ?? []), [data])
-  const upcomingTotal = useMemo(
-    () => (data?.upcoming ?? []).reduce((total, item) => total + Number(item.amount), 0),
     [data],
   )
   const due = active.filter((item) => item.due)
@@ -204,31 +199,22 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
 
   return (
     <div className="page subscriptions-page">
-      <header className="page-heading">
-        <div>
-          <h1 className="visually-hidden">Подписки</h1>
-        </div>
-      </header>
+      <h1 className="visually-hidden">Подписки</h1>
 
       {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
 
       {data && (
         <>
-          <section className="subscription-summary" aria-label="Стоимость подписок">
-            <TKCard className="subscription-metric">
-              <span>В месяц</span>
-              <strong>{formatMoney(data.monthly_cost)}</strong>
-            </TKCard>
-            <TKCard className="subscription-metric">
-              <span>В год</span>
-              <strong>{formatMoney(data.yearly_cost ?? '0')}</strong>
-            </TKCard>
-            {data.share_percent !== null && (
-              <p className="subscription-share">
-                {data.share_percent.replace('.', ',')} % расходов этого месяца
-              </p>
-            )}
-          </section>
+          {active.length > 0 && (
+            <SubscriptionCalendar
+              today={data.today ?? todayIso()}
+              charges={data.calendar ?? data.upcoming}
+              onOpen={(id) => {
+                const item = active.find((subscription) => subscription.id === id)
+                if (item) { setEditing(item); setSheetOpen(true) }
+              }}
+            />
+          )}
 
           {due.length > 0 && (
             <section className="subscription-section" aria-labelledby="due-heading">
@@ -297,32 +283,21 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
             )}
           </section>
 
-          {(active.length > 0 || groupedUpcoming.length > 0) && (
-            <section className="subscription-section" aria-labelledby="upcoming-heading">
-              <div className="section-heading">
-                <div>
-                  <span className="eyebrow">Следующие 30 дней</span>
-                  <h2 id="upcoming-heading">Календарь списаний</h2>
-                </div>
-                <span>итого {formatMoney(String(upcomingTotal))}</span>
-              </div>
-              {groupedUpcoming.length ? (
-                <TKListGroup inset separatorInset={16}>
-                  {groupedUpcoming.map(([chargeDate, charges]) => (
-                    <TKCell
-                      key={chargeDate}
-                      title={formatDay(chargeDate)}
-                      subtitle={charges.map((charge) => charge.title).join(' · ')}
-                      value={<b>{formatMoney(String(charges.reduce((sum, item) => sum + Number(item.amount), 0)))}</b>}
-                      wrap
-                    />
-                  ))}
-                </TKListGroup>
-              ) : (
-                <TKEmptyState title="Ближайших списаний нет" text="Здесь появятся даты активных подписок на 30 дней вперёд." />
-              )}
-            </section>
-          )}
+          <section className="subscription-summary" aria-label="Стоимость подписок">
+            <TKCard className="subscription-metric">
+              <span>В месяц</span>
+              <strong>{formatMoney(data.monthly_cost)}</strong>
+            </TKCard>
+            <TKCard className="subscription-metric">
+              <span>В год</span>
+              <strong>{formatMoney(data.yearly_cost ?? '0')}</strong>
+            </TKCard>
+            {data.share_percent !== null && (
+              <p className="subscription-share">
+                {data.share_percent.replace('.', ',')} % расходов этого месяца
+              </p>
+            )}
+          </section>
 
           <details
             className="subscription-archive"
@@ -449,16 +424,6 @@ function subscriptionSubtitle(subscription: Subscription): string {
   if (subscription.due) parts.push('ждёт подтверждения')
   if (subscription.comment) parts.push(subscription.comment)
   return parts.join(' · ')
-}
-
-function groupUpcoming(charges: UpcomingCharge[]): Array<[string, UpcomingCharge[]]> {
-  const grouped = new Map<string, UpcomingCharge[]>()
-  for (const charge of charges) {
-    const list = grouped.get(charge.charge_date) ?? []
-    list.push(charge)
-    grouped.set(charge.charge_date, list)
-  }
-  return [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b))
 }
 
 function daysUntil(value: string): string {

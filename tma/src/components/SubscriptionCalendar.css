@@ -1,0 +1,38 @@
+.sub-calendar { margin-bottom: 28px; }
+.sub-calendar button { border: 0; padding: 0; background: none; cursor: pointer; border-radius: 12px; min-height: 44px; }
+.sub-calendar button:disabled { opacity: .4; cursor: default; }
+.sub-calendar button:active:enabled { background: var(--line); }
+.sub-total { text-align: center; color: #a2a9bc; font-size: 13px; margin: 0 0 20px; }
+.sub-total strong { display: block; color: #f5f7fb; font-size: clamp(26px, 10vw, 40px); letter-spacing: -.04em; overflow-wrap: anywhere; }
+.sub-sheet, .sub-list { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 8px; }
+.sub-sheet { touch-action: pan-y pinch-zoom; box-shadow: 0 5px 0 -2px var(--line); }
+.sub-month, .sub-list-title, .sub-list button { display: flex; align-items: center; }
+.sub-month { padding-left: 9px; font-size: 17px; }
+.sub-month b { margin-right: auto; }
+.sub-month button { width: 44px; font-size: 26px; color: var(--purple); }
+.sub-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); text-align: center; transform-origin: top; }
+.sub-grid small { line-height: 32px; font-size: 12px; color: #a2a9bc; }
+.sub-grid button { position: relative; display: grid; place-content: center; justify-items: center; height: 48px; font-size: 14px; }
+.sub-grid [aria-current] { color: #c4b8ff; box-shadow: inset 0 0 0 1px var(--purple); }
+.sub-grid [aria-pressed=true] { background: #413664; box-shadow: inset 0 0 0 1px #b4a4ff; }
+.sub-mark { display: block; width: 36px; height: 36px; flex: none; }
+.sub-grid .sub-mark { width: 24px; height: 24px; }
+.sub-day { font-size: 11px; }
+.sub-grid sup { position: absolute; right: 0; top: 0; font: bold 10px system-ui; color: var(--surface); background: var(--green); padding: 2px; border-radius: 6px; }
+.sub-list-title { justify-content: space-between; margin: 16px 2px 6px; min-height: 44px; }
+.sub-list-title h2 { font-size: 17px; margin: 0; }
+.sub-list-title button { color: #b4a4ff; font-size: 13px; }
+.sub-list { padding: 0 14px; }
+.sub-list button { width: 100%; padding: 13px 0; gap: 11px; text-align: left; font-size: 15px; }
+.sub-list button + button { border-top: 1px solid var(--line); border-radius: 0; }
+.sub-list button span:nth-child(2) { flex: 1; overflow-wrap: anywhere; }
+.sub-list small, .sub-list p { display: block; color: #a2a9bc; font-size: 13px; }
+.sub-list small { margin-top: 3px; }
+.sub-list b { font-weight: 600; }
+.subscriptions-page .subscription-summary { margin-bottom: 24px; }
+@media (prefers-reduced-motion: no-preference) {
+  .sub-grid { animation: sub-turn .32s ease-out; }
+  .sub-total strong { animation: sub-amount .24s ease-out; }
+}
+@keyframes sub-turn { from { transform: perspective(800px) rotateX(18deg); opacity: .55; } }
+@keyframes sub-amount { from { transform: translateY(6px); opacity: .25; } }

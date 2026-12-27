@@ -327,7 +327,8 @@ async def test_crypto_overview_visibility_is_persisted_server_side(monkeypatch):
 
 
 async def test_subscriptions_endpoint_serializes_monthly_cost(monkeypatch):
-    charge_date = date.today() + timedelta(days=7)
+    today = date(2026, 12, 26)
+    charge_date = today + timedelta(days=7)
 
     async def rows(_status="active", _next_charge=None):
         return [{
@@ -352,12 +353,15 @@ async def test_subscriptions_endpoint_serializes_monthly_cost(monkeypatch):
         }
 
     monkeypatch.setattr("finance_bot.database.queries.totals", totals)
+    monkeypatch.setattr("finance_bot.api.routes.subscriptions.effective_today", lambda: today)
     client = TestClient(TestServer(create_app(AllowAuthenticator())))
     await client.start_server()
     try:
         response = await client.get("/api/subscriptions")
         assert response.status == 200
-        assert await response.json() == {
+        payload = await response.json()
+        assert payload == {
+            "today": today.isoformat(),
             "items": [{
                 "id": 1,
                 "title": "Музыка",
@@ -380,7 +384,65 @@ async def test_subscriptions_endpoint_serializes_monthly_cost(monkeypatch):
                 "amount": "1200.00",
                 "charge_date": charge_date.isoformat(),
             }],
+            "calendar": payload["upcoming"],
         }
+    finally:
+        await client.close()
+
+
+async def test_subscriptions_calendar_includes_today_and_forecasts_12_months(
+    monkeypatch,
+):
+    today = date(2026, 12, 26)
+
+    async def rows(_status="active", _next_charge=None):
+        return [
+            {
+                "id": 1,
+                "title": "Monthly",
+                "amount": Decimal("100.00"),
+                "period": "monthly",
+                "next_charge": date(2026, 12, 15),
+                "billing_day": 15,
+                "status": "active",
+            },
+            {
+                "id": 2,
+                "title": "Today",
+                "amount": Decimal("200.00"),
+                "period": "yearly",
+                "next_charge": today,
+                "status": "active",
+            },
+        ]
+
+    async def totals(_start, _end):
+        return {"expense": Decimal("0.00")}
+
+    monkeypatch.setattr("finance_bot.database.queries.list_subscriptions", rows)
+    monkeypatch.setattr("finance_bot.database.queries.totals", totals)
+    monkeypatch.setattr(
+        "finance_bot.api.routes.subscriptions.effective_today", lambda: today
+    )
+    client = TestClient(TestServer(create_app(AllowAuthenticator())))
+    await client.start_server()
+    try:
+        response = await client.get("/api/subscriptions")
+        assert response.status == 200
+        payload = await response.json()
+        assert payload["today"] == "2026-12-26"
+        assert [charge["charge_date"] for charge in payload["upcoming"]] == [
+            "2027-01-15",
+        ]
+        assert [charge["charge_date"] for charge in payload["calendar"]] == [
+            "2026-12-26",
+            *[f"2027-{month:02d}-15" for month in range(1, 13)],
+            "2027-12-26",
+        ]
+        assert all(
+            charge["charge_date"] >= payload["today"]
+            for charge in payload["calendar"]
+        )
     finally:
         await client.close()
 
