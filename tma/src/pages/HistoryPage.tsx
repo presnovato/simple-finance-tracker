@@ -32,6 +32,7 @@ interface Props {
   createRequest: number
   pendingCreate?: boolean
   onPendingCreateHandled?: () => void
+  onReturnToBudget?: () => void
 }
 
 const TYPE_OPTIONS = [
@@ -47,6 +48,7 @@ export function HistoryPage({
   createRequest,
   pendingCreate = false,
   onPendingCreateHandled,
+  onReturnToBudget,
 }: Props) {
   const [items, setItems] = useState<Operation[]>([])
   const [categories, setCategories] = useState<Categories>({ expense: [], income: [], archived_expense: [] })
@@ -101,18 +103,19 @@ export function HistoryPage({
 
   useEffect(() => {
     const presetCategory = preset.category || ''
-    if (presetCategory === 'Без категории') {
+    if (preset.category_null || presetCategory === 'Без категории') {
       setCategory('')
       setCategoryNull(true)
     } else {
       setCategory(presetCategory)
       setCategoryNull(false)
     }
+    setType(preset.type || '')
     setDate(preset.date || '')
     setDateFrom(preset.date_from || '')
     setDateTo(preset.date_to || '')
     setNeedsReview(Boolean(preset.needs_review))
-  }, [presetVersion, preset.category, preset.date, preset.date_from, preset.date_to, preset.needs_review])
+  }, [presetVersion, preset.category, preset.category_null, preset.date, preset.date_from, preset.date_to, preset.needs_review, preset.type])
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300)
@@ -326,6 +329,11 @@ export function HistoryPage({
           <h1 className="visually-hidden">История</h1>
         </div>
         <div className="page-heading-actions">
+          {onReturnToBudget && (
+            <TKButton size="sm" variant="plain" onClick={onReturnToBudget}>
+              К бюджету недели
+            </TKButton>
+          )}
           {hasFilters && (
             <TKButton size="sm" variant="plain" onClick={clearFilters}>Сбросить</TKButton>
           )}

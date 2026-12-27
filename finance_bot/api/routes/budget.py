@@ -72,6 +72,22 @@ def _budget_json(report: dict) -> dict:
             }
             for item in report["categories"]
         ],
+        "daily": [
+            {
+                "date": item["date"].isoformat(),
+                "spent": schemas.money_string(item["spent"]),
+                "plan": schemas.money_string(item["plan"]),
+                "difference": schemas.money_string(item["difference"]),
+                "categories": [
+                    {
+                        "category": category["category"],
+                        "spent": schemas.money_string(category["spent"]),
+                    }
+                    for category in item["categories"]
+                ],
+            }
+            for item in report["daily"]
+        ],
     })
     return result
 

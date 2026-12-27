@@ -2,7 +2,7 @@
 
 import logging
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from aiogram import Bot
 
@@ -93,6 +93,35 @@ async def get_budget(
     # Общий лимит по-прежнему считается только по выбранным категориям, но
     # расходы вне их не должны пропадать из отчёта о неделе.
     total_spent = sum(spent_week.values(), Decimal("0.00"))
+    daily_rows = await queries.weekly_budget_daily_spent(
+        snapshot["week_start"],
+        snapshot["week_end"],
+        [item["category"] for item in categories],
+    )
+    daily_categories: dict[date, list[dict]] = {}
+    for item in daily_rows:
+        daily_categories.setdefault(item["date"], []).append({
+            "category": item["category"],
+            "spent": item["spent"],
+        })
+    daily_spent = Decimal("0.00")
+    daily = []
+    for day_number in range(1, 8):
+        day = snapshot["week_start"] + timedelta(days=day_number - 1)
+        day_categories = daily_categories.get(day, [])
+        daily_spent += sum(
+            (item["spent"] for item in day_categories), Decimal("0.00")
+        )
+        plan = (snapshot["overall_limit"] * day_number / 7).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        daily.append({
+            "date": day,
+            "spent": daily_spent,
+            "plan": plan,
+            "difference": daily_spent - plan,
+            "categories": day_categories,
+        })
     result.update({
         "selected_spent": selected_spent,
         "total_spent": total_spent,
@@ -106,6 +135,7 @@ async def get_budget(
         ),
         "overall": overall_line(snapshot["overall_limit"], selected_spent),
         "categories": category_rows,
+        "daily": daily,
     })
     return result
 

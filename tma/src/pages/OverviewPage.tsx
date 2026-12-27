@@ -28,9 +28,12 @@ interface Props {
   onRestoreCrypto?: (visible: boolean) => void
   openHistory: (preset: HistoryPreset) => void
   openUpcoming: (kind: 'subscription' | 'debt' | 'personal_debt', id: number) => void
+  budgetWeekStart: string | null
+  onBudgetWeekChange: (weekStart: string) => void
+  onBudgetDrilldown: (preset: HistoryPreset, weekStart: string) => void
 }
 
-export function OverviewPage({ openHistory, openUpcoming, onRestoreCrypto }: Props) {
+export function OverviewPage({ openHistory, openUpcoming, onRestoreCrypto, budgetWeekStart, onBudgetWeekChange, onBudgetDrilldown }: Props) {
   const [restoringCrypto, setRestoringCrypto] = useState(false)
   const [cryptoError, setCryptoError] = useState('')
 
@@ -92,12 +95,12 @@ export function OverviewPage({ openHistory, openUpcoming, onRestoreCrypto }: Pro
     let active = true
     setBudgetLoading(true)
     setBudgetError('')
-    getBudget()
+    getBudget(budgetWeekStart || undefined)
       .then((data) => active && setBudget(data))
       .catch((reason: Error) => active && setBudgetError(reason.message))
       .finally(() => active && setBudgetLoading(false))
     return () => { active = false }
-  }, [budgetRefresh])
+  }, [budgetRefresh, budgetWeekStart])
 
   const categoryTotal = Number(summary?.expense || 0)
 
@@ -188,6 +191,8 @@ export function OverviewPage({ openHistory, openUpcoming, onRestoreCrypto }: Pro
         <BudgetCard
           budget={budget}
           onConfigure={() => setBudgetSheetOpen(true)}
+          onSelectWeek={onBudgetWeekChange}
+          onOpenHistory={(preset) => onBudgetDrilldown(preset, budget.week_start)}
         />
       )}
 
