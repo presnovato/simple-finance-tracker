@@ -147,6 +147,8 @@ def operation_json(operation: dict) -> dict:
             result[key] = value.isoformat()
         else:
             result[key] = value
+    if operation.get("source") == "balance_adjustment":
+        result["balance_adjustment"] = True
     return result
 
 

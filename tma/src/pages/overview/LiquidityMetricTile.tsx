@@ -23,7 +23,7 @@ export function LiquidityMetricTile({
             size="sm"
             variant="plain"
             icon="edit"
-            label={hasAnchor ? 'Изменить начальный остаток' : 'Задать начальный остаток'}
+            label={hasAnchor ? 'Сверить остаток' : 'Задать начальный остаток'}
             onClick={onOpen}
           />
         </span>

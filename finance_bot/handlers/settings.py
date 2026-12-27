@@ -1,3 +1,8 @@
+import json
+import uuid
+from datetime import date
+from decimal import Decimal
+
 from aiogram import Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
@@ -35,6 +40,9 @@ async def cmd_remind(message: Message, command: CommandObject) -> None:
 @router.message(Command("balance"))
 async def cmd_balance(message: Message, command: CommandObject) -> None:
     value = (command.args or "").strip()
+    if value.lower() == "confirm":
+        await _confirm_balance_adjustment(message)
+        return
     if not value:
         snapshot = await balance_service.get_snapshot()
         if snapshot is None:
@@ -50,6 +58,37 @@ async def cmd_balance(message: Message, command: CommandObject) -> None:
             f"на {format_day_month(snapshot['anchor_date'])}\n"
             f"Движений с даты якоря: {snapshot['movement_count']}\n\n"
             f"ℹ️ {BALANCE_LIMITATION}"
+        )
+        return
+
+    parts = value.split(maxsplit=1)
+    if parts[0].lower() == "adjust":
+        if len(parts) != 2:
+            await message.answer("Проверь сумму: /balance adjust 123456.78")
+            return
+        previous = await balance_service.get_snapshot()
+        if previous is None:
+            await message.answer("Сначала задай начало периода: /balance 123456.78")
+            return
+        try:
+            new_amount = parse_anchor_amount(parts[1])
+        except ValueError as exc:
+            await message.answer(f"⚠️ {exc}. Пример: /balance adjust 123456.78")
+            return
+        difference = new_amount - previous["amount"]
+        pending = {
+            "amount": f"{new_amount:.2f}",
+            "expected_amount": f"{previous['amount']:.2f}",
+            "key": uuid.uuid4().hex,
+        }
+        await queries.set_setting("balance_adjustment_pending", json.dumps(pending))
+        await message.answer(
+            f"Сверка остатка\n"
+            f"Сейчас: {format_cash_amount(previous['amount'])}\n"
+            f"Станет: {format_cash_amount(new_amount)}\n"
+            f"Разница: {format_cash_amount(difference, show_plus=True)}\n"
+            f"Начало периода: {format_day_month(previous['anchor_date'])} (не изменится).\n\n"
+            "Подтверди: /balance confirm"
         )
         return
 
@@ -81,4 +120,27 @@ async def cmd_balance(message: Message, command: CommandObject) -> None:
         f"💰 {change_text}\n"
         f"Новый якорь: {format_day_month(anchor_date)}.\n\n"
         f"ℹ️ {BALANCE_LIMITATION}"
+    )
+
+
+async def _confirm_balance_adjustment(message: Message) -> None:
+    pending_text = await queries.get_setting("balance_adjustment_pending")
+    if not pending_text:
+        await message.answer("Нет корректировки для подтверждения. Сверь остаток: /balance adjust 123456.78")
+        return
+    try:
+        pending = json.loads(pending_text)
+        result, _ = await balance_service.adjust_balance(
+            parse_anchor_amount(pending["amount"]),
+            parse_anchor_amount(pending["expected_amount"]),
+            idempotency_key=f"balance-adjustment:bot:{pending['key']}",
+            op_date=effective_today(),
+        )
+    except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+        await message.answer(f"Не удалось записать корректировку: {exc}")
+        return
+    await queries.set_setting("balance_adjustment_pending", "")
+    await message.answer(
+        f"✅ Корректировка записана: {format_cash_amount(Decimal(result['difference']), show_plus=True)}.\n"
+        f"Начало периода: {format_day_month(date.fromisoformat(result['anchor_date']))}."
     )

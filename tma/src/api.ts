@@ -8,7 +8,7 @@ import type {
 } from './types'
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly currentBalance?: import('./types').CashBalance) {
     super(message)
   }
 }
@@ -21,7 +21,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   const response = await fetch(path, { ...options, headers })
   const payload = await response.json().catch(() => ({}))
   if (!response.ok) {
-    throw new ApiError(payload.error || 'Ошибка запроса', response.status)
+    throw new ApiError(payload.error || 'Ошибка запроса', response.status, payload.current_balance)
   }
   return payload as T
 }
@@ -39,6 +39,14 @@ export function updateCashBalance(amount: string, anchorDate: string) {
   return api<import('./types').CashBalance>('/api/balance', {
     method: 'PATCH',
     body: JSON.stringify({ amount, anchor_date: anchorDate }),
+  })
+}
+
+export function adjustCashBalance(amount: string, expectedAmount: string, key: string) {
+  return api<import('./types').CashAdjustment>('/api/balance/adjust', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+    body: JSON.stringify({ amount, expected_amount: expectedAmount }),
   })
 }
 

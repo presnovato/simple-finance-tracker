@@ -43,6 +43,38 @@ async def update_cash_balance(request: web.Request) -> web.Response:
     return web.json_response(_cash_balance_payload(snapshot))
 
 
+async def adjust_cash_balance(request: web.Request) -> web.Response:
+    key = request.headers.get("Idempotency-Key", "").strip()
+    if not key or len(key) > 200:
+        return _error("нужен корректный Idempotency-Key")
+    try:
+        data = await request.json()
+        if not isinstance(data, dict) or set(data) != {"amount", "expected_amount"}:
+            raise schemas.ValidationError("ожидаются amount и expected_amount")
+        amount = schemas.signed_money(data["amount"])
+        expected = schemas.signed_money(data["expected_amount"], "expected_amount")
+    except schemas.ValidationError as exc:
+        return _error(str(exc))
+    except (web.HTTPBadRequest, TypeError):
+        return _error("некорректный JSON")
+
+    try:
+        result, _ = await balance_service.adjust_balance(
+            amount, expected, idempotency_key=f"balance-adjustment:{key}",
+            op_date=effective_today(),
+        )
+    except balance_service.BalanceAdjustmentConflict as exc:
+        payload = {"error": str(exc)}
+        if exc.current is not None:
+            payload["current_balance"] = _cash_balance_payload(exc.current)
+            payload["current_amount"] = payload["current_balance"]["amount"]
+            payload["anchor_date"] = payload["current_balance"]["anchor_date"]
+        return web.json_response(payload, status=409)
+    except ValueError as exc:
+        return _error(str(exc))
+    return web.json_response(result)
+
+
 async def balance_history(request: web.Request) -> web.Response:
     """Read-only история «денег на руках» с ограничением периода (spec 06)."""
     try:
@@ -72,4 +104,5 @@ async def balance_history(request: web.Request) -> web.Response:
 def register(app: web.Application) -> None:
     app.router.add_get("/api/balance", cash_balance)
     app.router.add_patch("/api/balance", update_cash_balance)
+    app.router.add_post("/api/balance/adjust", adjust_cash_balance)
     app.router.add_get("/api/balance/history", balance_history)

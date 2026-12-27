@@ -51,6 +51,7 @@ export interface Operation {
   card_effect?: 'purchase' | 'repayment'
   card_tag?: string | null
   card_label?: string | null
+  balance_adjustment?: boolean
 }
 
 export interface SummaryDay {
@@ -88,6 +89,12 @@ export interface CashBalance {
   amount?: string
   anchor_date?: string
   anchor_amount?: string
+}
+
+export interface CashAdjustment extends CashBalance {
+  amount: string
+  difference: string
+  operation_id: number | null
 }
 
 export interface OperationPage {
