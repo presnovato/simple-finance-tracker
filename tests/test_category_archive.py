@@ -175,6 +175,21 @@ async def test_null_category_is_filtered_separately(sqlite_database):
     assert [row["amount"] for row in other_rows] == [Decimal("200.00")]
 
 
+async def test_same_named_income_and_expense_category_filter_by_type(sqlite_database):
+    await _expense("2000", "Прочее", type_="доход")
+    await _expense("200", "Прочее")
+
+    income = await queries.list_operations(category="Прочее", type_="доход")
+    expense = await queries.list_operations(category="Прочее", type_="расход")
+    income_totals = await queries.operations_totals(category="Прочее", type_="доход")
+    expense_totals = await queries.operations_totals(category="Прочее", type_="расход")
+
+    assert [row["amount"] for row in income] == [Decimal("2000.00")]
+    assert [row["amount"] for row in expense] == [Decimal("200.00")]
+    assert income_totals["income"] == Decimal("2000.00")
+    assert expense_totals["expense"] == Decimal("200.00")
+
+
 class AllowAuthenticator:
     def authenticate(self, _credential: str) -> dict:
         return {"id": 1}

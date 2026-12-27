@@ -258,6 +258,14 @@ def test_manual_brief_keeps_transfer_without_category():
     assert draft["category"] is None
 
 
+def test_manual_brief_keeps_other_income_distinct_by_operation_type():
+    draft = parse_manual_brief("доход 2000 Прочее продажа вещи", date(2026, 9, 17))
+
+    assert draft["type"] == "доход"
+    assert draft["amount"] == "2000"
+    assert draft["category"] == "Прочее"
+
+
 async def test_manual_capture_session_round_trip(sqlite_database):
     await queries.save_manual_capture_session(
         1,

@@ -7,13 +7,14 @@ import {
 } from 'tg-mini-app-uikit'
 
 import { formatDay } from '../../format'
-import type { Categories } from '../../types'
+import type { Categories, OperationType } from '../../types'
 
 export function HistoryFilterSheets({
   filterOpen,
   periodOpen,
   category,
   categoryNull,
+  type,
   date,
   needsReview,
   categoryChips,
@@ -37,16 +38,17 @@ export function HistoryFilterSheets({
   periodOpen: boolean
   category: string
   categoryNull: boolean
+  type: OperationType | ''
   date: string
   needsReview: boolean
-  categoryChips: Array<{ value: string; label: string }>
+  categoryChips: Array<{ value: string; type: 'расход' | 'доход'; label: string }>
   periodLabel: string
   periodDraft: { from: string; to: string }
   periodError: string
   activeFilterCount: number
   onCloseFilter: () => void
   onClosePeriod: () => void
-  onCategory: (value: string) => void
+  onCategory: (value: string, type: 'расход' | 'доход') => void
   onToggleCategoryNull: () => void
   onDate: (value: string) => void
   onToggleNeedsReview: () => void
@@ -89,7 +91,7 @@ export function HistoryFilterSheets({
           <section className="history-filter-section">
             <div className="history-filter-section-heading">
               <strong>Категория</strong>
-              <span>{[needsReview ? 'На проверке' : null, categoryNull ? 'Без категории' : null, category || null].filter(Boolean).join(' · ') || 'Любая'}</span>
+              <span>{[needsReview ? 'На проверке' : null, categoryNull ? 'Без категории' : null, categoryChips.find((chip) => chip.value === category && chip.type === type)?.label || category || null].filter(Boolean).join(' · ') || 'Любая'}</span>
             </div>
             <div className="history-category-options">
               <TKChip selected={needsReview} onClick={onToggleNeedsReview}>
@@ -100,9 +102,9 @@ export function HistoryFilterSheets({
               </TKChip>
               {categoryChips.map((chip) => (
                 <TKChip
-                  key={chip.value}
-                  selected={category === chip.value}
-                  onClick={() => onCategory(category === chip.value ? '' : chip.value)}
+                  key={`${chip.type}:${chip.value}`}
+                  selected={category === chip.value && type === chip.type}
+                  onClick={() => onCategory(category === chip.value && type === chip.type ? '' : chip.value, chip.type)}
                 >
                   {chip.label}
                 </TKChip>
