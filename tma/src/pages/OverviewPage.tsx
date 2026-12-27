@@ -214,6 +214,7 @@ export function OverviewPage({ openHistory, openUpcoming, onRestoreCrypto }: Pro
         <AnchorForm
           key={`${cashBalance?.anchor_amount ?? ''}-${cashBalance?.anchor_date ?? ''}`}
           balance={cashBalance}
+          onConflict={setCashBalance}
           onSaved={(next) => {
             setCashBalance(next)
             setAnchorSheetOpen(false)

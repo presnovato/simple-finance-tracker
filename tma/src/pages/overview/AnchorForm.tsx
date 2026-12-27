@@ -1,21 +1,24 @@
 import { useState } from 'react'
 import { TKButton, TKInput, TKNoticeBar, TKNativeField } from 'tg-mini-app-uikit'
 
-import { adjustCashBalance, requestKey, updateCashBalance } from '../../api'
+import { adjustCashBalance, ApiError, submissionKey, updateCashBalance, type SubmissionKey } from '../../api'
 import { formatMoney } from '../../format'
 import type { CashBalance } from '../../types'
 import { todayIsoDate } from './overviewHelpers'
 
 export function AnchorForm({
   balance,
+  onConflict,
   onSaved,
 }: {
   balance: CashBalance | null
+  onConflict: (balance: CashBalance) => void
   onSaved: (balance: CashBalance) => void
 }) {
   const [amount, setAmount] = useState(balance?.amount || '')
   const [anchorDate, setAnchorDate] = useState(balance?.anchor_date || todayIsoDate())
   const [mode, setMode] = useState<'anchor' | 'adjustment'>(balance?.has_anchor ? 'adjustment' : 'anchor')
+  const [attempt, setAttempt] = useState<SubmissionKey | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -28,13 +31,23 @@ export function AnchorForm({
     setError('')
     try {
       if (mode === 'adjustment' && balance?.has_anchor) {
-        const next = await adjustCashBalance(amount.replace(',', '.'), balance.amount || '0', requestKey())
+        const expected = balance.amount || '0'
+        const request = submissionKey(attempt, { amount, expected })
+        setAttempt(request)
+        const next = await adjustCashBalance(amount, expected, request.key)
+        setAttempt(null)
         onSaved({ has_anchor: true, amount: next.amount, anchor_date: next.anchor_date, anchor_amount: next.anchor_amount })
       } else {
         onSaved(await updateCashBalance(amount.replace(',', '.'), anchorDate))
       }
     } catch (reason) {
-      setError((reason as Error).message)
+      if (balance && reason instanceof ApiError && reason.status === 409 && reason.currentAmount != null) {
+        onConflict({ ...balance, amount: reason.currentAmount })
+        setAttempt(null)
+        setError('Остаток изменился. Проверь новую разницу и подтверди корректировку.')
+      } else {
+        setError((reason as Error).message)
+      }
     } finally {
       setSaving(false)
     }
