@@ -445,6 +445,13 @@ async def test_parsed_card_without_tag_is_a_plain_expense(sqlite_database):
     assert await queries.list_operations() == []
 
 
+@pytest.mark.parametrize("action", ["Еда дома", "погашение"])
+async def test_debit_wording_blocks_offline_card_command(action):
+    message = FakeMessage(43, f"дебетовой картой {action} 100 #кредитка_альфа")
+    assert await credit_cards.try_handle_credit_card(message)
+    assert "Уточни карту" in message.replies[0]
+
+
 async def test_unknown_card_keeps_plain_text_without_tma(
     sqlite_database, monkeypatch
 ):

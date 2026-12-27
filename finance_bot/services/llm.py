@@ -333,7 +333,7 @@ def _validate_card_classification(
             parsed["needs_review"] = True
         return parsed
 
-    from finance_bot.core.credit_cards import normalize_card_tag
+    from finance_bot.core.credit_cards import DEBIT_CARD, normalize_card_tag
 
     active_tags = set()
     for card in cards:
@@ -343,7 +343,7 @@ def _validate_card_classification(
                 active_tags.add(normalize_card_tag(str(raw_tag)))
             except ValueError:
                 continue
-    debit = re.search(r"\b(?:дебетов\w*|дебетк\w*|debit)\b", card_context, re.I)
+    debit = DEBIT_CARD.search(card_context)
     if (
         parsed.get("needs_review") or debit or tag not in active_tags
         or effect not in {"purchase", "repayment"}
