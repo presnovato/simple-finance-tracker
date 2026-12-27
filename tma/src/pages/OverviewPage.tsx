@@ -211,8 +211,7 @@ export function OverviewPage({ openHistory, openUpcoming, onRestoreCrypto }: Pro
         onClose={() => setAnchorSheetOpen(false)}
         title={cashBalance?.has_anchor ? 'Сверка остатка' : 'Задать начальный остаток'}
       >
-        <AnchorForm
-          key={`${cashBalance?.anchor_amount ?? ''}-${cashBalance?.anchor_date ?? ''}`}
+        {anchorSheetOpen && <AnchorForm
           balance={cashBalance}
           onConflict={setCashBalance}
           onSaved={(next) => {
@@ -220,7 +219,7 @@ export function OverviewPage({ openHistory, openUpcoming, onRestoreCrypto }: Pro
             setAnchorSheetOpen(false)
             setSummaryRefresh((value) => value + 1)
           }}
-        />
+        />}
       </TKSheet>
 
       <RhythmChart summary={summary} onOpenHistory={openHistory} />
