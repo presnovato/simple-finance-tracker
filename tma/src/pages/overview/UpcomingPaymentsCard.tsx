@@ -3,26 +3,38 @@ import { TKCard, TKCell, TKIcon, TKNoticeBar } from 'tg-mini-app-uikit'
 
 import { getUpcoming } from '../../api'
 import { formatDay, formatMoney } from '../../format'
-import type { UpcomingResponse } from '../../types'
+import type { UpcomingPayment, UpcomingResponse } from '../../types'
+
+const sourceNames: Record<string, string> = {
+  subscriptions: 'регулярные платежи',
+  debts: 'кредиты и карты',
+  personal_debts: 'личные долги',
+}
 
 export function UpcomingPaymentsCard({
   onOpen,
+  defaultOpen = false,
+  includeContext = false,
 }: {
-  onOpen: (kind: 'subscription' | 'debt', id: number) => void
+  onOpen: (kind: UpcomingPayment['kind'], id: number) => void
+  defaultOpen?: boolean
+  includeContext?: boolean
 }) {
   const [data, setData] = useState<UpcomingResponse | null>(null)
   const [error, setError] = useState('')
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(defaultOpen)
 
   useEffect(() => {
     let active = true
-    getUpcoming()
+    getUpcoming(includeContext)
       .then((result) => active && setData(result))
       .catch((reason: Error) => active && setError(reason.message))
     return () => { active = false }
-  }, [])
+  }, [includeContext])
 
   const items = data?.items ?? []
+  const incomplete = Boolean(data?.errors?.length)
+  const laterItems = (data?.next_30_days ?? []).filter((item) => item.date > (data?.date_to ?? ''))
 
   return (
     <TKCard className="upcoming-payments-card">
@@ -33,7 +45,7 @@ export function UpcomingPaymentsCard({
         onClick={() => setOpen((value) => !value)}
       >
         <span className="category-disclosure-copy">
-          <span className="category-disclosure-title">Платежи на 7 дней</span>
+          <span className="category-disclosure-title">{includeContext ? 'На контроле' : 'Платежи на 7 дней'}</span>
         </span>
         <span className="category-disclosure-summary">
           {items.length > 0 && <b className="upcoming-count">{items.length}</b>}
@@ -47,25 +59,85 @@ export function UpcomingPaymentsCard({
       </button>
       {open && (
         <div className="upcoming-payments-list">
-          {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
+          {error && <TKNoticeBar tone="red">Не удалось загрузить ближайшие платежи: {error}</TKNoticeBar>}
           {!data && !error && <p role="status">Загружаю платежи…</p>}
-          {data && !error && items.length === 0 && (
+          {includeContext && data && (
+            <div className="debt-obligation-grid" aria-label="Сводка платежей">
+              <PaymentTotal incomplete={incomplete} title="Просрочено" items={data.overdue ?? []} />
+              <PaymentTotal incomplete={incomplete} title="Ближайшие 7 дней" items={items} />
+              <PaymentTotal incomplete={incomplete} title="Ближайшие 30 дней" items={data.next_30_days ?? []} />
+            </div>
+          )}
+          {data && items.length === 0 && (
             <p className="category-breakdown-empty">Известных платежей на ближайшие 7 дней нет.</p>
           )}
-          {items.map((item) => (
-            <TKCell
-              key={`${item.kind}-${item.id}`}
-              title={item.name}
-              subtitle={`${formatDay(item.date)} · ${item.kind === 'subscription' ? 'регулярный платёж' : 'платёж по долгу'}`}
-              value={item.amount === null ? 'сумма не указана' : formatMoney(item.amount)}
-              onClick={() => onOpen(item.kind, item.id)}
-            />
-          ))}
+          {items.map((item) => <PaymentRow key={itemKey(item)} item={item} onOpen={onOpen} />)}
+          {includeContext && data?.overdue?.length ? (
+            <details className="upcoming-context-group">
+              <summary>Просроченные платежи ({data.overdue.length})</summary>
+              {data.overdue.map((item) => <PaymentRow key={itemKey(item)} item={item} onOpen={onOpen} />)}
+            </details>
+          ) : null}
+          {includeContext && laterItems.length ? (
+            <details className="upcoming-context-group">
+              <summary>Дни 8–30 ({laterItems.length})</summary>
+              {laterItems.map((item) => <PaymentRow key={itemKey(item)} item={item} onOpen={onOpen} />)}
+            </details>
+          ) : null}
           {data?.errors?.length ? (
-            <p className="category-breakdown-empty">Часть источников недоступна — список может быть неполным.</p>
+            <TKNoticeBar tone="orange">
+              Нет данных: {data.errors.map((source) => sourceNames[source] ?? source).join(', ')}. Список неполный.
+            </TKNoticeBar>
           ) : null}
         </div>
       )}
     </TKCard>
   )
+}
+
+export function PaymentTotal({ title, items, incomplete }: {
+  title: string
+  items: UpcomingPayment[]
+  incomplete: boolean
+}) {
+  const knownCents = items.reduce((total, item) => (
+    total + (item.amount === null ? 0 : Math.round(Number(item.amount) * 100))
+  ), 0)
+  const unknown = items.filter((item) => item.amount === null).length
+  const partial = incomplete || unknown > 0
+  const amount = formatMoney(knownCents / 100)
+  return (
+    <div>
+      <span>{title}</span>
+      <strong>{partial ? (items.length === unknown ? '—' : `от ${amount}`) : amount}</strong>
+      <small>{unknown ? `Ещё без суммы: ${unknown}` : `Платежей: ${items.length}`}</small>
+    </div>
+  )
+}
+
+function PaymentRow({
+  item,
+  onOpen,
+}: {
+  item: UpcomingPayment
+  onOpen: (kind: UpcomingPayment['kind'], id: number) => void
+}) {
+  const type = {
+    subscription: 'регулярный платёж',
+    debt: 'кредит или карта',
+    personal_debt: 'личный долг',
+  }[item.kind]
+  return (
+    <TKCell
+      title={item.name}
+      subtitle={`${formatDay(item.date)} · ${type}`}
+      value={item.amount === null ? 'сумма не указана' : formatMoney(item.amount)}
+      onClick={() => onOpen(item.kind, item.id)}
+      wrap
+    />
+  )
+}
+
+function itemKey(item: UpcomingPayment): string {
+  return `${item.kind}-${item.id}-${item.date}`
 }

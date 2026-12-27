@@ -15,6 +15,14 @@ export type UpcomingFocusResolution =
   | { status: 'missing'; focus: UpcomingFocus }
   | { status: 'open'; focus: UpcomingFocus }
 
+export function isUpcomingFocus(
+  focus: UpcomingFocus | null | undefined,
+  kind: UpcomingFocus['kind'],
+  id: number,
+): boolean {
+  return focus?.kind === kind && focus.id === id
+}
+
 export function resolveUpcomingFocus(
   focus: UpcomingFocus | null | undefined,
   kind: UpcomingFocus['kind'],

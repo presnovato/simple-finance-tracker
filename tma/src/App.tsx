@@ -124,7 +124,7 @@ export default function App() {
           )}
           {tab === 'debts' && <DebtsPage focus={upcomingFocus} createRequest={createRequest} createKind={debtCreateKind} />}
           {tab === 'crypto' && <CryptoPage onOverviewVisibilityChange={setCryptoVisible} createRequest={createRequest} />}
-          {tab === 'subs' && <SubscriptionsPage focus={upcomingFocus} createRequest={createRequest} />}
+          {tab === 'subs' && <SubscriptionsPage focus={upcomingFocus} createRequest={createRequest} openUpcoming={openUpcoming} />}
         </Suspense>
       </div>
 

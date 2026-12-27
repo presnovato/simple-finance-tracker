@@ -23,6 +23,7 @@ import {
   patchSubscription,
 } from '../api'
 import { ConfirmSheet } from '../components/ConfirmSheet'
+import { UpcomingPaymentsCard } from './overview/UpcomingPaymentsCard'
 import { PageError, PageLoading } from '../components/PageState'
 import { formatDay, formatMoney } from '../format'
 import { haptic } from '../telegram'
@@ -34,7 +35,7 @@ import type {
 } from '../types'
 import { resolveUpcomingFocus } from './upcomingFocus'
 
-export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFocus | null; createRequest: number }) {
+export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focus?: UpcomingFocus | null; createRequest: number; openUpcoming: (kind: UpcomingFocus['kind'], id: number) => void }) {
   const handledCreateRequest = useRef(createRequest)
   const [data, setData] = useState<SubscriptionsResponse | null>(null)
   const [archive, setArchive] = useState<Subscription[]>([])
@@ -45,6 +46,7 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busyId, setBusyId] = useState<number | null>(null)
+  const [upcomingRefresh, setUpcomingRefresh] = useState(0)
   const [removing, setRemoving] = useState<Subscription | null>(null)
   const [removeError, setRemoveError] = useState('')
   const [removingId, setRemovingId] = useState<number | null>(null)
@@ -127,10 +129,12 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
           : item),
       } : current)
       haptic('medium')
+      setUpcomingRefresh((value) => value + 1)
       void load()
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 409) {
         await load()
+        setUpcomingRefresh((value) => value + 1)
         setError(reason.message)
         return
       }
@@ -140,7 +144,9 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
           ? { ...item, due: true }
           : item),
       } : current)
+      await load()
       setError((reason as Error).message)
+      setUpcomingRefresh((value) => value + 1)
     } finally {
       setBusyId(null)
     }
@@ -150,6 +156,7 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
     setSheetOpen(false)
     setEditing(null)
     haptic('medium')
+    setUpcomingRefresh((value) => value + 1)
     void load()
   }
 
@@ -158,6 +165,7 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
     try {
       await patchSubscription(subscription.id, { status: 'active' })
       await loadArchive()
+      setUpcomingRefresh((value) => value + 1)
       void load()
       haptic('light')
     } catch (reason) {
@@ -179,6 +187,7 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
       setRemoving(null)
       setSheetOpen(false)
       setEditing(null)
+      setUpcomingRefresh((value) => value + 1)
       await load()
       haptic('light')
     } catch (reason) {
@@ -191,6 +200,7 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
   if (loading && !data) {
     return (
       <div className="page subscriptions-page">
+        <UpcomingPaymentsCard key={upcomingRefresh} defaultOpen includeContext onOpen={openUpcoming} />
         <PageLoading label="Загружаю платежи" />
       </div>
     )
@@ -198,6 +208,7 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
   if (error && !data) {
     return (
       <div className="page subscriptions-page">
+        <UpcomingPaymentsCard key={upcomingRefresh} defaultOpen includeContext onOpen={openUpcoming} />
         <PageError message={error} onRetry={() => void load()} />
       </div>
     )
@@ -211,6 +222,7 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
 
       {data && (
         <>
+          <UpcomingPaymentsCard key={upcomingRefresh} defaultOpen includeContext onOpen={openUpcoming} />
           {active.length > 0 && (
             <SubscriptionCalendar
               today={data.today ?? todayIso()}

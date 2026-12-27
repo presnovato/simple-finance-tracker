@@ -25,6 +25,7 @@ import {
   archivePersonalDebt,
   deleteDebt,
   deletePersonalDebt,
+  getUpcoming,
 } from '../api'
 import { ConfirmSheet } from '../components/ConfirmSheet'
 import { PageLoading } from '../components/PageState'
@@ -68,7 +69,7 @@ import {
   rejectedMessages,
   targetTitle,
 } from './debts/debtHelpers'
-import { resolveUpcomingFocus } from './upcomingFocus'
+import { isUpcomingFocus, resolveUpcomingFocus } from './upcomingFocus'
 
 
 export function DebtsPage({ focus, createRequest, createKind }: { focus?: UpcomingFocus | null; createRequest: number; createKind: 'credit' | 'personal' }) {
@@ -100,7 +101,8 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
   const [sectionLoading, setSectionLoading] = useState(EMPTY_SECTION_LOADING)
   const [sectionErrors, setSectionErrors] = useState<Partial<Record<DebtLoadSection, string>>>({})
   const [actionError, setActionError] = useState('')
-  const [highlightId, setHighlightId] = useState<number | null>(null)
+  const [highlightedFocus, setHighlightedFocus] = useState<UpcomingFocus | null>(null)
+  const [effectiveToday, setEffectiveToday] = useState('')
   const handledFocus = useRef(0)
   const handledCreateRequest = useRef(createRequest)
   const highlightTimer = useRef<number | null>(null)
@@ -114,6 +116,7 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
   }, [createKind, createRequest])
 
   const load = useCallback(async () => {
+    void getUpcoming().then((data) => setEffectiveToday(data.date_from)).catch(() => {})
     const version = requestVersion.current + 1
     requestVersion.current = version
     setLoading(true)
@@ -194,7 +197,7 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
     const target = activeCredits.find((debt) => debt.id === resolution.focus.id)
     if (!target) return
     setCreditScope('active')
-    setHighlightId(target.id)
+    setHighlightedFocus(resolution.focus)
     window.setTimeout(() => {
       document.getElementById(`debt-card-${target.id}`)?.scrollIntoView({
         block: 'center',
@@ -202,8 +205,35 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
       })
     }, 0)
     if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current)
-    highlightTimer.current = window.setTimeout(() => setHighlightId(null), 2500)
+    highlightTimer.current = window.setTimeout(() => setHighlightedFocus(null), 2500)
   }, [focus, loading, activeCredits])
+
+  useEffect(() => {
+    const resolution = resolveUpcomingFocus(
+      focus,
+      'personal_debt',
+      handledFocus.current,
+      !loading,
+      openPersonal.filter((item) => item.direction === 'i_owe').map((item) => item.id),
+    )
+    if (resolution.status === 'ignore' || resolution.status === 'wait') return
+    handledFocus.current = resolution.focus.nonce
+    if (resolution.status === 'missing') {
+      setActionError('Личный долг недоступен')
+      return
+    }
+    setPersonalScope('open')
+    setDirection('i_owe')
+    setHighlightedFocus(resolution.focus)
+    window.setTimeout(() => {
+      document.getElementById(`personal-debt-card-${resolution.focus.id}`)?.scrollIntoView({
+        block: 'center',
+        behavior: 'smooth',
+      })
+    }, 0)
+    if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current)
+    highlightTimer.current = window.setTimeout(() => setHighlightedFocus(null), 2500)
+  }, [focus, loading, openPersonal])
 
   useEffect(() => () => {
     if (sheetSwitchTimer.current !== null) window.clearTimeout(sheetSwitchTimer.current)
@@ -253,11 +283,9 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
   }, [activeCredits, summary])
   const chartIsProjection = (summary?.curve.length ?? 0) < 2 && chartData.length > 0
   const upcomingPayments = useMemo(
-    () => buildUpcomingPayments(activeCredits, openPersonal),
-    [activeCredits, openPersonal],
+    () => buildUpcomingPayments(activeCredits, [], effectiveToday || undefined),
+    [activeCredits, effectiveToday],
   )
-  const hasOutgoingDebts = activeCredits.length > 0
-    || openPersonal.some((item) => item.direction === 'i_owe')
   const hasAnyLoadedData = Boolean(summary)
     || activeCredits.length > 0
     || closedCredits.length > 0
@@ -328,9 +356,6 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
               onChange={(value) => setCreditScope(value as CreditScope)}
             />
 
-            {!sectionLoading.credits && !sectionLoading.personal && hasOutgoingDebts && (
-              <UpcomingPayments payments={upcomingPayments} onPay={setPaying} />
-            )}
             {sectionErrors.credits && <TKNoticeBar tone="red">Не удалось загрузить часть кредитов: {sectionErrors.credits}</TKNoticeBar>}
             {sectionLoading.credits ? (
               <div className="debt-inline-loading"><TKSpinner label="Загружаю кредиты" /></div>
@@ -387,7 +412,7 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
                     <div
                       key={debt.id}
                       id={`debt-card-${debt.id}`}
-                      className={highlightId === debt.id ? 'debt-highlight' : undefined}
+                      className={isUpcomingFocus(highlightedFocus, 'debt', debt.id) ? 'debt-highlight' : undefined}
                     >
                       <CreditCard
                         debt={debt}
@@ -405,6 +430,9 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
                       text={creditScope === 'active' ? 'Добавь банковский кредит или рассрочку — платежи затем можно записывать сообщением боту.' : 'Здесь появятся записи после изменения их статуса.'}
                     />
                   </div>
+                )}
+                {creditScope === 'active' && activeCredits.length > 0 && (
+                  <UpcomingPayments payments={upcomingPayments} onPay={setPaying} />
                 )}
 
               </>
@@ -464,6 +492,8 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
                 {shownPersonal.map((debt) => (
                   <PersonalDebtCard
                     key={debt.id}
+                    id={`personal-debt-card-${debt.id}`}
+                    className={isUpcomingFocus(highlightedFocus, 'personal_debt', debt.id) ? 'focus-highlight' : undefined}
                     debt={debt}
                     onPay={() => setPaying({ kind: 'personal', debt })}
                     onMore={() => setActions({ kind: 'personal', debt })}

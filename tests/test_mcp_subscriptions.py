@@ -1012,6 +1012,45 @@ async def test_rent_forecast_concurrent_charge_and_skip(sqlite_database, today, 
         assert (await (await first.get("/api/balance")).json())["amount"] == "22000.00"
 
 
+async def test_upcoming_three_confirmations_keep_two_overdue_separate_and_today_once(
+    sqlite_database, today
+):
+    overdue_1 = await _seed_subscription(title="Свет", next_charge=TODAY.replace(day=19))
+    overdue_2 = await _seed_subscription(title="Вода", next_charge=TODAY.replace(day=20))
+    due_today = await _seed_subscription(title="Аренда", next_charge=TODAY)
+    async with _client() as client:
+        context = await (await client.get(
+            "/api/upcoming?include_context=1"
+        )).json()
+        assert [item["id"] for item in context["overdue"]] == [
+            overdue_1["id"], overdue_2["id"],
+        ]
+        assert [item["id"] for item in context["items"]] == [due_today["id"]]
+        assert [item["id"] for item in context["next_30_days"]] == [due_today["id"]]
+
+        operations = []
+        for subscription in (overdue_1, overdue_2, due_today):
+            response = await client.post(
+                f"/api/subscriptions/{subscription['id']}/charge",
+                json={
+                    "confirmed": True,
+                    "expected_next_charge": subscription["next_charge"].isoformat(),
+                },
+            )
+            assert response.status == 200
+            operations.append((await response.json())["operation_id"])
+
+        stale = await client.post(
+            f"/api/subscriptions/{due_today['id']}/charge",
+            json={"confirmed": True, "expected_next_charge": TODAY.isoformat()},
+        )
+        assert stale.status == 409
+        all_operations = await queries.list_operations()
+        created = [row for row in all_operations if row["id"] in operations]
+        assert len(created) == 3
+        assert sum(row["op_date"] == TODAY for row in created) == 1
+
+
 async def test_charge_rejects_stale_schedule_in_api_and_mcp(
     sqlite_database, write_enabled, today
 ):

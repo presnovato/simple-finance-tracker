@@ -6,7 +6,7 @@ from decimal import Decimal
 from aiohttp.test_utils import TestClient, TestServer
 
 from finance_bot.api.server import create_app
-from finance_bot.core.upcoming import upcoming_payments, upcoming_window
+from finance_bot.core.upcoming import payment_context, upcoming_payments, upcoming_window
 from finance_bot.services import scheduler, upcoming as upcoming_service
 from finance_bot.services import weekly_report
 
@@ -67,6 +67,48 @@ def test_upcoming_payments_filters_and_sorts():
     assert items[2]["amount"] is None
 
 
+def test_upcoming_payments_window_excludes_yesterday_and_day_seven():
+    today = date(2026, 9, 14)
+    items = upcoming_payments(today, [
+        _subscription(id=1, next_charge=date(2026, 9, 13)),
+        _subscription(id=2, next_charge=today),
+        _subscription(id=3, next_charge=date(2026, 9, 20)),
+        _subscription(id=4, next_charge=date(2026, 9, 21)),
+        _subscription(id=5, next_charge=date(2026, 10, 14)),
+    ], [], [])
+
+    assert [item["id"] for item in items] == [2, 3]
+
+
+def test_upcoming_payments_deduplicate_same_kind_id_and_date():
+    payment = _subscription(id=1, next_charge=date(2026, 9, 14))
+    assert upcoming_payments(date(2026, 9, 14), [payment, payment], [], []) == [
+        {
+            "kind": "subscription", "id": 1, "name": "Netflix",
+            "amount": Decimal("899"), "date": date(2026, 9, 14),
+        }
+    ]
+
+
+def test_payment_context_keeps_overdue_and_thirty_day_windows_separate():
+    today = date(2026, 9, 14)
+    subscriptions = [
+        _subscription(id=1, next_charge=date(2026, 9, 13)),
+        _subscription(id=2, next_charge=date(2026, 9, 20)),
+        _subscription(id=3, next_charge=date(2026, 10, 13)),
+        _subscription(id=4, next_charge=date(2026, 10, 14)),
+    ]
+
+    overdue, next_30_days = payment_context(today, subscriptions, [], [])
+
+    assert [(item["id"], item["date"]) for item in overdue] == [
+        (1, date(2026, 9, 13)),
+    ]
+    assert [(item["id"], item["date"]) for item in next_30_days] == [
+        (2, date(2026, 9, 20)), (3, date(2026, 10, 13)),
+    ]
+
+
 def test_upcoming_payments_keep_duplicate_ids_across_kinds():
     today = date(2026, 9, 14)
     subscriptions = [
@@ -83,6 +125,30 @@ def test_upcoming_payments_keep_duplicate_ids_across_kinds():
         ("subscription", 5),
         ("debt", 5),
     ]
+
+
+def test_upcoming_payments_include_only_due_outgoing_personal_debts():
+    today = date(2026, 9, 14)
+    personal = [
+        {"id": 5, "person": "Аня", "direction": "i_owe", "status": "open",
+         "principal": Decimal("1000"), "balance": Decimal("650.25"),
+         "due_date": date(2026, 9, 20), "archived": 0},
+        {"id": 6, "person": "Борис", "direction": "owed_to_me", "status": "open",
+         "due_date": date(2026, 9, 15), "archived": 0},
+        {"id": 7, "person": "Вера", "direction": "i_owe", "status": "open",
+         "due_date": date(2026, 9, 21), "archived": 0},
+    ]
+
+    items = upcoming_payments(today, [], [
+        _debt(id=5, next_payment_date=date(2026, 9, 20)),
+    ], personal)
+
+    assert {(item["kind"], item["id"]) for item in items} == {
+        ("debt", 5), ("personal_debt", 5),
+    }
+    assert next(i["amount"] for i in items if i["kind"] == "personal_debt") == Decimal("650.25")
+    _, month = payment_context(today, [], [], personal)
+    assert month[0]["amount"] == Decimal("650.25")
 
 
 def test_upcoming_payments_exclude_closed_debts_and_inactive_subscriptions():
@@ -106,13 +172,34 @@ async def test_upcoming_service_isolates_source_errors(monkeypatch):
     async def debts(_status="active"):
         return [_debt()]
 
+    async def personal_debts(_status="open"):
+        return []
+
     monkeypatch.setattr(upcoming_service.queries, "list_subscriptions", broken)
     monkeypatch.setattr(upcoming_service.queries, "list_debts", debts)
+    monkeypatch.setattr(upcoming_service.queries, "list_personal_debts", personal_debts)
 
     items, errors = await upcoming_service.get_upcoming(today)
 
     assert errors == ["subscriptions"]
     assert [item["kind"] for item in items] == ["debt"]
+
+
+async def test_upcoming_service_reports_personal_source_failure(monkeypatch):
+    async def empty(*_args, **_kwargs):
+        return []
+
+    async def broken(*_args, **_kwargs):
+        raise RuntimeError("personal debts unavailable")
+
+    monkeypatch.setattr(upcoming_service.queries, "list_subscriptions", empty)
+    monkeypatch.setattr(upcoming_service.queries, "list_debts", empty)
+    monkeypatch.setattr(upcoming_service.queries, "list_personal_debts", broken)
+
+    items, errors = await upcoming_service.get_upcoming(date(2026, 9, 14))
+
+    assert items == []
+    assert errors == ["personal_debts"]
 
 
 class AllowAuthenticator:
@@ -128,6 +215,9 @@ async def test_upcoming_endpoint_serializes(monkeypatch):
         return ([{
             "kind": "debt", "id": 5, "name": "Кредит",
             "amount": Decimal("10000"), "date": date(2026, 9, 18),
+        }, {
+            "kind": "personal_debt", "id": 5, "name": "Аня",
+            "amount": None, "date": date(2026, 9, 20),
         }], [])
 
     monkeypatch.setattr("finance_bot.api.routes.upcoming.effective_today", lambda: today)
@@ -143,8 +233,57 @@ async def test_upcoming_endpoint_serializes(monkeypatch):
         assert payload["items"] == [{
             "kind": "debt", "id": 5, "name": "Кредит",
             "amount": "10000.00", "date": "2026-09-18",
+        }, {
+            "kind": "personal_debt", "id": 5, "name": "Аня",
+            "amount": None, "date": "2026-09-20",
         }]
         assert payload["errors"] == []
+        assert "overdue" not in payload
+        assert "next_30_days" not in payload
+    finally:
+        await client.close()
+
+
+async def test_upcoming_context_endpoint_keeps_default_items_and_adds_separate_windows(monkeypatch):
+    today = date(2026, 9, 14)
+    expected = {
+        "items": [{
+            "kind": "subscription", "id": 1, "name": "Дом",
+            "amount": Decimal("8000"), "date": today,
+        }],
+        "overdue": [{
+            "kind": "debt", "id": 2, "name": "Кредит",
+            "amount": None, "date": date(2026, 9, 13),
+        }],
+        "next_30_days": [{
+            "kind": "subscription", "id": 1, "name": "Дом",
+            "amount": Decimal("8000"), "date": today,
+        }],
+        "errors": ["personal_debts"],
+    }
+
+    async def bundle(today_arg):
+        assert today_arg == today
+        return expected
+
+    monkeypatch.setattr("finance_bot.api.routes.upcoming.effective_today", lambda: today)
+    monkeypatch.setattr("finance_bot.api.routes.upcoming.upcoming_service.get_upcoming_bundle", bundle)
+    client = TestClient(TestServer(create_app(AllowAuthenticator())))
+    await client.start_server()
+    try:
+        response = await client.get("/api/upcoming?include_context=1")
+        assert response.status == 200
+        payload = await response.json()
+        assert payload["items"] == [{
+            "kind": "subscription", "id": 1, "name": "Дом",
+            "amount": "8000.00", "date": today.isoformat(),
+        }]
+        assert payload["overdue"] == [{
+            "kind": "debt", "id": 2, "name": "Кредит",
+            "amount": None, "date": "2026-09-13",
+        }]
+        assert payload["next_30_days"] == payload["items"]
+        assert payload["errors"] == ["personal_debts"]
     finally:
         await client.close()
 
