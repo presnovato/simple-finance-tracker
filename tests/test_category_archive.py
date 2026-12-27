@@ -195,6 +195,19 @@ class AllowAuthenticator:
         return {"id": 1}
 
 
+async def test_repeated_other_income_edit_keeps_operation_id(sqlite_database):
+    op_id = await _expense("2000", "Услуги", type_="доход")
+    async with TestClient(TestServer(create_app(AllowAuthenticator()))) as client:
+        for kind in ("доход", "доход", "расход", "доход"):
+            response = await client.patch(
+                f"/api/operations/{op_id}", json={"type": kind, "category": "Прочее"},
+            )
+            assert response.status == 200
+            row = await response.json()
+            assert (row["id"], row["type"], row["category"]) == (op_id, kind, "Прочее")
+    assert [item["id"] for item in await queries.list_operations()] == [op_id]
+
+
 async def test_budget_rejects_new_archived_limit_but_allows_existing(
     sqlite_database, monkeypatch
 ):
