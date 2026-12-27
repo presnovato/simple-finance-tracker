@@ -1,5 +1,5 @@
 import { formatMoney } from '../../format'
-import type { BudgetResponse } from '../../types'
+import type { BudgetDailyPoint, BudgetResponse, HistoryPreset } from '../../types'
 
 /**
  * API недельного бюджета аддитивно отдаёт расходы вне выбранных категорий.
@@ -55,4 +55,21 @@ export function todayIsoDate(): string {
 export function formatDayLabel(value: string): string {
   return new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' })
     .format(new Date(`${value}T12:00:00`))
+}
+
+export function budgetDailySeries(daily: BudgetDailyPoint[]) {
+  return daily.map((point) => ({
+    ...point,
+    spentValue: Number(point.spent),
+    planValue: Number(point.plan),
+    differenceValue: Number(point.difference),
+  }))
+}
+
+export function budgetCategoryHistoryPreset(date: string, category: string | null): HistoryPreset {
+  return {
+    date,
+    type: 'расход',
+    ...(category === null ? { category_null: true } : { category }),
+  }
 }
