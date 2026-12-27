@@ -153,6 +153,8 @@ async def patch_operation(request: web.Request) -> web.Response:
         current = await queries.get_operation(op_id)
         if current is None:
             return _error("операция не найдена", 404)
+        if current.get("source") == "balance_adjustment":
+            return _error("корректировку можно только отменить", 409)
         payload = await request.json()
         fields = schemas.operation_patch(payload, current)
     except (ValueError, schemas.ValidationError) as exc:

@@ -47,12 +47,14 @@ export function HistoryGroups({
               )}
             >
               {operations.map((operation) => {
-                const sign = operation.type === 'расход'
+                const sign = operation.balance_adjustment
+                  ? operation.transfer_direction === 'in' ? '+' : '−'
+                  : operation.type === 'расход'
                   ? '−'
                   : operation.type === 'доход'
                     ? '+'
                     : operation.transfer_direction === 'in' ? '+' : ''
-                const color = operation.type === 'расход' ? EXPENSE : operation.type === 'доход' ? INCOME : 'var(--tk-text-2)'
+                const color = operation.balance_adjustment ? 'var(--tk-text-2)' : operation.type === 'расход' ? EXPENSE : operation.type === 'доход' ? INCOME : 'var(--tk-text-2)'
                 const transferLabel = operation.type === 'перевод' && operation.transfer_direction === 'self'
                   ? 'между своими'
                   : null
@@ -61,7 +63,7 @@ export function HistoryGroups({
                     <TKCell
                       className={`operation-cell${operation.needs_review ? ' needs-review' : ''}`}
                       title={operation.comment || operation.category || 'Без описания'}
-                      subtitle={[operation.note ? '📝' : null, operation.comment ? operation.category : null, transferLabel, operation.card_effect === 'purchase' ? `Покупка · #кредитка_${operation.card_tag}` : operation.card_effect === 'repayment' ? `Погашение карты · #кредитка_${operation.card_tag}` : null, operation.type].filter(Boolean).join(' · ')}
+                      subtitle={[operation.note ? '📝' : null, operation.comment ? operation.category : null, transferLabel, operation.card_effect === 'purchase' ? `Покупка · #кредитка_${operation.card_tag}` : operation.card_effect === 'repayment' ? `Погашение карты · #кредитка_${operation.card_tag}` : null, operation.balance_adjustment ? null : operation.type].filter(Boolean).join(' · ')}
                       onClick={() => onOpen(operation)}
                       value={<b className={`operation-amount ${operation.type}`} style={{ color }}>{sign}{formatMoney(operation.amount)}</b>}
                     />

@@ -209,7 +209,7 @@ export function OverviewPage({ openHistory, openUpcoming, onRestoreCrypto }: Pro
       <TKSheet
         open={anchorSheetOpen}
         onClose={() => setAnchorSheetOpen(false)}
-        title={cashBalance?.has_anchor ? 'Изменить начальный остаток' : 'Задать начальный остаток'}
+        title={cashBalance?.has_anchor ? 'Сверка остатка' : 'Задать начальный остаток'}
       >
         <AnchorForm
           key={`${cashBalance?.anchor_amount ?? ''}-${cashBalance?.anchor_date ?? ''}`}

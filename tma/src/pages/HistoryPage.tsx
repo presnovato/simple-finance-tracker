@@ -476,6 +476,13 @@ export function HistoryPage({
           </div>
         )}
         {editing && !showDeleted && (
+          editing.balance_adjustment ? (
+            <div className="history-editor-form">
+              <p>Корректировка · {formatMoney(editing.amount)}</p>
+              <p>{formatDay(editing.op_date)}</p>
+              <TKButton full variant="destructive" onClick={() => void remove(editing)}>Отменить корректировку</TKButton>
+            </div>
+          ) : (
           <OperationEditor
             key={editing.id}
             operation={editing}
@@ -484,6 +491,7 @@ export function HistoryPage({
             onConfirm={() => void confirm(editing)}
             onDelete={() => void remove(editing)}
           />
+          )
         )}
       </TKSheet>
 

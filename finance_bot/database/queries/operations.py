@@ -11,6 +11,7 @@ from decimal import Decimal
 from finance_bot.core import dates
 from finance_bot.database.connection import get_pool
 from .cards import _sync_card_movement, _sync_linked_credit_payment
+from .debts import DebtPaymentError
 from .tma import soft_delete_operation
 
 from ._common import _db_value, _pending_json_default, _row, to_cents
@@ -257,6 +258,12 @@ async def update_operation(op_id: int, fields: dict) -> None:
     pool = get_pool()
     async with pool.acquire() as conn:
         async with conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT source FROM operations WHERE id = ? AND deleted_at IS NULL",
+                op_id,
+            )
+            if row is not None and row.get("source") == "balance_adjustment":
+                raise DebtPaymentError("корректировку можно только отменить")
             row = await conn.fetchrow(
                 f"""UPDATE operations SET {columns}
                     WHERE id = ? AND deleted_at IS NULL RETURNING id""",

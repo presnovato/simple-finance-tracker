@@ -43,10 +43,14 @@ def generate_csv(operations: list[dict]) -> bytes:
     writer = csv.writer(stream, delimiter=";", lineterminator="\r\n")
     writer.writerow(CSV_HEADERS)
     for operation in operations:
+        adjustment = operation.get("source") == "balance_adjustment"
+        amount = Decimal(operation["amount"])
+        if adjustment and operation.get("transfer_direction") == "out":
+            amount = -amount
         writer.writerow([
             _date_text(operation.get("op_date")),
-            _text(operation.get("type")),
-            _money_text(operation.get("amount")),
+            "Корректировка" if adjustment else _text(operation.get("type")),
+            _money_text(amount),
             _text(operation.get("category")),
             _text(operation.get("comment")),
             _text(operation.get("note")),
@@ -335,12 +339,15 @@ def generate_md(
         day_expense = Decimal("0")
         day_income = Decimal("0")
         for operation in grouped[day]:
-            kind = _text(operation.get("type"))
+            adjustment = operation.get("source") == "balance_adjustment"
+            kind = "Корректировка" if adjustment else _text(operation.get("type"))
             amount = Decimal(operation["amount"])
             if kind == "расход":
                 day_expense += amount
             elif kind == "доход":
                 day_income += amount
+            elif adjustment and operation.get("transfer_direction") == "out":
+                amount = -amount
             details = [
                 _md_text(operation.get("category")),
                 _md_text(operation.get("comment")),

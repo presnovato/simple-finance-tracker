@@ -18,6 +18,7 @@ from .cards import (
     _release_linked_credit_payments, _reapply_voided_credit_payments,
     _sync_card_movement, _sync_linked_credit_payment,
 )
+from .debts import DebtPaymentError
 
 from ._common import (
     _db_value, _period_clause, _row, _rows, _transaction, from_cents,
@@ -287,6 +288,12 @@ async def patch_operation(
     try:
         async with pool.acquire() as conn:
             async with _transaction(conn):
+                current = await conn.fetchrow(
+                    "SELECT source FROM operations WHERE id = ? AND deleted_at IS NULL",
+                    op_id,
+                )
+                if current is not None and current.get("source") == "balance_adjustment":
+                    raise DebtPaymentError("корректировку можно только отменить")
                 row = await conn.fetchrow(
                     f"""
                     UPDATE operations SET {', '.join(columns)}

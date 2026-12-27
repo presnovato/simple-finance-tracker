@@ -42,6 +42,14 @@ export function updateCashBalance(amount: string, anchorDate: string) {
   })
 }
 
+export function adjustCashBalance(amount: string, expectedAmount: string, key: string) {
+  return api<import('./types').CashAdjustment>('/api/balance/adjust', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+    body: JSON.stringify({ amount, expected_amount: expectedAmount }),
+  })
+}
+
 export function createOperation(
   payload: import('./types').OperationCreatePayload,
   idempotencyKey?: string,
