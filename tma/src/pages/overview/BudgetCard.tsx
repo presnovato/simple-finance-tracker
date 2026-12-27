@@ -202,6 +202,9 @@ export function BudgetCard({
                   <LineChart
                     data={budgetDailySeries(budget.daily)}
                     margin={{ top: 12, right: 8, left: 0, bottom: 0 }}
+                    onClick={({ activeLabel }) => {
+                      if (typeof activeLabel === 'string') setSelectedDate(activeLabel)
+                    }}
                     accessibilityLayer
                   >
                     <CartesianGrid vertical={false} stroke="#242834" strokeDasharray="3 6" />
@@ -210,7 +213,7 @@ export function BudgetCard({
                     <Tooltip
                       contentStyle={{ background: '#171a22', border: '1px solid #2d3240', borderRadius: 12, fontSize: 11 }}
                       labelFormatter={(label) => formatDayLabel(String(label))}
-                      formatter={(value, name) => [formatMoney(String(value)), name === 'spentValue' ? 'Факт' : 'План']}
+                      formatter={(value) => formatMoney(String(value))}
                     />
                     {activeDate && <ReferenceLine x={activeDate} stroke="#777e90" strokeDasharray="3 4" />}
                     <Line
@@ -222,11 +225,6 @@ export function BudgetCard({
                       dot={{ r: 3, fill: '#77e6b6', strokeWidth: 0 }}
                       activeDot={{ r: 5 }}
                       isAnimationActive={false}
-                      onClick={(entry: unknown) => {
-                        const row = entry as { date?: string; payload?: { date?: string } }
-                        const date = row.date ?? row.payload?.date
-                        if (date) setSelectedDate(date)
-                      }}
                     />
                     <Line
                       type="monotone"
@@ -237,11 +235,6 @@ export function BudgetCard({
                       strokeDasharray="5 4"
                       dot={{ r: 2, fill: '#ffca6a', strokeWidth: 0 }}
                       isAnimationActive={false}
-                      onClick={(entry: unknown) => {
-                        const row = entry as { date?: string; payload?: { date?: string } }
-                        const date = row.date ?? row.payload?.date
-                        if (date) setSelectedDate(date)
-                      }}
                     />
                   </LineChart>
                 </ResponsiveContainer>
