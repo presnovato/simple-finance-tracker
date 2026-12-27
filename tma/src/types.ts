@@ -320,6 +320,8 @@ export interface UpcomingResponse {
   date_to: string
   items: UpcomingPayment[]
   errors: string[]
+  overdue?: UpcomingPayment[]
+  next_30_days?: UpcomingPayment[]
 }
 
 export interface UpcomingFocus {

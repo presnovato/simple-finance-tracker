@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { resolveUpcomingFocus } from './upcomingFocus'
+import { isUpcomingFocus, resolveUpcomingFocus } from './upcomingFocus'
 import type { UpcomingFocus } from '../types'
 
 function focus(overrides: Partial<UpcomingFocus> = {}): UpcomingFocus {
@@ -29,6 +29,12 @@ describe('resolveUpcomingFocus', () => {
     expect(resolveUpcomingFocus(personal, 'personal_debt', 0, true, [7])).toEqual({
       status: 'open', focus: personal,
     })
+  })
+
+  it('highlights only the selected source when IDs collide', () => {
+    const personal = focus({ kind: 'personal_debt', id: 7 })
+    expect(isUpcomingFocus(personal, 'personal_debt', 7)).toBe(true)
+    expect(isUpcomingFocus(personal, 'debt', 7)).toBe(false)
   })
 
   it('ignore an already handled (stale) request', () => {

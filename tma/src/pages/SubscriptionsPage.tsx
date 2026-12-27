@@ -134,6 +134,7 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 409) {
         await load()
+        setUpcomingRefresh((value) => value + 1)
         setError(reason.message)
         return
       }
@@ -143,7 +144,9 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
           ? { ...item, due: true }
           : item),
       } : current)
+      await load()
       setError((reason as Error).message)
+      setUpcomingRefresh((value) => value + 1)
     } finally {
       setBusyId(null)
     }
@@ -162,6 +165,7 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
     try {
       await patchSubscription(subscription.id, { status: 'active' })
       await loadArchive()
+      setUpcomingRefresh((value) => value + 1)
       void load()
       haptic('light')
     } catch (reason) {
@@ -183,6 +187,7 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
       setRemoving(null)
       setSheetOpen(false)
       setEditing(null)
+      setUpcomingRefresh((value) => value + 1)
       await load()
       haptic('light')
     } catch (reason) {
@@ -195,7 +200,7 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
   if (loading && !data) {
     return (
       <div className="page subscriptions-page">
-        <UpcomingPaymentsCard key={upcomingRefresh} defaultOpen onOpen={openUpcoming} />
+        <UpcomingPaymentsCard key={upcomingRefresh} defaultOpen includeContext onOpen={openUpcoming} />
         <PageLoading label="Загружаю платежи" />
       </div>
     )
@@ -203,7 +208,7 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
   if (error && !data) {
     return (
       <div className="page subscriptions-page">
-        <UpcomingPaymentsCard key={upcomingRefresh} defaultOpen onOpen={openUpcoming} />
+        <UpcomingPaymentsCard key={upcomingRefresh} defaultOpen includeContext onOpen={openUpcoming} />
         <PageError message={error} onRetry={() => void load()} />
       </div>
     )
@@ -217,7 +222,7 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
 
       {data && (
         <>
-          <UpcomingPaymentsCard key={upcomingRefresh} defaultOpen onOpen={openUpcoming} />
+          <UpcomingPaymentsCard key={upcomingRefresh} defaultOpen includeContext onOpen={openUpcoming} />
           {active.length > 0 && (
             <SubscriptionCalendar
               today={data.today ?? todayIso()}

@@ -1,16 +1,57 @@
-"""Ближайшие платежи по регулярным расходам и долгам за 7 дней (spec 04).
-
-Чистая логика без БД: общий источник для TMA-карточки и воскресного отчёта.
-"""
+"""Shared scheduled-payment windows for the API and Sunday report."""
 
 from datetime import date, timedelta
 
 UPCOMING_WINDOW_DAYS = 7
+CONTEXT_WINDOW_DAYS = 30
 
 
 def upcoming_window(today: date) -> tuple[date, date]:
-    """Закрытое окно [сегодня, сегодня + 6]."""
+    """Closed seven-day window [today, today + 6]."""
     return today, today + timedelta(days=UPCOMING_WINDOW_DAYS - 1)
+
+
+def scheduled_payments(
+    start: date | None,
+    end: date,
+    subscriptions: list[dict],
+    debts: list[dict],
+    personal_debts: list[dict] | None = None,
+) -> list[dict]:
+    """Return one scheduled row per source, ID and date in the closed window."""
+    items: list[dict] = []
+
+    def add(kind: str, row_id: int, name: str, amount, due: date | None) -> None:
+        if due is not None and (start is None or start <= due) and due <= end:
+            items.append({
+                "kind": kind, "id": row_id, "name": name,
+                "amount": amount, "date": due,
+            })
+
+    for subscription in subscriptions:
+        if subscription.get("status") == "active":
+            add(
+                "subscription", subscription["id"], subscription["title"],
+                subscription.get("amount"), subscription.get("next_charge"),
+            )
+
+    for debt in debts:
+        if debt.get("archived") or debt.get("status") not in (None, "active"):
+            continue
+        add(
+            "debt", debt["id"],
+            debt.get("loan_name") or debt.get("creditor") or f"Долг #{debt['id']}",
+            debt.get("next_payment_amount"), debt.get("next_payment_date"),
+        )
+
+    for debt in personal_debts or []:
+        if debt.get("archived") or debt.get("status") != "open" \
+                or debt.get("direction") != "i_owe":
+            continue
+        add("personal_debt", debt["id"], debt["person"], None, debt.get("due_date"))
+
+    unique = {(item["kind"], item["id"], item["date"]): item for item in items}
+    return sorted(unique.values(), key=lambda item: (item["date"], item["name"].casefold()))
 
 
 def upcoming_payments(
@@ -19,58 +60,23 @@ def upcoming_payments(
     debts: list[dict],
     personal_debts: list[dict] | None = None,
 ) -> list[dict]:
-    """Единый список известных платежей в окне семи дней.
-
-    Просроченные и завершённые сущности не включаются как будущие. Запись без
-    даты пропускается, известная дата без суммы включается с ``amount=None``
-    («сумма не указана»). Суммы между собой не складываются.
-    """
+    """Return the seven-day window used by the legacy API and Sunday report."""
     _, end = upcoming_window(today)
-    items: list[dict] = []
+    return scheduled_payments(today, end, subscriptions, debts, personal_debts)
 
-    for subscription in subscriptions:
-        if subscription.get("status") != "active":
-            continue
-        charge_date = subscription.get("next_charge")
-        if charge_date is None or not today <= charge_date <= end:
-            continue
-        items.append({
-            "kind": "subscription",
-            "id": subscription["id"],
-            "name": subscription["title"],
-            "amount": subscription.get("amount"),
-            "date": charge_date,
-        })
 
-    for debt in debts:
-        if debt.get("archived") or debt.get("status") not in (None, "active"):
-            continue
-        payment_date = debt.get("next_payment_date")
-        if payment_date is None or not today <= payment_date <= end:
-            continue
-        name = debt.get("loan_name") or debt.get("creditor") or f"Долг #{debt['id']}"
-        items.append({
-            "kind": "debt",
-            "id": debt["id"],
-            "name": name,
-            "amount": debt.get("next_payment_amount"),
-            "date": payment_date,
-        })
-
-    for debt in personal_debts or []:
-        if debt.get("archived") or debt.get("status") != "open" \
-                or debt.get("direction") != "i_owe":
-            continue
-        payment_date = debt.get("due_date")
-        if payment_date is None or not today <= payment_date <= end:
-            continue
-        items.append({
-            "kind": "personal_debt",
-            "id": debt["id"],
-            "name": debt["person"],
-            "amount": None,
-            "date": payment_date,
-        })
-
-    items.sort(key=lambda item: (item["date"], item["name"].casefold()))
-    return items
+def payment_context(
+    today: date,
+    subscriptions: list[dict],
+    debts: list[dict],
+    personal_debts: list[dict] | None = None,
+) -> tuple[list[dict], list[dict]]:
+    """Return overdue items and a separate inclusive 30-day future window."""
+    context = scheduled_payments(
+        None, today + timedelta(days=CONTEXT_WINDOW_DAYS),
+        subscriptions, debts, personal_debts,
+    )
+    return (
+        [item for item in context if item["date"] < today],
+        [item for item in context if today <= item["date"] <= today + timedelta(days=CONTEXT_WINDOW_DAYS)],
+    )

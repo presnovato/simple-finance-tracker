@@ -83,8 +83,8 @@ export function getBudget(weekStart?: string): Promise<BudgetResponse> {
   return api<BudgetResponse>(`/api/budget${queryString({ week_start: weekStart })}`)
 }
 
-export function getUpcoming(): Promise<import('./types').UpcomingResponse> {
-  return api<import('./types').UpcomingResponse>('/api/upcoming')
+export function getUpcoming(includeContext = false): Promise<import('./types').UpcomingResponse> {
+  return api<import('./types').UpcomingResponse>(`/api/upcoming${includeContext ? '?include_context=1' : ''}`)
 }
 
 export function getCategoryComparison(month: string) {

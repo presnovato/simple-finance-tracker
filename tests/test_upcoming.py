@@ -6,7 +6,7 @@ from decimal import Decimal
 from aiohttp.test_utils import TestClient, TestServer
 
 from finance_bot.api.server import create_app
-from finance_bot.core.upcoming import upcoming_payments, upcoming_window
+from finance_bot.core.upcoming import payment_context, upcoming_payments, upcoming_window
 from finance_bot.services import scheduler, upcoming as upcoming_service
 from finance_bot.services import weekly_report
 
@@ -78,6 +78,35 @@ def test_upcoming_payments_window_excludes_yesterday_and_day_seven():
     ], [], [])
 
     assert [item["id"] for item in items] == [2, 3]
+
+
+def test_upcoming_payments_deduplicate_same_kind_id_and_date():
+    payment = _subscription(id=1, next_charge=date(2026, 9, 14))
+    assert upcoming_payments(date(2026, 9, 14), [payment, payment], [], []) == [
+        {
+            "kind": "subscription", "id": 1, "name": "Netflix",
+            "amount": Decimal("899"), "date": date(2026, 9, 14),
+        }
+    ]
+
+
+def test_payment_context_keeps_overdue_and_thirty_day_windows_separate():
+    today = date(2026, 9, 14)
+    subscriptions = [
+        _subscription(id=1, next_charge=date(2026, 9, 13)),
+        _subscription(id=2, next_charge=date(2026, 9, 20)),
+        _subscription(id=3, next_charge=date(2026, 10, 14)),
+        _subscription(id=4, next_charge=date(2026, 10, 15)),
+    ]
+
+    overdue, next_30_days = payment_context(today, subscriptions, [], [])
+
+    assert [(item["id"], item["date"]) for item in overdue] == [
+        (1, date(2026, 9, 13)),
+    ]
+    assert [(item["id"], item["date"]) for item in next_30_days] == [
+        (2, date(2026, 9, 20)), (3, date(2026, 10, 14)),
+    ]
 
 
 def test_upcoming_payments_keep_duplicate_ids_across_kinds():
@@ -205,6 +234,52 @@ async def test_upcoming_endpoint_serializes(monkeypatch):
             "amount": None, "date": "2026-09-20",
         }]
         assert payload["errors"] == []
+        assert "overdue" not in payload
+        assert "next_30_days" not in payload
+    finally:
+        await client.close()
+
+
+async def test_upcoming_context_endpoint_keeps_default_items_and_adds_separate_windows(monkeypatch):
+    today = date(2026, 9, 14)
+    expected = {
+        "items": [{
+            "kind": "subscription", "id": 1, "name": "Дом",
+            "amount": Decimal("8000"), "date": today,
+        }],
+        "overdue": [{
+            "kind": "debt", "id": 2, "name": "Кредит",
+            "amount": None, "date": date(2026, 9, 13),
+        }],
+        "next_30_days": [{
+            "kind": "subscription", "id": 1, "name": "Дом",
+            "amount": Decimal("8000"), "date": today,
+        }],
+        "errors": ["personal_debts"],
+    }
+
+    async def bundle(today_arg):
+        assert today_arg == today
+        return expected
+
+    monkeypatch.setattr("finance_bot.api.routes.upcoming.effective_today", lambda: today)
+    monkeypatch.setattr("finance_bot.api.routes.upcoming.upcoming_service.get_upcoming_bundle", bundle)
+    client = TestClient(TestServer(create_app(AllowAuthenticator())))
+    await client.start_server()
+    try:
+        response = await client.get("/api/upcoming?include_context=1")
+        assert response.status == 200
+        payload = await response.json()
+        assert payload["items"] == [{
+            "kind": "subscription", "id": 1, "name": "Дом",
+            "amount": "8000.00", "date": today.isoformat(),
+        }]
+        assert payload["overdue"] == [{
+            "kind": "debt", "id": 2, "name": "Кредит",
+            "amount": None, "date": "2026-09-13",
+        }]
+        assert payload["next_30_days"] == payload["items"]
+        assert payload["errors"] == ["personal_debts"]
     finally:
         await client.close()
 

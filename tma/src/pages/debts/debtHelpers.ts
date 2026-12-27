@@ -60,8 +60,8 @@ export function formatChartAxis(value: number | string): string {
   return formatMoney(amount)
 }
 
-export function dueStatus(date: string): DueStatus {
-  const days = daysUntil(date)
+export function dueStatus(date: string, today = todayIso()): DueStatus {
+  const days = daysUntil(date, today)
   if (days < 0) return { label: 'просрочен', tone: 'overdue' }
   if (days === 0) return { label: 'сегодня', tone: 'today' }
   return { label: `через ${days} ${pluralDays(days)}`, tone: 'soon' }
@@ -76,8 +76,8 @@ export function pluralDays(value: number): string {
   return 'дней'
 }
 
-export function daysUntil(date: string): number {
-  return Math.round((isoDateTimestamp(date) - isoDateTimestamp(todayIso())) / 86_400_000)
+export function daysUntil(date: string, today = todayIso()): number {
+  return Math.round((isoDateTimestamp(date) - isoDateTimestamp(today)) / 86_400_000)
 }
 
 export function isoDateTimestamp(value: string): number {
@@ -85,12 +85,17 @@ export function isoDateTimestamp(value: string): number {
   return Date.UTC(year, month - 1, day)
 }
 
-export function buildUpcomingPayments(credits: Debt[], personal: PersonalDebt[]): UpcomingPayment[] {
+export function buildUpcomingPayments(
+  credits: Debt[],
+  personal: PersonalDebt[],
+  today = todayIso(),
+): UpcomingPayment[] {
   const payments: UpcomingPayment[] = []
   for (const debt of credits) {
     if (debt.status !== 'active' || debt.archived || !debt.next_payment_date) continue
-    const amountValue = debt.next_payment_amount ?? debt.min_payment
-    const days = daysUntil(debt.next_payment_date)
+    const amountValue = debt.next_payment_amount
+      ?? (debt.kind === 'credit_card' ? null : debt.min_payment)
+    const days = daysUntil(debt.next_payment_date, today)
     if (days > 30 && days >= 0) continue
     payments.push({
       key: `credit-${debt.id}`,
@@ -99,13 +104,13 @@ export function buildUpcomingPayments(credits: Debt[], personal: PersonalDebt[])
       date: debt.next_payment_date,
       days,
       amount: amountValue && Number(amountValue) > 0 ? Number(amountValue) : null,
-      due: dueStatus(debt.next_payment_date),
+      due: dueStatus(debt.next_payment_date, today),
       target: { kind: 'credit', debt },
     })
   }
   for (const debt of personal) {
     if (debt.status !== 'open' || debt.archived || debt.direction !== 'i_owe' || !debt.due_date) continue
-    const days = daysUntil(debt.due_date)
+    const days = daysUntil(debt.due_date, today)
     if (days > 30 && days >= 0) continue
     payments.push({
       key: `personal-${debt.id}`,
@@ -114,7 +119,7 @@ export function buildUpcomingPayments(credits: Debt[], personal: PersonalDebt[])
       date: debt.due_date,
       days,
       amount: Number(debt.balance) > 0 ? Number(debt.balance) : null,
-      due: dueStatus(debt.due_date),
+      due: dueStatus(debt.due_date, today),
       target: { kind: 'personal', debt },
     })
   }
