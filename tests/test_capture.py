@@ -720,3 +720,32 @@ async def test_non_empty_photo_still_saves_operation(sqlite_database, monkeypatc
     assert message.replies[-1] == "✅ Записал: расход 450₽ · Еда дома"
     assert len(await queries.list_operations(op_date=effective_today())) == 1
     assert await queries.get_capture_file("photo-1") is not None
+
+
+@pytest.mark.parametrize("effect", ["purchase", "repayment"])
+async def test_card_awaiting_review_cannot_post_even_with_active_tag(sqlite_database, monkeypatch, effect):
+    await queries.insert_debt(
+        creditor="Альфа", principal=Decimal("1000"), rate=None, min_payment=None,
+        priority=None, due_date=None, kind="credit_card", card_tag="альфа",
+    )
+
+    async def forbid_post(**kwargs):
+        pytest.fail("unresolved card must not change debt")
+
+    async def extract(text, today):
+        parsed = _operation("100", card_tag="альфа", card_effect=effect, needs_review=True)
+        assert await capture.credit_cards.try_post_parsed_card(
+            message, parsed, source="бот-текст"
+        ) == "skip"
+        result = llm._validate_card_classification(parsed, [{"tag": "альфа"}], text)
+        assert result["card_tag"] is None and result["card_effect"] is None
+        return result
+
+    monkeypatch.setattr(queries, "post_card_operation", forbid_post)
+    monkeypatch.setattr(capture.manual, "handle_text", _noop)
+    monkeypatch.setattr(llm, "is_available", lambda: True)
+    monkeypatch.setattr(llm, "extract_from_text", extract)
+    message = FakeMessage("Продукты 100 #кредитка_альфа")
+    await capture.on_text(message)
+    saved, = await queries.list_operations()
+    assert saved["needs_review"] and saved["amount"] == Decimal("100")

@@ -828,8 +828,11 @@ async def on_text(message: Message) -> None:
             parsed["needs_review"] = parsed["needs_review"] or date_needs_review
     if await _try_post_parsed_card(message, parsed, "бот-текст") == "posted":
         return
-    # Модель могла не проставить card_effect. Явный тег всё равно не пишем в наличные.
-    if _has_card_tag(message.text) and await credit_cards.try_handle_credit_card(message):
+    # Явный тег не должен обходить проверку неоднозначного разбора.
+    if (
+        not parsed.get("needs_review") and _has_card_tag(message.text)
+        and await credit_cards.try_handle_credit_card(message)
+    ):
         return
     if parsed.get("intent") == "subscription":
         await save_subscription_and_confirm(message, parsed)

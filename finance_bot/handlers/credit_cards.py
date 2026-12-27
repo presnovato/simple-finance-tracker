@@ -129,7 +129,7 @@ async def try_post_parsed_card(
     в последнем случае ответ уже отправлен, наличные повторно не пишутся.
     """
     effect = parsed.get("card_effect")
-    if effect not in {"purchase", "repayment"}:
+    if parsed.get("needs_review") or effect not in {"purchase", "repayment"}:
         return "skip"
 
     tag = _parsed_tag(parsed)

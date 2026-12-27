@@ -344,7 +344,10 @@ def _validate_card_classification(
             except ValueError:
                 continue
     debit = re.search(r"\b(?:дебетов\w*|дебетк\w*|debit)\b", card_context, re.I)
-    if debit or tag not in active_tags or effect not in {"purchase", "repayment"}:
+    if (
+        parsed.get("needs_review") or debit or tag not in active_tags
+        or effect not in {"purchase", "repayment"}
+    ):
         parsed["card_tag"] = None
         parsed["card_effect"] = None
         parsed["needs_review"] = True
