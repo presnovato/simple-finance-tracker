@@ -29,7 +29,8 @@ from finance_bot.config import (
 )
 from finance_bot.core.debts import (may_contain_debt_intent,
                                     parse_debt_intent_response)
-from finance_bot.core.parsing import (FALLBACK, parse_llm_response,
+from finance_bot.core.parsing import (FALLBACK, _decode_json, _unwrap,
+                                      parse_llm_response,
                                       parse_llm_response_many)
 
 logger = logging.getLogger(__name__)
@@ -195,10 +196,12 @@ def build_extract_many_prompt(today: date, cards: list[dict] | None = None) -> s
 
 CORRECT_PROMPT = """Ты правишь запись финансовой операции по указанию пользователя.
 Текущая запись (JSON): {record}
+Заметка этой операции (только контекст, не изменять): «{note}»
 Текст предыдущего сообщения бота или исходный контекст: «{context}»
 Указание пользователя: «{instruction}»
 Верни СТРОГО один JSON-объект той же структуры со ВСЕМИ полями
-(и изменёнными, и оставшимися как были), без пояснений."""
+(и изменёнными, и оставшимися как были), без пояснений. Поле note должно
+остаться без изменений; используй заметку только при разборе указания."""
 
 
 def build_debt_intent_prompt(today: date) -> str:
@@ -311,27 +314,64 @@ async def _active_cards_for_prompt() -> list[dict]:
     return [
         {"tag": debt["card_tag"], "creditor": debt["creditor"]}
         for debt in debts
-        if debt.get("kind") == "credit_card" and debt.get("card_tag")
+        if debt.get("kind") == "credit_card"
+        and debt.get("status") == "active"
+        and debt.get("card_tag")
     ]
+
+
+def _validate_card_classification(
+    parsed: dict, cards: list[dict], card_context: str = ""
+) -> dict:
+    """Only an active, exact card tag can authorize a credit-card effect."""
+    tag = parsed.get("card_tag")
+    effect = parsed.get("card_effect")
+    mentions_card = any(word in card_context.casefold() for word in ("карт", "card"))
+    if tag is None and effect is None:
+        if parsed.get("account") == "карта" or mentions_card:
+            parsed["needs_review"] = True
+        return parsed
+
+    from finance_bot.core.credit_cards import normalize_card_tag
+
+    active_tags = set()
+    for card in cards:
+        raw_tag = card.get("tag") or card.get("card_tag")
+        if raw_tag:
+            try:
+                active_tags.add(normalize_card_tag(str(raw_tag)))
+            except ValueError:
+                continue
+    if tag not in active_tags or effect not in {"purchase", "repayment"}:
+        parsed["card_tag"] = None
+        parsed["card_effect"] = None
+        parsed["needs_review"] = True
+    return parsed
 
 
 async def _extract(user_content, today: date, plugins: list | None = None) -> dict:
     """Primary → fallback; сбой разбора → FALLBACK, недоступность → исключение."""
     if not is_available():
         return dict(FALLBACK, date=today)
-    prompt = build_extract_prompt(today, await _active_cards_for_prompt())
+    cards = await _active_cards_for_prompt()
+    prompt = build_extract_prompt(today, cards)
     raw, reasons = await _try_models(prompt, user_content, plugins)
     if raw is None:
         if reasons:
             raise _pick_reason(reasons)
         return dict(FALLBACK, date=today)
-    return parse_llm_response(raw, default_date=today)
+    return _validate_card_classification(
+        parse_llm_response(raw, default_date=today),
+        cards,
+        user_content if isinstance(user_content, str) else "",
+    )
 
 
 async def _extract_many(user_content, today: date) -> list[dict]:
     if not is_available():
         return []
-    prompt = build_extract_many_prompt(today, await _active_cards_for_prompt())
+    cards = await _active_cards_for_prompt()
+    prompt = build_extract_many_prompt(today, cards)
     reasons: list[LLMUnavailable] = []
     responded = False
     for model in (PRIMARY_MODEL, FALLBACK_MODEL):
@@ -345,7 +385,12 @@ async def _extract_many(user_content, today: date) -> list[dict]:
             logger.exception("Мульти-разбор через %s не удался", model)
             continue
         responded = True
-        parsed = parse_llm_response_many(raw, default_date=today)
+        parsed = [
+            _validate_card_classification(
+                operation, cards, user_content if isinstance(user_content, str) else ""
+            )
+            for operation in parse_llm_response_many(raw, default_date=today)
+        ]
         if parsed:
             return parsed
     if not responded and reasons:
@@ -394,7 +439,8 @@ async def extract_many_from_pdf(
         return []
     uri = f"data:application/pdf;base64,{base64.b64encode(data).decode()}"
     content = [{"type": "file", "file": {"filename": filename, "file_data": uri}}]
-    prompt = build_extract_many_prompt(today, await _active_cards_for_prompt())
+    cards = await _active_cards_for_prompt()
+    prompt = build_extract_many_prompt(today, cards)
     reasons: list[LLMUnavailable] = []
     responded = False
     for model in (PRIMARY_MODEL, FALLBACK_MODEL):
@@ -412,7 +458,10 @@ async def extract_many_from_pdf(
             logger.exception("Мульти-разбор PDF через %s не удался", model)
             continue
         responded = True
-        parsed = parse_llm_response_many(raw, default_date=today)
+        parsed = [
+            _validate_card_classification(operation, cards)
+            for operation in parse_llm_response_many(raw, default_date=today)
+        ]
         if parsed:
             return parsed
     if not responded and reasons:
@@ -425,7 +474,8 @@ async def extract_from_pdf(data: bytes, filename: str, today: date) -> dict:
         return dict(FALLBACK, date=today)
     uri = f"data:application/pdf;base64,{base64.b64encode(data).decode()}"
     content = [{"type": "file", "file": {"filename": filename, "file_data": uri}}]
-    prompt = build_extract_prompt(today, await _active_cards_for_prompt())
+    cards = await _active_cards_for_prompt()
+    prompt = build_extract_prompt(today, cards)
     # mistral-ocr рендерит PDF для модели; native был нужен только Gemini
     reasons: list[LLMUnavailable] = []
     for model, engine in ((PRIMARY_MODEL, "mistral-ocr"),
@@ -440,7 +490,9 @@ async def extract_from_pdf(data: bytes, filename: str, today: date) -> dict:
         except Exception:
             logger.exception("PDF через %s/%s не разобрался", model, engine)
             continue
-        return parse_llm_response(raw, default_date=today)
+        return _validate_card_classification(
+            parse_llm_response(raw, default_date=today), cards
+        )
     if reasons:
         raise _pick_reason(reasons)
     return dict(FALLBACK, date=today)
@@ -457,8 +509,10 @@ async def correct_operation(
     serializable = {k: (str(v) if k == "amount" else
                         v.isoformat() if hasattr(v, "isoformat") else v)
                     for k, v in record.items()}
+    note = record.get("note")
     prompt = CORRECT_PROMPT.format(
         record=json.dumps(serializable, ensure_ascii=False),
+        note=(str(note) if note else "нет")[:1000],
         context=(context or "нет")[:4000],
         instruction=instruction,
     )
@@ -473,7 +527,24 @@ async def correct_operation(
         except Exception:
             logger.exception("Правка через %s не удалась", model)
             continue
-        return parse_llm_response(raw, default_date=today)
+        corrected = parse_llm_response(raw, default_date=today)
+        try:
+            returned_fields = _unwrap(_decode_json(raw))
+        except ValueError:
+            returned_fields = {}
+        if isinstance(returned_fields, dict):
+            for field in (
+                "date", "type", "amount", "category", "comment", "account",
+                "transfer_direction", "card_tag", "card_effect", "needs_review",
+            ):
+                previous_field = "op_date" if field == "date" else field
+                if field not in returned_fields and previous_field in record:
+                    corrected[field] = record[previous_field]
+        corrected = _validate_card_classification(
+            corrected, await _active_cards_for_prompt(), instruction
+        )
+        corrected["note"] = note
+        return corrected
     if reasons:
         raise _pick_reason(reasons)
     return dict(FALLBACK, date=today)

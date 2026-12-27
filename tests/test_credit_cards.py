@@ -365,6 +365,18 @@ async def test_parsed_card_posts_on_its_date_and_replay_stays_silent(sqlite_data
     assert len(await queries.list_operations()) == 1
 
 
+async def test_closed_credit_card_is_not_a_recognition_target(sqlite_database):
+    card = await queries.insert_debt(
+        creditor="Альфа", principal=Decimal("1000"), rate=None, min_payment=None,
+        priority=None, due_date=None, kind="credit_card", card_tag="альфа",
+    )
+    assert await queries.find_credit_card("альфа") is not None
+
+    await queries.patch_debt(card["id"], {"status": "closed"})
+
+    assert await queries.find_credit_card("альфа") is None
+
+
 async def test_card_balance_adjustment_may_exceed_principal(sqlite_database):
     await balance_service.set_anchor(Decimal("5000"), date(2026, 11, 1))
     card = await queries.insert_debt(

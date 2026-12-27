@@ -87,7 +87,7 @@ async def test_extract_copies_parsed_card_effect(monkeypatch):
     captured = {}
 
     async def fake_cards():
-        return [{"tag": "альфа", "creditor": "Альфа-Банк"}]
+        return [{"tag": "альфа", "creditor": "Альфа-Банк", "status": "active"}]
 
     async def fake_call(model, messages, plugins=None):
         captured["prompt"] = messages[0]["content"]
@@ -104,6 +104,128 @@ async def test_extract_copies_parsed_card_effect(monkeypatch):
     assert parsed["card_effect"] == "purchase"
     assert parsed["card_tag"] == "альфа"
     assert parsed["date"] == date(2026, 7, 20)
+
+
+async def test_extract_rejects_unknown_or_incomplete_card_classification(monkeypatch):
+    async def fake_cards():
+        return [{"tag": "альфа", "creditor": "Альфа-Банк", "status": "active"}]
+
+    answers = iter([
+        '{"type":"расход","amount":100,"account":"карта",'
+        '"card_tag":"неизвестная","card_effect":"purchase"}',
+        '{"type":"расход","amount":100}',
+    ])
+
+    async def fake_call(*_args, **_kwargs):
+        return next(answers)
+
+    monkeypatch.setattr(llm, "OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(llm, "_active_cards_for_prompt", fake_cards)
+    monkeypatch.setattr(llm, "_call", fake_call)
+
+    unknown = await llm.extract_from_text("покупка неизвестной картой 100", date(2026, 7, 21))
+    generic = await llm.extract_from_text("покупка картой 100", date(2026, 7, 21))
+
+    for parsed in (unknown, generic):
+        assert parsed["card_tag"] is None
+        assert parsed["card_effect"] is None
+        assert parsed["needs_review"] is True
+
+
+async def test_correction_uses_and_preserves_selected_operation_note(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(llm, "OPENROUTER_API_KEY", "test-key")
+
+    async def fake_call(_model, messages, plugins=None):
+        captured["prompt"] = messages[0]["content"]
+        return (
+            '{"amount":540,"comment":"магазин",'
+            '"note":"модель заменила заметку"}'
+        )
+
+    monkeypatch.setattr(llm, "_call", fake_call)
+    corrected = await llm.correct_operation(
+        {
+            "id": 7, "op_date": date(2026, 7, 20), "type": "расход",
+            "amount": 450, "category": "Еда дома", "comment": "булочная",
+            "account": "нал", "transfer_direction": None, "note": "вернуть сдачу",
+        },
+        "измени сумму на 540",
+        date(2026, 7, 21),
+    )
+
+    assert "Заметка этой операции (только контекст, не изменять)" in captured["prompt"]
+    assert "вернуть сдачу" in captured["prompt"]
+    assert corrected["amount"].as_tuple().exponent == 0
+    assert corrected["date"] == date(2026, 7, 20)
+    assert corrected["type"] == "расход"
+    assert corrected["category"] == "Еда дома"
+    assert corrected["account"] == "нал"
+    assert corrected["note"] == "вернуть сдачу"
+
+
+def test_s21_anonymized_eval_fixtures_have_expected_deterministic_card_outcomes():
+    from pathlib import Path
+
+    cases = [
+        json.loads(line)
+        for line in Path("evals/S21/cases.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert len(cases) == 20
+    assert {case["group"] for case in cases} == {
+        "debit", "credit", "repayment", "unclear", "archived"
+    }
+    assert all(sum(case["group"] == group for case in cases) >= 2 for group in {
+        "debit", "credit", "repayment", "unclear", "archived"
+    })
+    for case in cases:
+        parsed = parse_llm_response(
+            json.dumps(case["model_output"], ensure_ascii=False), date(2026, 7, 21)
+        )
+        parsed = llm._validate_card_classification(
+            parsed, case["active_cards"]
+        )
+        assert parsed["card_tag"] == case["expected"]["card_tag"], case["id"]
+        assert parsed["card_effect"] == case["expected"]["card_effect"], case["id"]
+        assert parsed["needs_review"] is case["expected"]["needs_review"], case["id"]
+
+
+async def test_s21_note_eval_fixtures_preserve_each_selected_note(monkeypatch):
+    from pathlib import Path
+
+    cases = [
+        json.loads(line)
+        for line in Path("evals/S21/correction-notes.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert len(cases) == 10
+    monkeypatch.setattr(llm, "OPENROUTER_API_KEY", "test-key")
+
+    async def fake_cards():
+        return []
+
+    async def fake_call(_model, messages, plugins=None):
+        assert "Заметка этой операции (только контекст, не изменять)" in messages[0]["content"]
+        return '{"amount":540,"comment":"изменённый комментарий","note":"model changed this"}'
+
+    monkeypatch.setattr(llm, "_active_cards_for_prompt", fake_cards)
+    monkeypatch.setattr(llm, "_call", fake_call)
+    for case in cases:
+        corrected = await llm.correct_operation(
+            {
+                "op_date": date(2026, 7, 20), "type": "расход", "amount": 100,
+                "category": "Еда дома", "account": "карта",
+                "note": case["operation_note"],
+            },
+            case["instruction"],
+            date(2026, 7, 21),
+        )
+        assert corrected["note"] == case["expected_note"], case["id"]
+        assert corrected["date"] == date(2026, 7, 20), case["id"]
+        assert corrected["type"] == "расход", case["id"]
+        assert corrected["category"] == "Еда дома", case["id"]
+        assert corrected["account"] == "карта", case["id"]
 
 
 async def test_text_extraction_without_key_does_not_call_network(monkeypatch):
