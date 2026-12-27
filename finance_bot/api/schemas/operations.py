@@ -14,6 +14,10 @@ from ._common import ValidationError, _payload, _required_text, _text, iso_date,
 TRANSFER_DIRECTIONS = {"in", "out", "self"}
 
 
+class CategoryConflict(ValidationError):
+    """Сохранённая категория несовместима с новым типом операции."""
+
+
 def transfer_direction(value: object) -> str | None:
     if value in (None, ""):
         return None
@@ -67,6 +71,8 @@ def operation_patch(payload: object, current: dict) -> dict:
             category = result.get("category", current.get("category"))
             allowed = EXPENSE_CATEGORIES if final_type == "расход" else INCOME_CATEGORIES
             if category is not None and category not in allowed:
+                if "category" not in payload:
+                    raise CategoryConflict("Сохранённая категория не подходит новому типу операции")
                 raise ValidationError("категория не подходит типу операции")
         if "type" in payload or "transfer_direction" in result:
             result["transfer_direction"] = None

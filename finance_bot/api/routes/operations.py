@@ -157,6 +157,8 @@ async def patch_operation(request: web.Request) -> web.Response:
             return _error("корректировку можно только отменить", 409)
         payload = await request.json()
         fields = schemas.operation_patch(payload, current)
+    except schemas.CategoryConflict as exc:
+        return _error(str(exc), 409)
     except (ValueError, schemas.ValidationError) as exc:
         return _error(str(exc))
     except (web.HTTPBadRequest, TypeError):

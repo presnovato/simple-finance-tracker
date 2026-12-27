@@ -40,6 +40,7 @@ from .debts import (
     debt_payment,
 )
 from .operations import (
+    CategoryConflict,
     operation_create,
     operation_patch,
     transfer_direction,
@@ -80,6 +81,7 @@ __all__ = [
     "nonnegative_money",
     "operation_create",
     "operation_json",
+    "CategoryConflict",
     "operation_patch",
     "personal_debt_create",
     "personal_debt_patch",

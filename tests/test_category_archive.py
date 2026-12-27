@@ -198,9 +198,15 @@ class AllowAuthenticator:
 async def test_repeated_other_income_edit_keeps_operation_id(sqlite_database):
     op_id = await _expense("2000", "Услуги", type_="доход")
     async with TestClient(TestServer(create_app(AllowAuthenticator()))) as client:
+        url = f"/api/operations/{op_id}"
+        conflict = await client.patch(url, json={"type": "расход"})
+        assert conflict.status == 409
+        invalid = await client.patch(url, json={"type": "расход", "category": "Услуги"})
+        assert invalid.status == 400
+        assert (await queries.get_operation(op_id))["type"] == "доход"
         for kind in ("доход", "доход", "расход", "доход"):
             response = await client.patch(
-                f"/api/operations/{op_id}", json={"type": kind, "category": "Прочее"},
+                url, json={"type": kind, "category": "Прочее"},
             )
             assert response.status == 200
             row = await response.json()
