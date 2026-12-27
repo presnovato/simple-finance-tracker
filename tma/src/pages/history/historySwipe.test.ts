@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { historySwipeDirection } from './historySwipe'
+import { finishHistorySwipe, historySwipeDirection } from './historySwipe'
 
 describe('historySwipeDirection', () => {
   it('recognizes deliberate horizontal swipes in either direction', () => {
@@ -13,4 +13,15 @@ describe('historySwipeDirection', () => {
     expect(historySwipeDirection(100, 100, 180, 180)).toBeNull()
     expect(historySwipeDirection(100, 100, 155, 100)).toBeNull()
   })
+})
+
+it('requires the same pointer and active row at both ends of a swipe', () => {
+  const start = { id: 5, row: 12, x: 10, y: 10 }
+  const event = { pointerId: 5, clientX: 110, clientY: 12 }
+  const row = { id: 12, deleted_at: null }
+  expect(finishHistorySwipe(start, event, row)).toBe('right')
+  expect(finishHistorySwipe(start, event, { ...row, id: 13 })).toBeNull()
+  expect(finishHistorySwipe(start, event, { ...row, deleted_at: '2026-12-27' })).toBeNull()
+  expect(finishHistorySwipe(start, { ...event, pointerId: 6 }, row)).toBeNull()
+  expect(finishHistorySwipe(null, event, row)).toBeNull()
 })

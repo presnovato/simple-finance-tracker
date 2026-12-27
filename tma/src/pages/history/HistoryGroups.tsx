@@ -4,7 +4,7 @@ import { TKCell, TKEmptyState, TKListGroup, TKSpinner } from 'tg-mini-app-uikit'
 import { formatDay, formatMoney } from '../../format'
 import type { Operation } from '../../types'
 import { calculateDayTotals, compareOperations, formatDayNet } from './historyHelpers'
-import { historySwipeDirection } from './historySwipe'
+import { finishHistorySwipe, type SwipeStart } from './historySwipe'
 
 const EXPENSE = '#ff7f8e'
 const INCOME = '#77e6b6'
@@ -28,8 +28,8 @@ export function HistoryGroups({
   onDelete: (operation: Operation) => void
   sentinelRef: RefObject<HTMLDivElement | null>
 }) {
-  const pointerStart = useRef<{ id: number; x: number; y: number } | null>(null)
-  const suppressClick = useRef(false)
+  const pointerStart = useRef<SwipeStart | null>(null)
+  const suppressClick = useRef<number | null>(null)
   const groups = new Map<string, Operation[]>()
   for (const item of [...items].sort(compareOperations)) {
     groups.set(item.op_date, [...(groups.get(item.op_date) || []), item])
@@ -70,24 +70,23 @@ export function HistoryGroups({
                     key={operation.id}
                     className="operation-swipe"
                     onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
-                      if (event.button !== 0) return
-                      pointerStart.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
-                      suppressClick.current = false
+                      pointerStart.current = null
+                      if (event.button !== 0 || operation.deleted_at) return
+                      pointerStart.current = { id: event.pointerId, row: operation.id, x: event.clientX, y: event.clientY }
+                      suppressClick.current = null
                     }}
                     onPointerUp={(event: PointerEvent<HTMLDivElement>) => {
-                      const start = pointerStart.current
+                      const direction = finishHistorySwipe(pointerStart.current, event, operation)
                       pointerStart.current = null
-                      if (!start || start.id !== event.pointerId) return
-                      const direction = historySwipeDirection(start.x, start.y, event.clientX, event.clientY)
                       if (!direction) return
-                      suppressClick.current = true
+                      suppressClick.current = operation.id
                       if (direction === 'left' && operation.needs_review) onConfirm(operation)
                       if (direction === 'right') onDelete(operation)
                     }}
                     onPointerCancel={() => { pointerStart.current = null }}
                     onClickCapture={(event) => {
-                      if (!suppressClick.current) return
-                      suppressClick.current = false
+                      if (event.detail === 0 || suppressClick.current !== operation.id) return
+                      suppressClick.current = null
                       event.preventDefault()
                       event.stopPropagation()
                     }}
