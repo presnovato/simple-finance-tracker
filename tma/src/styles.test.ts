@@ -12,7 +12,7 @@ describe('mobile action and sheet layout', () => {
 
   it('keeps sheet content scrollable above the safe area and gives form fields a visible focus target', () => {
     expect(styles).toMatch(/\.sheet\s*\{[^}]*max-height:\s*calc\(94dvh[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;[^}]*safe-area-inset-bottom/s)
-    expect(styles).toContain('.app-shell :is(.history-editor-form, .debt-form, .crypto-form, .subscription-form, .budget-settings-form) :is(input, textarea, select) { min-height: 48px; padding: 12px; border: 1px solid #3a4352;')
-    expect(styles).toContain('.app-shell :is(.history-editor-form, .debt-form, .crypto-form, .subscription-form, .budget-settings-form) :is(input, textarea, select):focus-visible { outline: 2px solid var(--green);')
+    expect(styles).toMatch(/div:has\(> :is\(input[^{}]+textarea\)\)\s*\{[^}]*outline: 1px solid/)
+    expect(styles).toMatch(/div:has\(> :is\(input, textarea\)\):focus-within\s*\{[^}]*outline: 2px solid/)
   })
 })

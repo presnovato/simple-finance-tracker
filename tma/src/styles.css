@@ -337,8 +337,15 @@ button { color: inherit; }
 .editor-form label span { display: block; margin: 0 0 6px 2px; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
 .editor-form input, .editor-form select, .editor-form textarea { width: 100%; padding: 12px; border: 1px solid #323846; border-radius: 12px; outline: 0; background: #0f1218; color: #fff; }
 .editor-form input:focus, .editor-form select:focus, .editor-form textarea:focus { border-color: rgba(119,230,182,.7); }
-.app-shell :is(.history-editor-form, .debt-form, .crypto-form, .subscription-form, .budget-settings-form) :is(input, textarea, select) { min-height: 48px; padding: 12px; border: 1px solid #3a4352; border-radius: 12px; background: #10141b; color: #f5f7fb; font-size: 16px; }
-.app-shell :is(.history-editor-form, .debt-form, .crypto-form, .subscription-form, .budget-settings-form) :is(input, textarea, select):focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+[aria-modal="true"] div:has(> :is(input:not([type="hidden"], [type="checkbox"], [type="radio"]), textarea)) {
+  --tk-surface: #10141b;
+  outline: 1px solid #596777;
+  outline-offset: -1px;
+}
+[aria-modal="true"] div:has(> :is(input, textarea)):focus-within {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+}
 .editor-form select:disabled { opacity: .4; }
 .primary-button, .danger-button { min-height: 46px; border-radius: 13px; font-weight: 700; }
 .primary-button { border: 0; background: var(--green); color: #09241a; }
