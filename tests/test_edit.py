@@ -26,7 +26,8 @@ async def test_reply_to_uncertain_capture_uses_saved_pending_context(monkeypatch
         return {
             "source": "бот-текст",
             "context": "исходный текст",
-            "draft": {"amount": None, "type": "расход"},
+            "draft": {"amount": None, "type": "расход",
+                      "card_tag": "альфа", "card_effect": "purchase"},
         }
 
     async def correct_operation(*args, **kwargs):
@@ -36,6 +37,7 @@ async def test_reply_to_uncertain_capture_uses_saved_pending_context(monkeypatch
             "type": "расход",
             "category": "Прочее",
             "comment": "Плати по миру",
+            "card_tag": None, "card_effect": None,
         }
 
     async def save_and_confirm(*args, **kwargs):
@@ -54,6 +56,8 @@ async def test_reply_to_uncertain_capture_uses_saved_pending_context(monkeypatch
 
     assert calls["correction"][1]["context"] == "исходный текст"
     assert calls["save"][0][2] == "бот-текст"
+    assert calls["save"][0][1]["card_effect"] is None
+    assert calls["save"][0][1]["card_tag"] is None
     assert calls["deleted"] is True
 
 

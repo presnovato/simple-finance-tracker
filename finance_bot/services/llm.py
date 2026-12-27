@@ -8,6 +8,7 @@ PNG/фото — data-URI base64 без плагина.
 import base64
 import json
 import logging
+import re
 from datetime import date
 
 import httpx
@@ -326,7 +327,7 @@ def _validate_card_classification(
     """Only an active, exact card tag can authorize a credit-card effect."""
     tag = parsed.get("card_tag")
     effect = parsed.get("card_effect")
-    mentions_card = any(word in card_context.casefold() for word in ("карт", "card"))
+    mentions_card = re.search(r"\b(?:карт(?:а|ы|у|е|ой|ою|ами|ах)?|card)\b", card_context, re.I)
     if tag is None and effect is None:
         if parsed.get("account") == "карта" or mentions_card:
             parsed["needs_review"] = True
@@ -342,7 +343,8 @@ def _validate_card_classification(
                 active_tags.add(normalize_card_tag(str(raw_tag)))
             except ValueError:
                 continue
-    if tag not in active_tags or effect not in {"purchase", "repayment"}:
+    debit = re.search(r"\b(?:дебетов\w*|дебетк\w*|debit)\b", card_context, re.I)
+    if debit or tag not in active_tags or effect not in {"purchase", "repayment"}:
         parsed["card_tag"] = None
         parsed["card_effect"] = None
         parsed["needs_review"] = True
@@ -527,19 +529,23 @@ async def correct_operation(
         except Exception:
             logger.exception("Правка через %s не удалась", model)
             continue
-        corrected = parse_llm_response(raw, default_date=today)
         try:
             returned_fields = _unwrap(_decode_json(raw))
         except ValueError:
-            returned_fields = {}
-        if isinstance(returned_fields, dict):
-            for field in (
-                "date", "type", "amount", "category", "comment", "account",
-                "transfer_direction", "card_tag", "card_effect", "needs_review",
-            ):
-                previous_field = "op_date" if field == "date" else field
-                if field not in returned_fields and previous_field in record:
-                    corrected[field] = record[previous_field]
+            continue
+        fields = (
+            "date", "type", "amount", "category", "comment", "account",
+            "transfer_direction", "card_tag", "card_effect",
+        )
+        if not isinstance(returned_fields, dict) or not any(k in returned_fields for k in fields):
+            continue
+        corrected = parse_llm_response(raw, default_date=today)
+        if corrected.get("intent") != "operation":
+            continue
+        for field in (*fields, "needs_review"):
+            previous = "op_date" if field == "date" and "op_date" in record else field
+            if field not in returned_fields and previous in record:
+                corrected[field] = record[previous]
         corrected = _validate_card_classification(
             corrected, await _active_cards_for_prompt(), instruction
         )

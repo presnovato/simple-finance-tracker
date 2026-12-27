@@ -378,3 +378,23 @@ async def test_check_models_available_ignores_network_failure(monkeypatch):
         assert await llm.check_models_available(FakeBot()) == []
     finally:
         await client.aclose()
+
+@pytest.mark.parametrize("raw", ["мусор", "{}", '{"note":"новая"}'])
+async def test_invalid_correction_never_confirms_draft(monkeypatch, raw):
+    async def fake_call(*args):
+        return raw
+
+    monkeypatch.setattr(llm, "OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(llm, "_call", fake_call)
+    draft = dict(amount=750, type="расход", card_tag="альфа", card_effect="purchase")
+    result = await llm.correct_operation(draft, "измени сумму", date(2026, 7, 21))
+    assert result["amount"] is None
+    assert result.get("card_effect") is None
+
+
+def test_active_tag_cannot_override_explicit_debit():
+    result = llm._validate_card_classification(
+        dict(card_tag="альфа", card_effect="purchase", needs_review=False),
+        [{"tag": "альфа"}], "магазин 1200 дебетовой картой Альфа",
+    )
+    assert result == dict(card_tag=None, card_effect=None, needs_review=True)
