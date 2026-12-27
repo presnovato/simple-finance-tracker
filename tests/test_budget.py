@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -102,6 +102,33 @@ async def test_budget_counts_only_selected_active_expenses(sqlite_database):
         "Еда дома": Decimal("100.00"),
         "Прочее": Decimal("0.00"),
     }
+
+
+async def test_budget_daily_points_use_cumulative_rounded_plan_and_categories(
+    sqlite_database,
+):
+    week_start = date(2026, 12, 28)
+    await budget_service.save_settings(
+        Decimal("1000"),
+        [{"category": "Еда дома", "limit": Decimal("700")}],
+        today=week_start,
+    )
+    await _expense("100", op_date=week_start + timedelta(days=1), category="Еда дома")
+    await _expense("50", op_date=week_start + timedelta(days=1), category="Транспорт")
+    await _expense("25", op_date=week_start + timedelta(days=1), type_="перевод")
+
+    report = await budget_service.get_budget(week_start, today=week_start)
+    second, last = report["daily"][1], report["daily"][6]
+
+    assert second == {
+        "date": date(2026, 12, 29),
+        "spent": Decimal("100.00"),
+        "plan": Decimal("285.71"),
+        "difference": Decimal("-185.71"),
+        "categories": [{"category": "Еда дома", "spent": Decimal("100.00")}],
+    }
+    assert last["date"] == date(2027, 1, 3)
+    assert last["plan"] == Decimal("1000.00")
 
 
 async def test_budget_reports_expenses_outside_selected_categories(
@@ -374,6 +401,11 @@ async def test_budget_api_exposes_outside_spending(sqlite_database, monkeypatch)
         assert payload["outside_spent"] == "400.00"
         assert payload["overall"]["spent"] == "1000.00"
         assert payload["overall"]["remaining"] == "4000.00"
+        point = next(item for item in payload["daily"] if item["date"] == today.isoformat())
+        assert point["spent"] == "1000.00"
+        assert point["plan"] == "2142.86"
+        assert point["difference"] == "-1142.86"
+        assert point["categories"] == [{"category": "Еда дома", "spent": "1000.00"}]
     finally:
         await client.close()
 

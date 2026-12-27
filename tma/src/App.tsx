@@ -36,6 +36,8 @@ function initialHistoryPreset(): HistoryPreset {
 export default function App() {
   const [tab, setTab] = useState<Tab>(initialTab)
   const [historyPreset, setHistoryPreset] = useState<HistoryPreset>(initialHistoryPreset)
+  const [budgetWeekStart, setBudgetWeekStart] = useState<string | null>(null)
+  const [historyReturnWeek, setHistoryReturnWeek] = useState<string | null>(null)
   const [presetVersion, setPresetVersion] = useState(0)
   const [cryptoVisible, setCryptoVisible] = useState(() => isCryptoOverviewVisible())
   const [upcomingFocus, setUpcomingFocus] = useState<UpcomingFocus | null>(null)
@@ -66,7 +68,10 @@ export default function App() {
     if (next === 'crypto' && !cryptoVisible) return
     haptic()
     if (next !== 'history') setPendingCreateTab(null)
-    if (tab === 'history' && next !== tab) setHistoryPreset({})
+    if (tab === 'history' && next !== tab) {
+      setHistoryPreset({})
+      setHistoryReturnWeek(null)
+    }
     setUpcomingFocus(null)
     setTab(next)
   }
@@ -97,9 +102,25 @@ export default function App() {
   }
 
   const openHistory = (preset: HistoryPreset) => {
+    setHistoryReturnWeek(null)
     setHistoryPreset(preset)
     setPresetVersion((value) => value + 1)
     selectTab('history')
+  }
+
+  const openBudgetHistory = (preset: HistoryPreset, weekStart: string) => {
+    setBudgetWeekStart(weekStart)
+    setHistoryReturnWeek(weekStart)
+    setHistoryPreset(preset)
+    setPresetVersion((value) => value + 1)
+    setTab('history')
+  }
+
+  const returnToBudget = () => {
+    if (!historyReturnWeek) return
+    setBudgetWeekStart(historyReturnWeek)
+    setHistoryReturnWeek(null)
+    setTab('overview')
   }
 
   return (
@@ -111,6 +132,9 @@ export default function App() {
               onRestoreCrypto={cryptoVisible ? undefined : setCryptoVisible}
               openHistory={openHistory}
               openUpcoming={openUpcoming}
+              budgetWeekStart={budgetWeekStart}
+              onBudgetWeekChange={setBudgetWeekStart}
+              onBudgetDrilldown={openBudgetHistory}
             />
           )}
           {tab === 'history' && (
@@ -120,6 +144,7 @@ export default function App() {
               createRequest={createRequest}
               pendingCreate={pendingCreateTab === 'history'}
               onPendingCreateHandled={clearPendingCreate}
+              onReturnToBudget={historyReturnWeek ? returnToBudget : undefined}
             />
           )}
           {tab === 'debts' && <DebtsPage focus={upcomingFocus} createRequest={createRequest} createKind={debtCreateKind} />}

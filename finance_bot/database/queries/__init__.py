@@ -30,6 +30,7 @@ from .budget import (
     save_weekly_budget_settings,
     weekly_budget_neighbor_starts,
     weekly_budget_spent,
+    weekly_budget_daily_spent,
 )
 from .cards import card_annotations, find_credit_card, post_card_operation
 from .crypto import (
@@ -230,4 +231,5 @@ __all__ = [
     "upsert_balance_snapshot",
     "weekly_budget_neighbor_starts",
     "weekly_budget_spent",
+    "weekly_budget_daily_spent",
 ]

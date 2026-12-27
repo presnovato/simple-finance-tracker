@@ -135,6 +135,14 @@ export interface BudgetOverall {
   status: BudgetStatus
 }
 
+export interface BudgetDailyPoint {
+  date: string
+  spent: string
+  plan: string
+  difference: string
+  categories: Array<{ category: string | null; spent: string }>
+}
+
 export interface BudgetResponse {
   configured: boolean
   week_start: string
@@ -144,6 +152,7 @@ export interface BudgetResponse {
   category_limits_total?: string
   overall?: BudgetOverall | null
   categories?: BudgetCategory[]
+  daily?: BudgetDailyPoint[]
   previous_week_start: string | null
   next_week_start: string | null
 }
@@ -158,6 +167,8 @@ export interface HistoryPreset {
   date_from?: string
   date_to?: string
   category?: string
+  category_null?: boolean
+  type?: OperationType
   needs_review?: boolean
 }
 

@@ -203,6 +203,40 @@ async def weekly_budget_spent(
     }
 
 
+async def weekly_budget_daily_spent(
+    start: date, end: date, categories: list[str]
+) -> list[dict]:
+    category_clause = ""
+    category_args: list[object] = []
+    if categories:
+        placeholders = ", ".join("?" for _ in categories)
+        category_clause = f"AND category IN ({placeholders})"
+        category_args.extend(categories)
+    rows = await get_pool().fetch(
+        f"""
+        SELECT op_date, category, coalesce(sum(amount), 0) AS spent
+        FROM operations
+        WHERE type = 'расход'
+          AND deleted_at IS NULL
+          AND op_date BETWEEN ? AND ?
+          {category_clause}
+        GROUP BY op_date, category
+        ORDER BY op_date, category
+        """,
+        start.isoformat(),
+        end.isoformat(),
+        *category_args,
+    )
+    return [
+        {
+            "date": date.fromisoformat(row["op_date"]),
+            "category": row["category"],
+            "spent": _row(row)["spent"],
+        }
+        for row in rows
+    ]
+
+
 async def weekly_budget_neighbor_starts(
     week_start: date, current_week_start: date
 ) -> tuple[date | None, date | None]:

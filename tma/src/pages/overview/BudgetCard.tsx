@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { TKButton, TKCard, TKIcon, TKIconButton, TKProgress } from 'tg-mini-app-uikit'
 
 import { formatDay, formatMoney } from '../../format'
-import type { BudgetResponse } from '../../types'
+import type { BudgetResponse, HistoryPreset } from '../../types'
 import {
   budgetRemainingLabel,
   budgetStatusColor,
@@ -13,14 +13,21 @@ import {
 export function BudgetCard({
   budget,
   onConfigure,
+  onSelectWeek,
+  onOpenHistory,
 }: {
   budget: BudgetResponse
   onConfigure: () => void
+  onSelectWeek: (weekStart: string) => void
+  onOpenHistory: (preset: HistoryPreset) => void
 }) {
   const overall = budget.overall
   const categories = budget.categories || []
   const [categoriesOpen, setCategoriesOpen] = useState(false)
+  const [openDay, setOpenDay] = useState('')
   const hasCategories = categories.length > 0
+  const previousWeekStart = budget.previous_week_start
+  const nextWeekStart = budget.next_week_start
   const outsideSpent = outsideSelectedSpent(budget)
   const outsideValue =
     outsideSpent !== null && Number(outsideSpent) > 0 ? outsideSpent : null
@@ -38,15 +45,23 @@ export function BudgetCard({
             {formatDay(budget.week_start)} — {formatDay(budget.week_end)}
           </span>
         </div>
-        {budget.is_current && budget.configured && (
-          <TKIconButton
-            size="md"
-            variant="surface"
-            icon="edit"
-            label="Настроить бюджет"
-            onClick={onConfigure}
-          />
-        )}
+        <div className="budget-heading-actions">
+          {previousWeekStart && (
+            <TKIconButton size="md" variant="surface" icon="chevronLeft" label="Предыдущая неделя" onClick={() => onSelectWeek(previousWeekStart)} />
+          )}
+          {nextWeekStart && (
+            <TKIconButton size="md" variant="surface" icon="chevronRight" label="Следующая неделя" onClick={() => onSelectWeek(nextWeekStart)} />
+          )}
+          {budget.is_current && budget.configured && (
+            <TKIconButton
+              size="md"
+              variant="surface"
+              icon="edit"
+              label="Настроить бюджет"
+              onClick={onConfigure}
+            />
+          )}
+        </div>
       </div>
 
       {!budget.configured ? (
@@ -155,6 +170,56 @@ export function BudgetCard({
                 </div>
               ))}
             </div>
+          )}
+
+          {budget.daily && (
+            <section className="budget-daily" aria-labelledby="budget-daily-title">
+              <h3 id="budget-daily-title">Расход по дням</h3>
+              <p>Накопленный расход и план к концу дня</p>
+              <div className="budget-daily-list">
+                {budget.daily.map((day) => {
+                  const isOpen = openDay === day.date
+                  const difference = Number(day.difference)
+                  return (
+                    <div className="budget-daily-item" key={day.date}>
+                      <button
+                        type="button"
+                        className="budget-daily-summary"
+                        aria-expanded={isOpen}
+                        onClick={() => setOpenDay(isOpen ? '' : day.date)}
+                      >
+                        <span className="budget-daily-date">{formatDay(day.date)}</span>
+                        <span className="budget-daily-values">
+                          <strong>{formatMoney(day.spent)}</strong>
+                          <span>из {formatMoney(day.plan)}</span>
+                          <span className={difference > 0 ? 'budget-daily-over' : 'budget-daily-under'}>
+                            {difference > 0 ? '+' : difference < 0 ? '−' : ''}{formatMoney(String(Math.abs(difference)))} {difference > 0 ? 'выше' : difference < 0 ? 'ниже' : 'по плану'}
+                          </span>
+                        </span>
+                      </button>
+                      {isOpen && (
+                        <div className="budget-daily-categories">
+                          {day.categories.length ? day.categories.map((item) => (
+                            <button
+                              type="button"
+                              key={item.category ?? 'uncategorized'}
+                              onClick={() => onOpenHistory({
+                                date: day.date,
+                                ...(item.category ? { category: item.category } : { category_null: true }),
+                                type: 'расход',
+                              })}
+                            >
+                              <span>{item.category || 'Без категории'}</span>
+                              <strong>{formatMoney(item.spent)}</strong>
+                            </button>
+                          )) : <span>Расходов выбранных категорий нет</span>}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
           )}
         </>
       )}
