@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 import logging
@@ -984,6 +985,31 @@ async def test_charge_subscription_matches_route_and_moves_money(
         assert await _idempotency_keys() == [
             "mcp:finance_charge_subscription:s13-charge-key1"
         ]
+
+
+async def test_rent_forecast_concurrent_charge_and_skip(sqlite_database, today, monkeypatch):
+    await _set_anchor("30000.00")
+    rent = await _seed_subscription(title="Аренда", amount="8000.00", category="Жильё")
+    path = f"/api/subscriptions/{rent['id']}/charge"
+    body = {"confirmed": True, "expected_next_charge": today.isoformat()}
+    async with _client() as first, _client() as second:
+        monkeypatch.setattr(upcoming_routes, "effective_today", lambda: date(2026, 9, 20))
+        forecast = await (await first.get("/api/upcoming")).json()
+        assert [(i["name"], i["amount"], i["date"]) for i in forecast["items"]] == [
+            ("Аренда", "8000.00", today.isoformat())
+        ]
+        assert (await (await first.get("/api/balance")).json())["amount"] == "30000.00"
+        responses = await asyncio.gather(first.post(path, json=body), second.post(path, json=body))
+        assert sorted(r.status for r in responses) == [200, 409]
+        saved = await next(r for r in responses if r.status == 200).json()
+        assert (await queries.get_operation(saved["operation_id"]))["category"] == "Жильё"
+        assert (await (await first.get("/api/balance")).json())["amount"] == "22000.00"
+        skipped = await first.post(path, json={
+            "confirmed": False, "expected_next_charge": "2026-10-21",
+        })
+        assert skipped.status == 200
+        assert (await queries.get_subscription(rent["id"]))["next_charge"] == date(2026, 11, 21)
+        assert (await (await first.get("/api/balance")).json())["amount"] == "22000.00"
 
 
 async def test_charge_rejects_stale_schedule_in_api_and_mcp(
