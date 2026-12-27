@@ -1408,10 +1408,11 @@ WRITE_TOOLS = [
     {
         "name": "finance_charge_subscription",
         "description": (
-            "Confirm or skip the next charge of a subscription by id. Requires "
-            "idempotency_key and confirmed (boolean). With confirmed true a "
-            "Подписки expense is created for op_date (or the subscription "
-            "next_charge date when omitted) and the cash balance changes, unless "
+            "Confirm or skip the scheduled charge by subscription id and its "
+            "expected_next_charge date. Requires idempotency_key, confirmed "
+            "(boolean), and expected_next_charge in YYYY-MM-DD format. With "
+            "confirmed true an expense is created in the subscription category "
+            "and the cash balance changes, unless "
             "such an expense for that subscription and date already exists; the "
             "next_charge date shifts forward in both cases. With confirmed false "
             "no expense is created and the next_charge date shifts forward. The "
@@ -1432,14 +1433,14 @@ WRITE_TOOLS = [
                     "type": "boolean",
                     "description": "Required. True records the charge expense; false skips it without an expense.",
                 },
-                "op_date": {
+                "expected_next_charge": {
                     "type": "string",
                     "format": "date",
-                    "description": "Charge date in YYYY-MM-DD format; defaults to the subscription next_charge date.",
+                    "description": "The next_charge date shown when the user chose to confirm or skip.",
                 },
                 "dry_run": _DRY_RUN_SCHEMA,
             },
-            "required": ["idempotency_key", "id", "confirmed"],
+            "required": ["idempotency_key", "id", "confirmed", "expected_next_charge"],
             "additionalProperties": False,
         },
         "annotations": {

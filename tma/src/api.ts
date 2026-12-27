@@ -134,10 +134,10 @@ export function cancelSubscription(id: number): Promise<Subscription> {
 }
 
 export function chargeSubscription(
-  id: number, confirmed: boolean, opDate?: string,
+  id: number, confirmed: boolean, expectedNextCharge: string,
 ): Promise<ChargeSubscriptionResponse> {
   return api<ChargeSubscriptionResponse>(`/api/subscriptions/${id}/charge`, {
-    method: 'POST', body: JSON.stringify({ confirmed, ...(opDate ? { op_date: opDate } : {}) }),
+    method: 'POST', body: JSON.stringify({ confirmed, expected_next_charge: expectedNextCharge }),
   })
 }
 

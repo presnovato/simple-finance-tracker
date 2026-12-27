@@ -427,7 +427,7 @@ async def _write_tool_result(name: str, arguments: dict, *, bot) -> dict:
         return await mcp_subscriptions.charge(
             subscription_id,
             confirmed=confirmed,
-            op_date=arguments.get("op_date"),
+            expected_next_charge=arguments.get("expected_next_charge"),
             idempotency_key=key,
             dry_run=dry_run,
             bot=bot,

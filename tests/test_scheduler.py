@@ -73,7 +73,7 @@ async def test_evening_message_contains_due_subscriptions_and_callbacks(monkeypa
     monkeypatch.setattr(scheduler.queries, "list_subscriptions", subscriptions)
 
     text, markup = await scheduler.build_evening_message()
-    assert "💳 Списались подписки?" in text
+    assert "💳 Платёж прошёл?" in text
     assert "Netflix — 899,00 ₽ (10.08)" in text
     assert "Яндекс Плюс — 399,00 ₽ (08.08, ждёт с 08.08)" in text
     assert markup is not None

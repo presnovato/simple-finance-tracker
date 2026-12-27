@@ -62,7 +62,7 @@ async def on_subscription_charge(callback: CallbackQuery) -> None:
         expected_next_charge=charge_date,
     )
     if result is None:
-        await callback.answer("Подписка уже отменена или не найдена", show_alert=True)
+        await callback.answer("Платёж отменён или не найден", show_alert=True)
         return
 
     subscription = result["subscription"]
@@ -106,11 +106,11 @@ async def on_subscription_delete(callback: CallbackQuery) -> None:
     try:
         subscription_id = int((callback.data or "").split(":", 1)[1])
     except (IndexError, ValueError):
-        await callback.answer("Некорректная подписка", show_alert=True)
+        await callback.answer("Некорректный платёж", show_alert=True)
         return
     cancelled = await queries.cancel_subscription(subscription_id)
     if cancelled is None:
-        await callback.answer("Подписка уже отменена", show_alert=True)
+        await callback.answer("Платёж уже отменён", show_alert=True)
         return
-    await callback.message.edit_text("🗑 Подписку отменил.")
-    await callback.answer("Подписка отменена")
+    await callback.message.edit_text("🗑 Платёж отменён.")
+    await callback.answer("Платёж отменён")

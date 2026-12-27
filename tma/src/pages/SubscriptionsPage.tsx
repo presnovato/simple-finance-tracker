@@ -15,6 +15,7 @@ import {
 } from 'tg-mini-app-uikit'
 
 import {
+  ApiError,
   cancelSubscription,
   chargeSubscription,
   createSubscription,
@@ -82,7 +83,7 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
     if (resolution.status === 'ignore' || resolution.status === 'wait') return
     handledFocus.current = resolution.focus.nonce
     if (resolution.status === 'missing') {
-      setError('Подписка недоступна')
+      setError('Платёж недоступен')
       return
     }
     const target = data?.items.find((item) => item.id === resolution.focus.id)
@@ -128,6 +129,11 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
       haptic('medium')
       void load()
     } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 409) {
+        await load()
+        setError(reason.message)
+        return
+      }
       setData((current) => current ? {
         ...current,
         items: current.items.map((item) => item.id === subscription.id
@@ -185,7 +191,7 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
   if (loading && !data) {
     return (
       <div className="page subscriptions-page">
-        <PageLoading label="Загружаю подписки" />
+        <PageLoading label="Загружаю платежи" />
       </div>
     )
   }
@@ -199,7 +205,7 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
 
   return (
     <div className="page subscriptions-page">
-      <h1 className="visually-hidden">Подписки</h1>
+      <h1 className="visually-hidden">Платежи</h1>
 
       {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
 
@@ -220,8 +226,8 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
             <section className="subscription-section" aria-labelledby="due-heading">
               <div className="section-heading">
                 <div>
-                  <span className="eyebrow">Нужно ответить</span>
-                  <h2 id="due-heading">Ждут подтверждения</h2>
+                <span className="eyebrow">Ожидают оплаты</span>
+                  <h2 id="due-heading">Подтвердите списание</h2>
                 </div>
                 <span>{due.length}</span>
               </div>
@@ -239,7 +245,7 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
                         loading={busyId === subscription.id}
                         onClick={() => void charge(subscription, true)}
                       >
-                        Списалось
+                        Оплачено
                       </TKButton>
                       <TKButton
                         size="sm"
@@ -259,7 +265,7 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
           <section className="subscription-section" aria-labelledby="active-heading">
             <div className="section-heading">
               <div>
-                <h2 id="active-heading">Активные</h2>
+                <h2 id="active-heading">Регулярные платежи</h2>
               </div>
               <span>{active.length}</span>
             </div>
@@ -279,11 +285,11 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
                 ))}
               </TKListGroup>
             ) : (
-              <TKEmptyState title="Подписок пока нет" text="Добавь сервис, сумму и дату ближайшего списания." />
+              <TKEmptyState title="Платежей пока нет" text="Добавь регулярный расход, сумму и дату оплаты." />
             )}
           </section>
 
-          <section className="subscription-summary" aria-label="Стоимость подписок">
+          <section className="subscription-summary" aria-label="Стоимость регулярных платежей">
             <TKCard className="subscription-metric">
               <span>В месяц</span>
               <strong>{formatMoney(data.monthly_cost)}</strong>
@@ -294,7 +300,7 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
             </TKCard>
             {data.share_percent !== null && (
               <p className="subscription-share">
-                {data.share_percent.replace('.', ',')} % расходов этого месяца
+                Средняя стоимость регулярных платежей — {data.share_percent.replace('.', ',')} % расходов этого месяца
               </p>
             )}
           </section>
@@ -308,7 +314,7 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
               if (open && !archiveLoaded) void loadArchive()
             }}
           >
-            <summary>Архив отменённых ({archive.length})</summary>
+            <summary>Отменённые платежи ({archive.length})</summary>
             {archiveLoaded && (archive.length ? (
               <TKListGroup inset separatorInset={16}>
                 {archive.map((subscription) => (
@@ -321,7 +327,7 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
                   />
                 ))}
               </TKListGroup>
-            ) : <TKEmptyState title="Архив пуст" text="Отменённые подписки появятся здесь." />)}
+            ) : <TKEmptyState title="Архив пуст" text="Отменённые платежи появятся здесь." />)}
           </details>
         </>
       )}
@@ -329,7 +335,7 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
       <TKSheet
         open={sheetOpen}
         onClose={() => { setSheetOpen(false); setEditing(null) }}
-        title={editing ? 'Править подписку' : 'Новая подписка'}
+        title={editing ? 'Править платёж' : 'Новый платёж'}
       >
         <SubscriptionForm
           key={editing?.id ?? 'new'}
@@ -341,9 +347,9 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
 
       <ConfirmSheet
         open={removing !== null}
-        title="Отменить подписку"
+        title="Отменить платёж"
         text={removing ? `«${removing.title}» будет перенесена в архив отменённых.` : ''}
-        confirmLabel="Отменить подписку"
+        confirmLabel="Отменить платёж"
         loading={removingId !== null}
         error={removeError}
         onClose={() => setRemoving(null)}
@@ -392,25 +398,25 @@ function SubscriptionForm({
 
   return (
     <div className="subscription-form">
-      <TKInput label="Название сервиса" value={form.title} onChange={(value) => setForm({ ...form, title: value })} />
+      <TKInput label="Название платежа" value={form.title} onChange={(value) => setForm({ ...form, title: value })} />
       <div className="subscription-form-grid">
         <TKInput label="Сумма" inputMode="decimal" value={form.amount} onChange={(value) => setForm({ ...form, amount: value.replace(',', '.') })} />
         <TKSegmented
           full
-          ariaLabel="Период подписки"
+          ariaLabel="Период платежа"
           options={[{ value: 'monthly', label: 'В месяц' }, { value: 'yearly', label: 'В год' }]}
           value={form.period}
           onChange={(value) => setForm({ ...form, period: value as SubscriptionPeriod })}
         />
       </div>
-      <TKNativeField type="date" label="Следующее списание" value={form.next_charge} onChange={(value) => setForm({ ...form, next_charge: value })} />
+      <TKNativeField type="date" label="Ближайшая дата оплаты" value={form.next_charge} onChange={(value) => setForm({ ...form, next_charge: value })} />
       <TKInput label="Категория" value={form.category} onChange={(value) => setForm({ ...form, category: value })} />
       <TKTextarea label="Комментарий" rows={2} value={form.comment} onChange={(value) => setForm({ ...form, comment: value })} />
       {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
       <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>
-        {subscription ? 'Сохранить' : 'Добавить подписку'}
+        {subscription ? 'Сохранить' : 'Добавить платёж'}
       </TKButton>
-      {onCancel && <TKButton full variant="destructive" onClick={onCancel}>Отменить подписку</TKButton>}
+      {onCancel && <TKButton full variant="destructive" onClick={onCancel}>Отменить платёж</TKButton>}
     </div>
   )
 }
@@ -421,7 +427,7 @@ function subscriptionSubtitle(subscription: Subscription): string {
     `следующее ${formatDay(subscription.next_charge)}`,
     daysUntil(subscription.next_charge),
   ]
-  if (subscription.due) parts.push('ждёт подтверждения')
+  if (subscription.due) parts.push('ждёт оплаты')
   if (subscription.comment) parts.push(subscription.comment)
   return parts.join(' · ')
 }

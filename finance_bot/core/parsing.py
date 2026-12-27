@@ -227,7 +227,7 @@ def _parse_subscription(data: dict, default_date: date) -> dict | None:
         "amount": amount,
         "period": period,
         "next_charge": charge_date,
-        "category": "Подписки",
+        "category": _text_value(data.get("category")) or "Подписки",
         "comment": comment[:500] if comment else None,
         "needs_review": needs_review,
         "subscription_defaults": used_default,

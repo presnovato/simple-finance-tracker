@@ -30,6 +30,9 @@
 .sub-list small { margin-top: 3px; }
 .sub-list b { font-weight: 600; }
 .subscriptions-page .subscription-summary { margin-bottom: 24px; }
+@media (max-width: 359px) {
+  .sub-list { padding-right: 64px; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .sub-grid { animation: sub-turn .32s ease-out; }
   .sub-total strong { animation: sub-amount .24s ease-out; }

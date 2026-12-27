@@ -141,10 +141,12 @@ async def charge_subscription(request: web.Request) -> web.Response:
     result = await queries.charge_subscription(
         subscription_id,
         confirmed=fields["confirmed"],
-        op_date=fields["op_date"],
+        expected_next_charge=fields["expected_next_charge"],
     )
     if result is None:
         return _error("подписка не найдена", 404)
+    if result.get("stale"):
+        return _error("платёж уже изменился; обновите список", 409)
     if result.get("operation_created"):
         await budget_service.notify_after_new_expense(
             request.app.get(BUDGET_BOT_KEY), result["operation_date"]

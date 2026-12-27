@@ -63,13 +63,16 @@ def subscription_patch(payload: object, current: dict) -> dict:
 
 
 def charge_request(payload: object) -> dict:
-    data = _payload(payload, {"confirmed", "op_date"}, require_values=False)
+    data = _payload(
+        payload, {"confirmed", "expected_next_charge"}, require_values=False
+    )
     if "confirmed" not in data or not isinstance(data["confirmed"], bool):
         raise ValidationError("confirmed должен быть логическим значением")
+    if not data.get("expected_next_charge"):
+        raise ValidationError("expected_next_charge обязателен")
     return {
         "confirmed": data["confirmed"],
-        "op_date": iso_date(data["op_date"])
-        if data.get("op_date") is not None else None,
+        "expected_next_charge": iso_date(data["expected_next_charge"]),
     }
 
 

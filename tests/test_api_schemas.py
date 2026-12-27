@@ -236,15 +236,21 @@ def test_subscription_schemas_keep_period_and_date_contract():
 
 
 def test_charge_request_requires_boolean_and_rejects_unknown_fields():
-    assert charge_request({"confirmed": True, "op_date": "2026-08-10"}) == {
-        "confirmed": True, "op_date": date(2026, 8, 10),
+    assert charge_request({
+        "confirmed": True, "expected_next_charge": "2026-08-10",
+    }) == {
+        "confirmed": True, "expected_next_charge": date(2026, 8, 10),
     }
-    assert charge_request({"confirmed": False}) == {
-        "confirmed": False, "op_date": None,
-    }
+    assert charge_request({
+        "confirmed": False, "expected_next_charge": "2026-08-10",
+    }) == {"confirmed": False, "expected_next_charge": date(2026, 8, 10)}
     with pytest.raises(ValidationError):
         charge_request({"confirmed": "yes"})
     with pytest.raises(ValidationError):
-        charge_request({"confirmed": True, "op_date": "10.08.2026"})
+        charge_request({"confirmed": True})
+    with pytest.raises(ValidationError):
+        charge_request({
+            "confirmed": True, "expected_next_charge": "10.08.2026",
+        })
     with pytest.raises(ValidationError):
         charge_request({"confirmed": True, "extra": 1})
