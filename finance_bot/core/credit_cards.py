@@ -11,6 +11,7 @@ from finance_bot.core.parsing import parse_amount
 
 _TAG = re.compile(r"#кредитка_([0-9a-zа-яё_-]+)", re.IGNORECASE)
 _AMOUNT = re.compile(r"(?<!\d)(\d[\d \u00a0\u202f]*(?:[.,]\d{1,2})?)(?!\d)")
+DEBIT_CARD = re.compile(r"\b(?:дебетов\w*|дебетк\w*|debit)\b", re.I)
 _REPAYMENT = re.compile(r"погаш", re.IGNORECASE)
 
 
@@ -35,6 +36,8 @@ def parse_credit_card_command(text: str) -> dict | None:
 
     tag = tags[0]
     rest = _TAG.sub(" ", text)
+    if DEBIT_CARD.search(rest):
+        return {"status": "clarify", "reason": "дебетовая карта", "tag": tag}
     amounts = [parse_amount(item) for item in _AMOUNT.findall(rest)]
     amounts = [item for item in amounts if item is not None]
     if len(amounts) != 1:

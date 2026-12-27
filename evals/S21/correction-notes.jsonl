@@ -1,0 +1,10 @@
+{"id":"S21-N01","operation_note":"вернуть сдачу","instruction":"это продукты 540","expected_note":"вернуть сдачу"}
+{"id":"S21-N02","operation_note":"не учитывать тару","instruction":"измени категорию на Быт","expected_note":"не учитывать тару"}
+{"id":"S21-N03","operation_note":"оплачено бонусами 100","instruction":"сумма 800","expected_note":"оплачено бонусами 100"}
+{"id":"S21-N04","operation_note":"покупка для дома","instruction":"комментарий — хозяйственный магазин","expected_note":"покупка для дома"}
+{"id":"S21-N05","operation_note":"половина общая","instruction":"дата вчера","expected_note":"половина общая"}
+{"id":"S21-N06","operation_note":"возврат отдельно","instruction":"это доход","expected_note":"возврат отдельно"}
+{"id":"S21-N07","operation_note":"не учитывать доставку","instruction":"сумма 650","expected_note":"не учитывать доставку"}
+{"id":"S21-N08","operation_note":"куплено для проекта","instruction":"комментарий — материалы","expected_note":"куплено для проекта"}
+{"id":"S21-N09","operation_note":"оплата другой картой","instruction":"исправь дату на 2026-07-20","expected_note":"оплата другой картой"}
+{"id":"S21-N10","operation_note":"подарок коллеге","instruction":"категория Прочее","expected_note":"подарок коллеге"}

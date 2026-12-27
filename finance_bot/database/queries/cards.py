@@ -119,7 +119,8 @@ async def find_credit_card(tag: str) -> dict | None:
     row = await get_pool().fetchrow(
         """
         SELECT * FROM debts
-        WHERE kind = 'credit_card' AND card_tag = ? AND archived = 0
+        WHERE kind = 'credit_card' AND card_tag = ?
+          AND status = 'active' AND archived = 0
         """,
         tag,
     )

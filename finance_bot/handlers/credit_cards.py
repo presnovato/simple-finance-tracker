@@ -15,6 +15,7 @@ from finance_bot.services import budget as budget_service
 from finance_bot.webapp import web_app_markup
 
 _CLARIFY = {
+    "дебетовая карта": "Указаны дебетовая карта и тег кредитки. Уточни карту и отправь ещё раз.",
     "сумма": "Не разобрал сумму карты. Напиши одну сумму больше нуля.",
     "направление": (
         "Тег карты не говорит, покупка это или погашение. "
@@ -129,7 +130,7 @@ async def try_post_parsed_card(
     в последнем случае ответ уже отправлен, наличные повторно не пишутся.
     """
     effect = parsed.get("card_effect")
-    if effect not in {"purchase", "repayment"}:
+    if parsed.get("needs_review") or effect not in {"purchase", "repayment"}:
         return "skip"
 
     tag = _parsed_tag(parsed)
