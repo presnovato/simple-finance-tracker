@@ -131,6 +131,7 @@ def test_upcoming_payments_include_only_due_outgoing_personal_debts():
     today = date(2026, 9, 14)
     personal = [
         {"id": 5, "person": "Аня", "direction": "i_owe", "status": "open",
+         "principal": Decimal("1000"), "balance": Decimal("650.25"),
          "due_date": date(2026, 9, 20), "archived": 0},
         {"id": 6, "person": "Борис", "direction": "owed_to_me", "status": "open",
          "due_date": date(2026, 9, 15), "archived": 0},
@@ -145,6 +146,9 @@ def test_upcoming_payments_include_only_due_outgoing_personal_debts():
     assert {(item["kind"], item["id"]) for item in items} == {
         ("debt", 5), ("personal_debt", 5),
     }
+    assert next(i["amount"] for i in items if i["kind"] == "personal_debt") == Decimal("650.25")
+    _, month = payment_context(today, [], [], personal)
+    assert month[0]["amount"] == Decimal("650.25")
 
 
 def test_upcoming_payments_exclude_closed_debts_and_inactive_subscriptions():

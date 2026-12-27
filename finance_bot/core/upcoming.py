@@ -48,7 +48,7 @@ def scheduled_payments(
         if debt.get("archived") or debt.get("status") != "open" \
                 or debt.get("direction") != "i_owe":
             continue
-        add("personal_debt", debt["id"], debt["person"], None, debt.get("due_date"))
+        add("personal_debt", debt["id"], debt["person"], debt.get("balance"), debt.get("due_date"))
 
     unique = {(item["kind"], item["id"], item["date"]): item for item in items}
     return sorted(unique.values(), key=lambda item: (item["date"], item["name"].casefold()))
