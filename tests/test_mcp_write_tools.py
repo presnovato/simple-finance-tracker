@@ -307,7 +307,8 @@ async def test_enabled_write_tools_listed_with_annotations_and_descriptions(
         assert "possible_duplicate" in create["description"]
         assert "allow_duplicate" in create["description"]
         assert "#кредитка_" in create["description"]
-        assert "moves that card's debt" in create["description"]
+        assert "purchases increase debt without spending own money" in create["description"]
+        assert "repayments are expenses that reduce own money and card debt" in create["description"]
         assert "without writing anything" in create["description"]
         assert set(create["inputSchema"]["required"]) == {
             "idempotency_key", "type", "amount"
