@@ -28,9 +28,10 @@ export function compareOperations(left: Operation, right: Operation): number {
   return right.op_date.localeCompare(left.op_date) || right.id - left.id
 }
 
-export function calculateDayTotals(operations: Operation[]) {
+export function calculateDayTotals(operations: Pick<Operation, 'amount' | 'type' | 'card_effect'>[]) {
   return operations.reduce(
     (result, operation) => {
+      if (operation.card_effect === 'purchase') return result
       const amount = Number(operation.amount)
       if (operation.type === 'расход') result.expense += amount
       if (operation.type === 'доход') result.income += amount

@@ -136,7 +136,7 @@ async def card_annotations(operation_ids: list[int]) -> dict[int, dict]:
         SELECT m.operation_id, m.effect, d.card_tag, d.creditor
         FROM card_movements m
         JOIN debts d ON d.id = m.debt_id
-        WHERE m.voided = 0 AND m.operation_id IN ({placeholders})
+        WHERE m.operation_id IN ({placeholders})
         """,
         *operation_ids,
     )

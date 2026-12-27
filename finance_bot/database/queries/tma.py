@@ -242,13 +242,10 @@ async def operations_totals(
     row = await get_pool().fetchrow(
         f"""
         SELECT
-          count(*) FILTER (WHERE NOT EXISTS (
-            SELECT 1 FROM card_movements m WHERE m.operation_id = operations.id
-              AND m.effect = 'purchase' AND m.voided = 0
-          )) AS total_count,
+          count(*) AS total_count,
           coalesce(sum(amount) FILTER (WHERE type = 'расход' AND NOT EXISTS (
             SELECT 1 FROM card_movements m WHERE m.operation_id = operations.id
-              AND m.effect = 'purchase' AND m.voided = 0
+              AND m.effect = 'purchase'
           )), 0) AS expense,
           coalesce(sum(amount) FILTER (WHERE type = 'доход'), 0) AS income,
           coalesce(sum(amount) FILTER (WHERE type = 'перевод'), 0) AS transfer

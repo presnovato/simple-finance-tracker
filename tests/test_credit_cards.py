@@ -92,6 +92,9 @@ async def test_card_purchase_and_repayment_split_cash_expense_and_debt(
     assert month["card_purchase"] == Decimal("5000.00")
     assert month["income"] == Decimal("0.00")
     rows = await queries.list_operations()
+    history = await queries.operations_totals()
+    assert history["total_count"] == 2
+    assert history["expense"] == Decimal("2000.00")
     grocery = next(row for row in rows if row["category"] == "Еда дома")
     assert grocery["amount"] == Decimal("5000.00")
     assert grocery["type"] == "расход"
