@@ -213,7 +213,10 @@ async def test_remove_crypto_migration_rolls_back_after_partial_cleanup(
     monkeypatch.setattr(
         migrations,
         "_MIGRATIONS",
-        full[:-1] + ((17, "remove_crypto", fail_after_cleanup),),
+        tuple(
+            (version, name, fail_after_cleanup if version == 17 else migrate)
+            for version, name, migrate in full
+        ),
     )
     try:
         with pytest.raises(RuntimeError, match="synthetic interruption"):

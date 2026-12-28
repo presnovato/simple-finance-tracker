@@ -304,6 +304,8 @@ async def patch_operation(
                 )
                 if current is not None and current.get("source") == "balance_adjustment":
                     raise DebtPaymentError("корректировку можно только отменить")
+                if current is not None and current.get("source") == "cash_reserve_transfer":
+                    raise DebtPaymentError("системный перевод нельзя изменять")
                 row = await conn.fetchrow(
                     f"""
                     UPDATE operations SET {', '.join(columns)}
@@ -361,6 +363,11 @@ async def soft_delete_operation(op_id: int) -> dict | None:
     pool = get_pool()
     async with pool.acquire() as conn:
         async with _transaction(conn):
+            current = await conn.fetchrow(
+                "SELECT source FROM operations WHERE id = ? AND deleted_at IS NULL", op_id
+            )
+            if current and current.get("source") == "cash_reserve_transfer":
+                raise DebtPaymentError("системный перевод нельзя удалять")
             row = await conn.fetchrow(
                 """
                 UPDATE operations SET deleted_at = ?
@@ -382,6 +389,11 @@ async def restore_operation(op_id: int) -> dict | None:
     pool = get_pool()
     async with pool.acquire() as conn:
         async with _transaction(conn):
+            current = await conn.fetchrow(
+                "SELECT source FROM operations WHERE id = ? AND deleted_at IS NOT NULL", op_id
+            )
+            if current and current.get("source") == "cash_reserve_transfer":
+                raise DebtPaymentError("системный перевод нельзя восстанавливать")
             row = await conn.fetchrow(
                 """
                 UPDATE operations SET deleted_at = NULL

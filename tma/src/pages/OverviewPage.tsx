@@ -14,6 +14,7 @@ import { AnalyticsBlock } from './overview/AnalyticsBlock'
 import { AnchorForm } from './overview/AnchorForm'
 import { BudgetCard } from './overview/BudgetCard'
 import { BudgetSettingsForm } from './overview/BudgetSettingsForm'
+import { CashForecastCard } from './overview/CashForecastCard'
 import { CategoryBreakdown } from './overview/CategoryBreakdown'
 import { LiquidityMetricTile } from './overview/LiquidityMetricTile'
 import { MetricTile } from './overview/MetricTile'
@@ -213,6 +214,8 @@ export function OverviewPage({ openHistory, openUpcoming, budgetWeekStart, onBud
       </TKSheet>
 
       <RhythmChart summary={summary} onOpenHistory={openHistory} />
+
+      <CashForecastCard key={`${summaryRefresh}-${budgetRefresh}`} />
 
       {SHOW_CATEGORY_BREAKDOWN && (
         <CategoryBreakdown

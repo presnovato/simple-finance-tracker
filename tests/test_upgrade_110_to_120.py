@@ -636,6 +636,7 @@ async def test_populated_110_database_upgrades_to_120_and_reopens_cleanly(
             (15, "credit_card_minimums"),
             (16, "personal_debt_ledger"),
             (17, "remove_crypto"),
+            (18, "cash_forecast"),
         ]
         assert await pool.fetch(
             "SELECT name FROM sqlite_master WHERE type = 'table' "
@@ -707,6 +708,8 @@ async def test_populated_110_database_upgrades_to_120_and_reopens_cleanly(
         assert current_object_names - legacy_object_names == {
             "card_movements", "idx_debts_card_tag",
             "idx_personal_debt_payments_operation",
+            "cash_reserve", "cash_forecast_income",
+            "idx_cash_forecast_income_date", "cash_reserve_transfers",
             "trg_debts_schedule_manual",
         }
         assert legacy_object_names <= current_object_names
@@ -824,7 +827,7 @@ async def test_populated_110_database_upgrades_to_120_and_reopens_cleanly(
             versions = await pool.fetch(
                 "SELECT version FROM schema_migrations ORDER BY version"
             )
-            assert [row["version"] for row in versions] == list(range(1, 18))
+            assert [row["version"] for row in versions] == list(range(1, 19))
             assert (await queries.get_debt(1))["kind"] == "loan"
             assert (await queries.get_debt(1))["card_tag"] is None
             recreated = await queries.get_debt(new_card["id"])
