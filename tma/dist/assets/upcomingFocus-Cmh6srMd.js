@@ -1,1 +1,0 @@
-function e(e,t,n){return e?.kind===t&&e.id===n}function t(e,t,n,r,i){return!e||e.kind!==t||e.nonce===n?{status:`ignore`}:r?i.includes(e.id)?{status:`open`,focus:e}:{status:`missing`,focus:e}:{status:`wait`}}export{t as n,e as t};

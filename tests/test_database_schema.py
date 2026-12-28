@@ -23,8 +23,6 @@ def test_sqlite_schema_is_idempotent_and_complete():
         "personal_debt_payments",
         "subscriptions",
         "settings",
-        "crypto_holdings",
-        "crypto_transactions",
         "manual_capture_sessions",
         "weekly_budget_template",
         "weekly_budget_template_categories",
@@ -32,6 +30,7 @@ def test_sqlite_schema_is_idempotent_and_complete():
         "weekly_budget_week_categories",
         "weekly_budget_notifications",
     } <= tables
+    assert not {"crypto_holdings", "crypto_transactions"} & tables
 
     operation_columns = {
         row[1]: row[2]
@@ -85,7 +84,6 @@ def test_sqlite_schema_is_idempotent_and_complete():
         "idx_personal_debt_payments_debt_id",
         "idx_personal_debt_payments_operation",
         "idx_subscriptions_status_next_charge",
-        "idx_crypto_transactions_date",
         "idx_weekly_budget_week_categories",
         "idx_weekly_budget_weeks_start",
     } <= indexes

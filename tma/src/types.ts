@@ -305,26 +305,40 @@ export interface ChargeSubscriptionResponse {
   operation_id: number | null
 }
 
-export interface CryptoHolding {
-  asset: string
-  quantity: string
-  updated_at: string
-}
-
-export interface CryptoTransaction {
+export interface Subscription {
   id: number
-  asset: string
-  quantity_delta: string
-  rub_amount: string
-  op_date: string
-  operation_id: number | null
+  title: string
+  amount: string
+  period: SubscriptionPeriod
+  next_charge: string
+  category: string | null
   comment: string | null
+  status: 'active' | 'cancelled'
+  due: boolean
+  created_at: string
 }
 
-export interface CryptoPageData {
-  items: CryptoHolding[]
-  transactions: CryptoTransaction[]
-  overview_visible: boolean
+export interface UpcomingCharge {
+  subscription_id: number
+  title: string
+  amount: string
+  charge_date: string
+}
+
+export interface SubscriptionsResponse {
+  items: Subscription[]
+  monthly_cost: string
+  yearly_cost: string | null
+  month_expenses: string | null
+  share_percent: string | null
+  today?: string
+  calendar?: UpcomingCharge[]
+  upcoming: UpcomingCharge[]
+}
+
+export interface ChargeSubscriptionResponse {
+  subscription: Subscription
+  operation_id: number | null
 }
 
 export interface UpcomingPayment {

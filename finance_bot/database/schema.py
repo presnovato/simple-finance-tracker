@@ -198,26 +198,6 @@ CREATE TABLE IF NOT EXISTS manual_capture_sessions (
              DEFAULT (strftime('%Y-%m-%dT%H:%M:%S+00:00','now'))
 );
 
-CREATE TABLE IF NOT EXISTS crypto_holdings (
-  id         INTEGER PRIMARY KEY AUTOINCREMENT,
-  asset      TEXT NOT NULL UNIQUE,
-  quantity   TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-             DEFAULT (strftime('%Y-%m-%dT%H:%M:%S+00:00','now'))
-);
-
-CREATE TABLE IF NOT EXISTS crypto_transactions (
-  id             INTEGER PRIMARY KEY AUTOINCREMENT,
-  asset          TEXT NOT NULL,
-  quantity_delta TEXT NOT NULL,
-  rub_amount     INTEGER NOT NULL CHECK (rub_amount >= 0),
-  op_date        TEXT NOT NULL,
-  operation_id   INTEGER REFERENCES operations(id),
-  comment        TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_crypto_transactions_date
-  ON crypto_transactions (op_date DESC, id DESC);
-
 -- Повторяющийся недельный бюджет и неизменяемые snapshot'ы завершённых недель.
 CREATE TABLE IF NOT EXISTS weekly_budget_template (
   id           INTEGER PRIMARY KEY CHECK (id = 1),

@@ -1,32 +1,22 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { TKButton, TKProvider, TKSheet } from 'tg-mini-app-uikit'
-import { getCryptoOverviewVisibility } from './api'
-import { isCryptoOverviewVisible, setCryptoOverviewVisible } from './crypto'
 import { haptic } from './telegram'
 import type { HistoryPreset, UpcomingFocus } from './types'
+import { initialTab, type Tab } from './tab'
 
 const ACCENT = '#77e6b6'
 
 const OverviewPage = lazy(() => import('./pages/OverviewPage').then((module) => ({ default: module.OverviewPage })))
 const HistoryPage = lazy(() => import('./pages/HistoryPage').then((module) => ({ default: module.HistoryPage })))
 const DebtsPage = lazy(() => import('./pages/DebtsPage').then((module) => ({ default: module.DebtsPage })))
-const CryptoPage = lazy(() => import('./pages/CryptoPage').then((module) => ({ default: module.CryptoPage })))
 const SubscriptionsPage = lazy(() => import('./pages/SubscriptionsPage').then((module) => ({ default: module.SubscriptionsPage })))
-
-type Tab = 'overview' | 'history' | 'debts' | 'crypto' | 'subs'
 
 const tabs: { id: Tab; label: string }[] = [
   { id: 'overview', label: 'Обзор' },
   { id: 'history', label: 'История' },
   { id: 'debts', label: 'Долги' },
-  { id: 'crypto', label: 'Крипта' },
   { id: 'subs', label: 'Платежи' },
 ]
-
-function initialTab(): Tab {
-  const requested = new URLSearchParams(window.location.search).get('tab')
-  return tabs.some((tab) => tab.id === requested) ? requested as Tab : 'overview'
-}
 
 function initialHistoryPreset(): HistoryPreset {
   const params = new URLSearchParams(window.location.search)
@@ -34,12 +24,11 @@ function initialHistoryPreset(): HistoryPreset {
 }
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>(initialTab)
+  const [tab, setTab] = useState<Tab>(() => initialTab(window.location.search))
   const [historyPreset, setHistoryPreset] = useState<HistoryPreset>(initialHistoryPreset)
   const [budgetWeekStart, setBudgetWeekStart] = useState<string | null>(null)
   const [historyReturnWeek, setHistoryReturnWeek] = useState<string | null>(null)
   const [presetVersion, setPresetVersion] = useState(0)
-  const [cryptoVisible, setCryptoVisible] = useState(() => isCryptoOverviewVisible())
   const [upcomingFocus, setUpcomingFocus] = useState<UpcomingFocus | null>(null)
   const [createRequest, setCreateRequest] = useState(0)
   const [pendingCreateTab, setPendingCreateTab] = useState<Tab | null>(null)
@@ -47,25 +36,16 @@ export default function App() {
   const [debtCreateKind, setDebtCreateKind] = useState<'credit' | 'personal'>('credit')
 
   useEffect(() => {
-    let active = true
-    getCryptoOverviewVisibility()
-      .then((result) => {
-        if (!active || typeof result.overview_visible !== 'boolean') return
-        setCryptoVisible(result.overview_visible)
-        setCryptoOverviewVisible(result.overview_visible)
-      })
-      .catch(() => {})
-    return () => { active = false }
+    try {
+      window.localStorage.removeItem('finance-tracker:tma:v1:crypto-overview-hidden')
+    } catch {
+      // Storage may be unavailable in restricted browser contexts.
+    }
   }, [])
-
-  useEffect(() => {
-    if (!cryptoVisible && tab === 'crypto') setTab('overview')
-  }, [cryptoVisible, tab])
 
   const clearPendingCreate = useCallback(() => setPendingCreateTab(null), [])
 
   const selectTab = (next: Tab) => {
-    if (next === 'crypto' && !cryptoVisible) return
     haptic()
     if (next !== 'history') setPendingCreateTab(null)
     if (tab === 'history' && next !== tab) {
@@ -128,7 +108,6 @@ export default function App() {
         <Suspense fallback={<div className="page-state">Открываю раздел…</div>}>
           {tab === 'overview' && (
             <OverviewPage
-              onRestoreCrypto={cryptoVisible ? undefined : setCryptoVisible}
               openHistory={openHistory}
               openUpcoming={openUpcoming}
               budgetWeekStart={budgetWeekStart}
@@ -147,7 +126,6 @@ export default function App() {
             />
           )}
           {tab === 'debts' && <DebtsPage focus={upcomingFocus} createRequest={createRequest} createKind={debtCreateKind} />}
-          {tab === 'crypto' && <CryptoPage onOverviewVisibilityChange={setCryptoVisible} createRequest={createRequest} />}
           {tab === 'subs' && <SubscriptionsPage focus={upcomingFocus} createRequest={createRequest} openUpcoming={openUpcoming} />}
         </Suspense>
       </div>
@@ -163,8 +141,8 @@ export default function App() {
         </div>
       </TKSheet>
 
-      <nav className={`bottom-tabs ${cryptoVisible ? '' : 'bottom-tabs--four'}`} aria-label="Разделы приложения">
-        {tabs.filter((item) => item.id !== 'crypto' || cryptoVisible).map((item) => (
+      <nav className="bottom-tabs" aria-label="Разделы приложения">
+        {tabs.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -193,13 +171,6 @@ function TabIcon({ name }: { name: Tab }) {
     return (
       <svg className="tab-icon" viewBox="0 0 20 20" width="20" height="20" fill="currentColor" aria-hidden="true">
         <path d="M3.5 4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM7 4.75h10v1.5H7v-1.5ZM3.5 8.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM7 9.25h10v1.5H7v-1.5ZM3.5 13a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM7 13.75h10v1.5H7v-1.5Z" />
-      </svg>
-    )
-  }
-  if (name === 'crypto') {
-    return (
-      <svg className="tab-icon" viewBox="0 0 20 20" width="20" height="20" fill="currentColor" aria-hidden="true">
-        <path d="M10 1.5 17 5v10l-7 3.5L3 15V5l7-3.5Zm0 2.2L5.2 6.1 10 8.5l4.8-2.4L10 3.7Zm-5 4.3v5.8l4 2V10L5 8Zm6 7.8 4-2V8l-4 2v5.8Z" />
       </svg>
     )
   }

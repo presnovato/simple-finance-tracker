@@ -127,7 +127,7 @@ export function AnalyticsBlock({ month }: { month: string }) {
               <section className="analytics-section">
                 <h3>Деньги на руках</h3>
                 <p className="analytics-hint">
-                  Только счета и наличные; крипта и долги не входят. Разрывы — дни без снимка.
+                  Только счета и наличные; долги не входят. Разрывы — дни без снимка.
                 </p>
                 {hasCash ? (
                   <div className="analytics-chart" style={{ height: 180 }}>

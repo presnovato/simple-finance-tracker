@@ -5,6 +5,7 @@
 """
 
 import logging
+import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -78,8 +79,6 @@ _INDEXES = (
     "ON personal_debt_payments (personal_debt_id)",
     "CREATE INDEX IF NOT EXISTS idx_subscriptions_status_next_charge "
     "ON subscriptions (status, next_charge)",
-    "CREATE INDEX IF NOT EXISTS idx_crypto_transactions_date "
-    "ON crypto_transactions (op_date DESC, id DESC)",
     "CREATE INDEX IF NOT EXISTS idx_operations_subscription_id "
     "ON operations (subscription_id)",
     "CREATE INDEX IF NOT EXISTS idx_debts_archived ON debts (archived)",
@@ -472,6 +471,74 @@ async def _migrate_personal_debt_ledger(conn: aiosqlite.Connection) -> None:
     )
 
 
+async def _migrate_remove_crypto(conn: aiosqlite.Connection) -> None:
+    """Remove crypto data and explicitly linked ruble operations."""
+    holdings = await conn.execute_fetchall("PRAGMA table_info(crypto_holdings)")
+    trades = await conn.execute_fetchall("PRAGMA table_info(crypto_transactions)")
+    if holdings and {row[1] for row in holdings} != {"id", "asset", "quantity", "updated_at"}:
+        raise RuntimeError("Unexpected crypto_holdings schema")
+    if trades:
+        if {row[1] for row in trades} != {
+            "id", "asset", "quantity_delta", "rub_amount", "op_date", "operation_id", "comment",
+        }:
+            raise RuntimeError("Unexpected crypto_transactions schema")
+        async with conn.execute(
+            "SELECT quantity_delta FROM crypto_transactions WHERE operation_id IS NOT NULL"
+        ) as cursor:
+            async for (delta,) in cursor:
+                if not re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", delta) or not delta.strip("-0."):
+                    raise RuntimeError("Ambiguous crypto operation link: invalid quantity")
+        invalid = await conn.execute_fetchall("""
+            SELECT t.operation_id FROM crypto_transactions t
+            LEFT JOIN operations o ON o.id = t.operation_id
+            WHERE t.operation_id IS NOT NULL AND (
+                o.source IS NOT 'tma-крипта' OR o.type != 'перевод'
+                OR o.amount != t.rub_amount OR o.op_date != t.op_date
+                OR o.transfer_direction IS NOT CASE
+                    WHEN t.quantity_delta LIKE '-%' THEN 'in' ELSE 'out' END
+            )
+            UNION ALL
+            SELECT operation_id FROM crypto_transactions WHERE operation_id IS NOT NULL
+            GROUP BY operation_id HAVING COUNT(*) > 1
+            UNION ALL
+            SELECT id FROM operations WHERE source = 'tma-крипта' AND deleted_at IS NULL
+              AND id NOT IN (SELECT operation_id FROM crypto_transactions WHERE operation_id IS NOT NULL)
+            LIMIT 1
+        """)
+        if invalid:
+            raise RuntimeError(f"Ambiguous crypto operation link: {invalid[0][0]}")
+    elif await conn.execute_fetchall("SELECT 1 FROM operations WHERE source='tma-крипта' LIMIT 1"):
+        raise RuntimeError("Ambiguous crypto operation link: missing transactions table")
+
+    # Legacy delete removed the trade but left its soft-deleted transfer.
+    if await conn.execute_fetchall("SELECT 1 FROM operations WHERE source='tma-крипта' LIMIT 1"):
+        if await conn.execute_fetchall("""
+            SELECT 1 FROM operations WHERE source='tma-крипта'
+            AND (type != 'перевод' OR COALESCE(transfer_direction, '') NOT IN ('in', 'out')
+                 OR subscription_id IS NOT NULL OR source_chat_id IS NOT NULL)
+            LIMIT 1
+        """):
+            raise RuntimeError("Ambiguous crypto operation link: shared operation")
+        tables = await conn.execute_fetchall("SELECT name FROM sqlite_master WHERE type='table'")
+        for (table,) in tables:
+            if table == "crypto_transactions":
+                continue
+            escaped_table = table.replace('"', '""')
+            for fk in await conn.execute_fetchall(f'PRAGMA foreign_key_list("{escaped_table}")'):
+                if fk[2].lower() != "operations" or (fk[4] or "id").lower() != "id":
+                    continue
+                column = fk[3].replace('"', '""')
+                if await conn.execute_fetchall(
+                    f'SELECT 1 FROM "{escaped_table}" WHERE "{column}" IN '
+                    "(SELECT id FROM operations WHERE source='tma-крипта') LIMIT 1"
+                ):
+                    raise RuntimeError(f"Ambiguous crypto operation link: referenced by {table}")
+    await conn.execute("DROP TABLE IF EXISTS crypto_transactions")
+    await conn.execute("DELETE FROM operations WHERE source='tma-крипта'")
+    await conn.execute("DROP TABLE IF EXISTS crypto_holdings")
+    await conn.execute("DELETE FROM settings WHERE key = 'crypto_overview_visible'")
+
+
 _MIGRATIONS = (
     (1, "legacy_columns", _migrate_legacy_columns),
     (2, "indexes_after_columns", _migrate_indexes),
@@ -489,6 +556,7 @@ _MIGRATIONS = (
     (14, "card_repayment_expenses", _migrate_card_repayment_expenses),
     (15, "credit_card_minimums", _migrate_credit_card_minimums),
     (16, "personal_debt_ledger", _migrate_personal_debt_ledger),
+    (17, "remove_crypto", _migrate_remove_crypto),
 )
 
 

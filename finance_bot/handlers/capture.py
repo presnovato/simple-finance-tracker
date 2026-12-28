@@ -450,7 +450,6 @@ _REVERSED_LINKS = (
     "платёж по кредиту", "операция кредитной карты", "личный долг",
     "возврат личного долга",
 )
-_UNREVERSED_LINKS = ("крипто-операция",)
 
 
 def undo_markup(op_id: int) -> InlineKeyboardMarkup:
@@ -474,7 +473,7 @@ def _operation_view(op: dict) -> dict:
 async def delete_operation_from_bot(op_id: int, what: str = "") -> tuple[str, bool]:
     """Мягко удаляет операцию и возвращает текст ответа и флаг успеха.
 
-    Жёсткий DELETE падал на операциях, на которые ссылаются долги или крипта
+    Жёсткий DELETE падал на операциях, на которые ссылаются долги
     (foreign keys включены). Какие остатки пересчитались, решает soft_delete:
     здесь только называем уже известные связи.
     """
@@ -489,11 +488,8 @@ async def delete_operation_from_bot(op_id: int, what: str = "") -> tuple[str, bo
         "Вернуть — кнопка под этим сообщением или История → фильтр «Удалённые».",
     ]
     reversed_labels = [label for label in links if label in _REVERSED_LINKS]
-    kept_labels = [label for label in links if label in _UNREVERSED_LINKS]
     if reversed_labels:
         lines.append("Пересчитал остатки: " + ", ".join(reversed_labels) + ".")
-    if kept_labels:
-        lines.append("Не пересчитал остатки: " + ", ".join(kept_labels) + ".")
     return "\n".join(lines), True
 
 

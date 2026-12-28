@@ -761,37 +761,6 @@ async def test_totals_since_matches_pure_reference(sqlite_database):
     assert totals["movement_count"] == reference["movement_count"]
 
 
-async def test_crypto_transaction_updates_balance_and_rolls_back(sqlite_database):
-    purchase = await queries.insert_crypto_transaction(
-        asset="BTC",
-        quantity_delta=Decimal("0.001"),
-        rub_amount=Decimal("5000"),
-        op_date=date(2026, 7, 26),
-        comment="покупка BTC",
-    )
-    sale = await queries.insert_crypto_transaction(
-        asset="BTC",
-        quantity_delta=Decimal("-0.0004"),
-        rub_amount=Decimal("2500"),
-        op_date=date(2026, 7, 27),
-        comment="продажа BTC",
-    )
-
-    holdings = await queries.list_crypto_holdings()
-    assert holdings[0]["asset"] == "BTC"
-    assert holdings[0]["quantity"] == Decimal("0.0006")
-    totals = await queries.totals(date(2026, 7, 1), date(2026, 7, 31))
-    assert totals["transfer_out"] == Decimal("5000.00")
-    assert totals["transfer_in"] == Decimal("2500.00")
-    operation = await queries.get_operation(purchase["operation_id"])
-    assert operation is not None
-    assert operation["transfer_direction"] == "out"
-    deleted = await queries.delete_crypto_transaction(sale["id"])
-    assert deleted is not None
-    assert (await queries.list_crypto_holdings())[0]["quantity"] == Decimal("0.001")
-    assert await queries.get_operation(sale["operation_id"]) is None
-
-
 async def test_backup_to_creates_readable_consistent_sqlite_copy(sqlite_database):
     await _insert_expense("42.50")
     backup_path = sqlite_database.parent / "backup.db"
@@ -1048,6 +1017,7 @@ async def test_schema_migration_history_is_recorded(sqlite_database):
         {"version": 14, "name": "card_repayment_expenses"},
         {"version": 15, "name": "credit_card_minimums"},
         {"version": 16, "name": "personal_debt_ledger"},
+        {"version": 17, "name": "remove_crypto"},
     ]
 
 

@@ -6,7 +6,6 @@ import pytest
 from finance_bot.api.schemas import (
     ValidationError,
     balance_anchor,
-    crypto_overview_patch,
     debt_adjust,
     debt_create,
     debt_payment,
@@ -45,12 +44,6 @@ def test_balance_anchor_accepts_signed_amount_and_rejects_future_date():
         balance_anchor({"amount": "100", "anchor_date": "2026-09-09"}, date(2026, 9, 8))
     with pytest.raises(ValidationError):
         balance_anchor({"amount": 100.5}, date(2026, 9, 8))
-
-
-def test_crypto_overview_patch_accepts_only_boolean_visibility():
-    assert crypto_overview_patch({"visible": False}) is False
-    with pytest.raises(ValidationError):
-        crypto_overview_patch({"visible": "false"})
 
 
 def test_transfer_patch_clears_category_and_any_patch_is_validated():

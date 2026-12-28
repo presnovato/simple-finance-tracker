@@ -33,14 +33,6 @@ from .budget import (
     weekly_budget_daily_spent,
 )
 from .cards import card_annotations, find_credit_card, post_card_operation
-from .crypto import (
-    delete_crypto_transaction,
-    get_crypto_transaction,
-    insert_crypto_transaction,
-    list_crypto_holdings,
-    list_crypto_transactions,
-    patch_crypto_holding,
-)
 from .debts import (
     DebtPaymentError,
     adjust_debt_balance,
@@ -153,7 +145,6 @@ __all__ = [
     "debt_payment_history",
     "DebtPaymentError",
     "DECIMAL_TEXT_COLUMNS",
-    "delete_crypto_transaction",
     "delete_debt",
     "delete_manual_capture_session",
     "delete_operation",
@@ -169,7 +160,6 @@ __all__ = [
     "from_cents",
     "get_by_tg_message_id",
     "get_capture_file",
-    "get_crypto_transaction",
     "get_debt",
     "get_idempotent_response",
     "get_manual_capture_session",
@@ -182,7 +172,6 @@ __all__ = [
     "get_weekly_budget_template",
     "income_by_category",
     "income_by_day",
-    "insert_crypto_transaction",
     "insert_debt",
     "insert_operation",
     "insert_operation_once",
@@ -190,8 +179,6 @@ __all__ = [
     "insert_subscription",
     "latest_balance_snapshot",
     "list_balance_snapshots",
-    "list_crypto_holdings",
-    "list_crypto_transactions",
     "list_debt_payments",
     "list_debts",
     "list_operations",
@@ -202,7 +189,6 @@ __all__ = [
     "operations_for_export",
     "operation_counts_for_period",
     "operations_totals",
-    "patch_crypto_holding",
     "post_card_operation",
     "patch_debt",
     "patch_operation",
