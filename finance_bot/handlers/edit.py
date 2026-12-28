@@ -5,7 +5,6 @@
 """
 
 import logging
-import re
 import secrets
 from datetime import date
 
@@ -22,6 +21,7 @@ from finance_bot.core.dates import effective_today, format_day_month
 from finance_bot.database import queries
 from finance_bot.handlers import capture, manual
 from finance_bot.services import llm
+from finance_bot.services.capture_intents import is_explicit_correction  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
@@ -44,22 +44,9 @@ STALE_TARGET_TEXT = "⌛ Выбор устарел — пришли просьб
 MISSING_TARGET_TEXT = "⚠️ Операция не найдена."
 _EMPTY_KEYBOARD = InlineKeyboardMarkup(inline_keyboard=[])
 
-# Явная просьба исправить без reply на подтверждение. Обычная покупка
-# («такси 540») под шаблон не попадает и остаётся новым вводом.
-_EXPLICIT_CORRECTION_RE = re.compile(
-    r"\b(?:исправь(?:те)?|поправь(?:те)?|измени(?:те)?|поменяй(?:те)?|замени(?:те)?|переправь)\b"
-    r"|\b(?:исправить|поправить|изменить|поменять|заменить|переправить)\s+"
-    r"(?:сумм\w*|категори\w*|комментари\w*|дат[ауые]|тип|сч[её]т|операци\w*|запись|на\s+\d+)\b",
-    re.IGNORECASE,
-)
-
 # Выбранная цель для явной просьбы без reply. Ключ — короткий токен из
 # callback_data; после выбора токен удаляется.
 _pending_targets: dict[str, dict] = {}
-
-
-def is_explicit_correction(text: str | None) -> bool:
-    return bool(text and _EXPLICIT_CORRECTION_RE.search(text))
 
 
 def _short(text: str, limit: int = 40) -> str:
