@@ -30,6 +30,10 @@ def _money(value) -> str:
     return f"{formatted}₽"
 
 
+def _personal_key(message: Message) -> str:
+    return f"tg:personal:{message.chat.id}:{message.message_id}"
+
+
 def _remember_pending(
     kind: str, intent: dict, message: Message, candidates: list[dict],
 ) -> str:
@@ -37,6 +41,7 @@ def _remember_pending(
     _pending_choices[token] = {
         "kind": kind,
         "intent": dict(intent),
+        "key": _personal_key(message) if kind == "personal" else None,
         "message_id": getattr(message, "message_id", None),
         "candidates": [dict(row) for row in candidates],
     }
@@ -226,19 +231,20 @@ async def _personal_new(message: Message, intent: dict) -> None:
     direction_text = "мне должны" if intent["direction"] == "owed_to_me" \
         else "я должен"
     comment = intent["comment"] or f"Личный долг: {intent['person']}"
-    operation_id = await _insert_operation(
-        intent, type_="перевод", category=None, comment=comment,
-        needs_review=intent["needs_review"],
-        transfer_direction="out" if intent["direction"] == "owed_to_me" else "in",
-    )
-    await queries.insert_personal_debt(
-        person=intent["person"], direction=intent["direction"],
-        principal=intent["amount"], opened_at=intent["date"],
-        due_date=intent["due_date"], comment=comment, operation_id=operation_id,
-    )
+    try:
+        debt = await queries.insert_personal_debt(
+            person=intent["person"], direction=intent["direction"],
+            principal=intent["amount"], opened_at=intent["date"],
+            due_date=intent["due_date"], comment=comment, operation_id=None,
+            cash_effect="movement", source="бот-долг", needs_review=intent["needs_review"],
+            idempotency_key=_personal_key(message),
+        )
+    except queries.DebtPaymentError as exc:
+        await message.reply(f"⚠️ Не записал долг: {exc}.")
+        return
     await _reply_and_link(
         message,
-        operation_id,
+        debt["operation_id"],
         f"✅ Записал личный долг: {intent['person']} · {direction_text} · "
         f"{_money(intent['amount'])}",
     )
@@ -274,6 +280,7 @@ async def _personal_repay(message: Message, intent: dict) -> None:
     try:
         result = await queries.create_personal_debt_payment(
             matches[0]["id"], intent["date"], intent["amount"],
+            idempotency_key=_personal_key(message),
             cash_effect="movement", comment=comment, source="бот-долг",
             needs_review=intent["needs_review"],
             return_operation_details=True,
@@ -416,7 +423,10 @@ async def choose_personal_debt(callback: CallbackQuery) -> None:
              if row["id"] == int(debt_text)),
             None,
         )
-        if chosen and chosen.get("direction") in {"owed_to_me", "i_owe"}:
+        if not chosen:
+            await callback.answer("Выбор устарел", show_alert=True)
+            return
+        if chosen.get("direction") in {"owed_to_me", "i_owe"}:
             intent["direction"] = chosen["direction"]
         comment = intent["comment"] or (
             f"Возврат долга: {intent['person'] or 'без имени'}"
@@ -424,6 +434,7 @@ async def choose_personal_debt(callback: CallbackQuery) -> None:
         try:
             result = await queries.create_personal_debt_payment(
                 int(debt_text), intent["date"], intent["amount"],
+                idempotency_key=pending["key"],
                 cash_effect="movement", comment=comment, source="бот-долг",
                 needs_review=intent["needs_review"],
                 return_operation_details=True,

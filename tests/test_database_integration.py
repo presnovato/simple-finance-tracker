@@ -674,15 +674,20 @@ async def test_remaining_query_surface_and_pragmas(sqlite_database):
         comment="до зарплаты",
         operation_id=None,
     )
-    payment_operation_id = await _insert_expense("25", category="Финансовые обязательства")
+    payment_operation_id = await queries.insert_operation(
+        date(2026, 7, 26), "перевод", Decimal("25"), None, "долг", None,
+        "test", False, transfer_direction="out",
+    )
     paid = await queries.record_personal_debt_payment(
         personal["id"],
         payment_operation_id,
         date(2026, 7, 26),
         Decimal("25"),
     )
-    patched_personal = await queries.patch_personal_debt(
-        personal["id"], {"balance": Decimal("0")}
+    with pytest.raises(queries.DebtPaymentError):
+        await queries.patch_personal_debt(personal["id"], {"balance": Decimal("0")})
+    patched_personal = await queries.create_personal_debt_payment(
+        personal["id"], date(2026, 7, 26), Decimal("50")
     )
     assert paid is not None
     assert paid["balance"] == Decimal("50.00")

@@ -2,6 +2,7 @@
 
 from finance_bot.api import schemas
 from finance_bot.database import queries
+from finance_bot.database.queries.personal_debts import validate_ledger_patch
 from finance_bot.services import mcp_operations
 from finance_bot.services.mcp_operations import (
     INPUT_ERRORS,
@@ -192,12 +193,15 @@ async def _update(
             raise schemas.ValidationError("changes must be an object")
         _money_strings(changes, MONEY_FIELDS)
         fields = schemas.personal_debt_patch(changes, current)
+        validate_ledger_patch(current, fields)
         if expected is not None:
             if not isinstance(expected, dict):
                 raise schemas.ValidationError("expected должен быть объектом")
             _money_strings(expected, MONEY_FIELDS)
         if not _expected_matches(current, expected):
             return {"error": "conflict"}
+    except queries.DebtPaymentError as exc:
+        return _debt_error(exc)
     except INPUT_ERRORS as exc:
         return _invalid(exc)
     preview = {**current, **fields}

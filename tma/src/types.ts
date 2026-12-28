@@ -223,6 +223,7 @@ export interface DebtSummary {
 export type PersonalDebtDirection = 'owed_to_me' | 'i_owe'
 
 export interface PersonalDebt {
+  ledger_locked?: boolean
   id: number
   person: string
   direction: PersonalDebtDirection

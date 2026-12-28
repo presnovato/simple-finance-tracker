@@ -525,7 +525,11 @@ async def on_keep(callback: CallbackQuery) -> None:
 @router.callback_query(F.data.startswith("undo:"))
 async def on_undo(callback: CallbackQuery) -> None:
     op_id = int(callback.data.split(":")[1])
-    restored = await queries.restore_operation(op_id)
+    try:
+        restored = await queries.restore_operation(op_id)
+    except queries.DebtPaymentError as exc:
+        await callback.answer(str(exc), show_alert=True)
+        return
     if restored is None:
         await callback.answer("Не нашёл удалённую операцию", show_alert=True)
         return

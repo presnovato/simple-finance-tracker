@@ -99,6 +99,20 @@ async def _insert_ledger_entry(
 
 # --- личные долги ---------------------------------------------------------
 
+_DEBT_SELECT = """
+        SELECT d.*,
+               (SELECT count(*) FROM personal_debt_payments p
+                WHERE p.personal_debt_id = d.id AND p.voided = 0
+                  AND p.kind = 'payment') AS payment_count,
+               (SELECT count(*) FROM personal_debt_payments p
+                WHERE p.personal_debt_id = d.id AND p.voided = 0)
+                 AS history_count,
+               (SELECT COUNT(*) > 1 OR COUNT(operation_id) > 0 OR COUNT(CASE WHEN kind = 'payment' THEN 1 END) > 0
+                FROM personal_debt_payments p WHERE p.personal_debt_id = d.id) AS ledger_locked
+        FROM personal_debts d
+"""
+
+
 async def list_personal_debts(
     status: str | None = None, *, archived: bool = False
 ) -> list[dict]:
@@ -108,15 +122,7 @@ async def list_personal_debts(
         conditions.append("d.status = ?")
         args.append(status)
     rows = await get_pool().fetch(
-        f"""
-        SELECT d.*,
-               (SELECT count(*) FROM personal_debt_payments p
-                WHERE p.personal_debt_id = d.id AND p.voided = 0
-                  AND p.kind = 'payment') AS payment_count,
-               (SELECT count(*) FROM personal_debt_payments p
-                WHERE p.personal_debt_id = d.id AND p.voided = 0)
-                 AS history_count
-        FROM personal_debts d
+        f"""{_DEBT_SELECT}
         WHERE {' AND '.join(conditions)}
         ORDER BY (d.status = 'open') DESC, d.due_date NULLS LAST,
                  d.opened_at, d.id
@@ -128,16 +134,7 @@ async def list_personal_debts(
 
 async def get_personal_debt(personal_debt_id: int) -> dict | None:
     row = await get_pool().fetchrow(
-        """
-        SELECT d.*,
-               (SELECT count(*) FROM personal_debt_payments p
-                WHERE p.personal_debt_id = d.id AND p.voided = 0
-                  AND p.kind = 'payment') AS payment_count,
-               (SELECT count(*) FROM personal_debt_payments p
-                WHERE p.personal_debt_id = d.id AND p.voided = 0)
-                 AS history_count
-        FROM personal_debts d WHERE d.id = ?
-        """,
+        _DEBT_SELECT + " WHERE d.id = ?",
         personal_debt_id,
     )
     return _row(row) if row else None
@@ -157,15 +154,8 @@ async def delete_personal_debt(personal_debt_id: int) -> bool:
     pool = get_pool()
     async with pool.acquire() as conn:
         async with _transaction(conn):
-            row = await conn.fetchrow(
-                """
-                SELECT COUNT(*) AS count FROM personal_debt_payments
-                WHERE personal_debt_id = ?
-                  AND (kind = 'payment' OR operation_id IS NOT NULL)
-                """,
-                personal_debt_id,
-            )
-            if row is None or row["count"]:
+            debt = await get_personal_debt(personal_debt_id)
+            if debt is None or debt["ledger_locked"]:
                 return False
             await conn.execute(
                 "DELETE FROM personal_debt_payments WHERE personal_debt_id = ?",
@@ -176,6 +166,30 @@ async def delete_personal_debt(personal_debt_id: int) -> bool:
                 personal_debt_id,
             )
             return deleted is not None
+
+
+async def _replayed_transfer(conn, key, debt_id, kind, amount, day, effect):
+    if not key:
+        return None
+    row = await conn.fetchrow(
+        """
+        SELECT p.*, p.id = (SELECT MIN(first.id) FROM personal_debt_payments first
+                            WHERE first.personal_debt_id = p.personal_debt_id) AS opening
+        FROM personal_debt_payments p WHERE p.idempotency_key = ?
+        """, key,
+    )
+    if row is None:
+        return None
+    if (
+        bool(row["opening"]) != (debt_id is None)
+        or (debt_id is not None and row["personal_debt_id"] != debt_id)
+        or row["kind"] != kind or row["amount"] != to_cents(amount)
+        or row["pay_date"] != day.isoformat() or row["cash_effect"] != effect
+    ):
+        raise DebtPaymentError("ключ идемпотентности уже использован для другой операции")
+    if row["voided"]:
+        raise DebtPaymentError("этот перевод уже отменён")
+    return row
 
 
 async def insert_personal_debt(
@@ -190,6 +204,7 @@ async def insert_personal_debt(
     cash_effect: str | None = None,
     idempotency_key: str | None = None,
     source: str = "tma-долг",
+    needs_review: bool = False,
 ) -> dict:
     principal_cents = to_cents(principal)
     if principal_cents <= 0:
@@ -206,28 +221,18 @@ async def insert_personal_debt(
     pool = get_pool()
     async with pool.acquire() as conn:
         async with _transaction(conn):
-            if idempotency_key:
-                duplicate = await conn.fetchrow(
-                    """
-                    SELECT personal_debt_id, kind FROM personal_debt_payments
-                    WHERE idempotency_key = ?
-                    """,
-                    idempotency_key,
+            duplicate = await _replayed_transfer(
+                conn, idempotency_key, None, "advance", principal, opened_at, cash_effect
+            )
+            if duplicate:
+                existing = await conn.fetchrow(
+                    "SELECT * FROM personal_debts WHERE id = ?", duplicate["personal_debt_id"]
                 )
-                if duplicate:
-                    if duplicate["kind"] != "advance":
-                        raise DebtPaymentError(
-                            "ключ идемпотентности уже использован"
-                        )
-                    existing = await conn.fetchrow(
-                        "SELECT * FROM personal_debts WHERE id = ?",
-                        duplicate["personal_debt_id"],
-                    )
-                    if existing is None:
-                        raise DebtPaymentError(
-                            "ключ идемпотентности уже использован"
-                        )
-                    return _row(existing)
+                if not existing or (
+                    existing["person"], existing["direction"], existing["due_date"], existing["comment"]
+                ) != (person, direction, _date_value(due_date), comment):
+                    raise DebtPaymentError("ключ идемпотентности уже использован для другого долга")
+                return _row(existing)
             ledger_operation_id = operation_id
             if cash_effect == "movement" and ledger_operation_id is None:
                 ledger_operation_id, _ = await _insert_transfer_operation(
@@ -238,6 +243,8 @@ async def insert_personal_debt(
                     debt_direction=direction,
                     kind="advance",
                     source=source,
+                    needs_review=needs_review,
+                    comment=comment if source == "бот-долг" else None,
                 )
             row = await conn.fetchrow(
                 """
@@ -293,12 +300,33 @@ async def patch_personal_debt(
         updates["status"] = "closed" if updates["balance"] <= 0 else "open"
     columns = ", ".join(f"{key} = ?" for key in updates)
     values = [_db_value(key, value) for key, value in updates.items()]
-    row = await get_pool().fetchrow(
-        f"UPDATE personal_debts SET {columns} WHERE id = ? RETURNING *",
-        *values,
-        personal_debt_id,
-    )
-    return _row(row) if row else None
+    conn = get_pool()
+    async with _transaction(conn):
+        current = await get_personal_debt(personal_debt_id)
+        if current is None:
+            return None
+        validate_ledger_patch(current, updates)
+        await conn.execute(
+            f"UPDATE personal_debts SET {columns} WHERE id = ?", *values, personal_debt_id
+        )
+        if not current["ledger_locked"] and updates.keys() & {"direction", "principal", "opened_at"}:
+            new = {**current, **updates}
+            await conn.execute(
+                """UPDATE personal_debt_payments SET amount = ?, direction = ?, pay_date = ?
+                   WHERE personal_debt_id = ? AND kind = 'advance' AND operation_id IS NULL""",
+                to_cents(new["principal"]),
+                personal_debt_transfer_direction(new["direction"], "advance"),
+                new["opened_at"].isoformat(), personal_debt_id,
+            )
+        return await get_personal_debt(personal_debt_id)
+
+
+def validate_ledger_patch(current: dict, changes: dict) -> None:
+    protected = {"direction", "principal", "balance", "opened_at", "status"}
+    if current["ledger_locked"] and any(
+        changes[key] != current[key] for key in protected.intersection(changes)
+    ):
+        raise DebtPaymentError("Сумма, дата и направление долга связаны с историей переводов")
 
 
 async def personal_debt_annotations(operation_ids: list[int]) -> dict[int, dict]:
@@ -353,12 +381,14 @@ async def record_personal_debt_payment(
             if operation_id is not None:
                 duplicate = await conn.fetchrow(
                     """
-                    SELECT personal_debt_id FROM personal_debt_payments
+                    SELECT personal_debt_id, kind FROM personal_debt_payments
                     WHERE operation_id = ?
                     """,
                     operation_id,
                 )
                 if duplicate:
+                    if duplicate["personal_debt_id"] != personal_debt_id or duplicate["kind"] != "payment":
+                        raise DebtPaymentError("перевод уже связан с другой записью")
                     row = await conn.fetchrow(
                         "SELECT * FROM personal_debts WHERE id = ?",
                         duplicate["personal_debt_id"],
@@ -379,6 +409,18 @@ async def record_personal_debt_payment(
                 raise DebtPaymentError("сумма платежа должна быть больше нуля")
             if amount > debt["balance"]:
                 raise DebtPaymentError("платёж не может быть больше остатка")
+            if operation_id is not None:
+                operation = await conn.fetchrow(
+                    "SELECT * FROM operations WHERE id = ? AND deleted_at IS NULL", operation_id
+                )
+                if not operation or (
+                    operation["type"], operation["transfer_direction"],
+                    operation["amount"], operation["op_date"]
+                ) != (
+                    "перевод", personal_debt_transfer_direction(debt["direction"], "payment"),
+                    to_cents(amount), pay_date.isoformat()
+                ):
+                    raise DebtPaymentError("перевод не соответствует возврату долга")
             await _insert_ledger_entry(
                 conn,
                 debt_id=personal_debt_id,
@@ -433,36 +475,22 @@ async def _create_transfer(
     pool = get_pool()
     async with pool.acquire() as conn:
         async with _transaction(conn):
-            if idempotency_key:
-                duplicate = await conn.fetchrow(
-                    """
-                    SELECT personal_debt_id, operation_id
-                    FROM personal_debt_payments
-                    WHERE idempotency_key = ?
-                    """,
-                    idempotency_key,
-                )
-                if duplicate:
-                    row = await conn.fetchrow(
-                        "SELECT * FROM personal_debts WHERE id = ?",
-                        duplicate["personal_debt_id"],
-                    )
-                    if row is None:
-                        return None
-                    result = _row(row)
-                    if return_operation_details:
-                        return {
-                            "debt": result,
-                            "operation_id": duplicate["operation_id"],
-                            "operation_created": False,
-                        }
-                    return result
+            duplicate = await _replayed_transfer(
+                conn, idempotency_key, personal_debt_id, kind, amount, pay_date, cash_effect
+            )
             debt_raw = await conn.fetchrow(
                 "SELECT * FROM personal_debts WHERE id = ?", personal_debt_id
             )
             if debt_raw is None:
                 return None
             debt = _row(debt_raw)
+            if duplicate:
+                if return_operation_details:
+                    return {
+                        "debt": debt, "operation_id": duplicate["operation_id"],
+                        "operation_created": False,
+                    }
+                return debt
             if debt["archived"]:
                 if kind == "payment":
                     raise DebtPaymentError("архивный долг нельзя оплачивать")
@@ -678,6 +706,8 @@ async def _sync_linked_personal_debt(conn, op_id: int, updates: dict) -> None:
     if "op_date" in updates:
         value = updates["op_date"]
         pay_date = value.isoformat() if hasattr(value, "isoformat") else str(value)
+        if debt["operation_id"] == op_id:
+            await conn.execute("UPDATE personal_debts SET opened_at = ? WHERE id = ?", pay_date, debt["id"])
         await conn.execute(
             "UPDATE personal_debt_payments SET pay_date = ? WHERE id = ?",
             pay_date,

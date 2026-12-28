@@ -166,6 +166,7 @@ class FakeMessage:
     def __init__(self, text: str | None = None):
         self.text = text
         self.message_id = 501
+        self.chat = SimpleNamespace(id=7)
         self.replies: list[str] = []
         self.reply_markups: list = []
         self.edits: list[str] = []
@@ -485,16 +486,17 @@ async def test_bot_personal_debt_messages_write_transfer_ledger(sqlite_database)
         moment=datetime(2026, 7, 1, tzinfo=timezone.utc),
     )
     message = FakeMessage()
-    await debts_handler._personal_new(
-        message,
-        _intent(
-            intent="personal_debt_new",
-            person="Вася",
-            direction="owed_to_me",
-            amount=Decimal("5000"),
-            date=date(2026, 7, 20),
-        ),
-    )
+    for _ in range(2):
+        await debts_handler._personal_new(
+            message,
+            _intent(
+                intent="personal_debt_new",
+                person="Вася",
+                direction="owed_to_me",
+                amount=Decimal("5000"),
+                date=date(2026, 7, 20),
+            ),
+        )
     debts = await queries.list_personal_debts("open")
     assert len(debts) == 1
     debt = debts[0]
@@ -509,16 +511,18 @@ async def test_bot_personal_debt_messages_write_transfer_ledger(sqlite_database)
     assert operation["transfer_direction"] == "out"
     assert operation["comment"] == "Личный долг: Вася"
 
-    await debts_handler._personal_repay(
-        message,
-        _intent(
-            intent="personal_debt_repay",
-            person="Вася",
-            direction="owed_to_me",
-            amount=Decimal("1500"),
-            date=date(2026, 7, 21),
-        ),
-    )
+    message.message_id += 1
+    for _ in range(2):
+        await debts_handler._personal_repay(
+            message,
+            _intent(
+                intent="personal_debt_repay",
+                person="Вася",
+                direction="owed_to_me",
+                amount=Decimal("1500"),
+                date=date(2026, 7, 21),
+            ),
+        )
     debt = await queries.get_personal_debt(debt["id"])
     assert debt["balance"] == Decimal("3500.00")
     assert (await balance_service.get_snapshot())["amount"] == Decimal("16500.00")
@@ -532,3 +536,12 @@ async def test_bot_personal_debt_messages_write_transfer_ledger(sqlite_database)
     assert payment_operation["comment"] == "Возврат долга: Вася"
     assert payment_operation["source"] == "бот-долг"
     assert "осталось 3 500,00₽" in message.replies[-1]
+
+    from finance_bot.handlers.capture import on_undo
+
+    await queries.soft_delete_operation(history[0]["operation_id"])
+    await queries.soft_delete_operation(history[1]["operation_id"])
+    callback = FakeCallback(f"undo:{history[0]['operation_id']}", message)
+    await on_undo(callback)
+    assert callback.answers[0][1]["show_alert"]
+    assert await queries.personal_debt_history(debt["id"]) == []

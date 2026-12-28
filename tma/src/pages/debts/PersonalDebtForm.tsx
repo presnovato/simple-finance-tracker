@@ -70,7 +70,12 @@ export function PersonalDebtForm({
         )
       } else {
         const payload = debt
-          ? Object.fromEntries(Object.entries(form).filter(([, value]) => value !== ''))
+          ? {
+            person: form.person, comment: form.comment || null, due_date: form.due_date || null,
+            ...(!debt.ledger_locked && {
+              direction: form.direction, principal: form.principal, opened_at: form.opened_at,
+            }),
+          }
           : personalDebtCreatePayload(form, cashEffect, submissionKey)
         await api<PersonalDebt>(debt ? `/api/personal-debts/${debt.id}` : '/api/personal-debts', {
           method: debt ? 'PATCH' : 'POST', body: JSON.stringify(payload),
@@ -120,17 +125,21 @@ export function PersonalDebtForm({
   return (
     <div className="debt-form">
       <TKInput label="Человек" value={form.person} onChange={(value) => setForm({ ...form, person: value })} />
-      <TKSelect
-        label="Направление"
-        options={[{ value: 'owed_to_me', label: 'Мне должны' }, { value: 'i_owe', label: 'Я должен' }]}
-        value={form.direction}
-        onChange={(value) => setForm({ ...form, direction: value as PersonalDebtDirection })}
-      />
-      <TKInput label="Сумма" inputMode="decimal" value={form.principal} onChange={(value) => setForm({ ...form, principal: value.replace(',', '.') })} />
-      <div className="debt-form-grid">
-        <TKNativeField type="date" label="Дата" value={form.opened_at} onChange={(value) => setForm({ ...form, opened_at: value })} />
-        <TKNativeField type="date" label="Срок (необязательно)" value={form.due_date} onChange={(value) => setForm({ ...form, due_date: value })} />
-      </div>
+      {debt?.ledger_locked ? (
+        <p className="sheet-hint">Сумма, дата и направление долга связаны с историей переводов.</p>
+      ) : (
+        <>
+          <TKSelect
+            label="Направление"
+            options={[{ value: 'owed_to_me', label: 'Мне должны' }, { value: 'i_owe', label: 'Я должен' }]}
+            value={form.direction}
+            onChange={(value) => setForm({ ...form, direction: value as PersonalDebtDirection })}
+          />
+          <TKInput label="Сумма" inputMode="decimal" value={form.principal} onChange={(value) => setForm({ ...form, principal: value.replace(',', '.') })} />
+            <TKNativeField type="date" label="Дата" value={form.opened_at} onChange={(value) => setForm({ ...form, opened_at: value })} />
+        </>
+      )}
+      <TKNativeField type="date" label="Срок (необязательно)" value={form.due_date} onChange={(value) => setForm({ ...form, due_date: value })} />
       <TKTextarea label="Комментарий" rows={2} value={form.comment} onChange={(value) => setForm({ ...form, comment: value })} />
       {!debt && (
         <>

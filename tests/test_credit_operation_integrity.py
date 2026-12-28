@@ -1121,3 +1121,50 @@ async def test_api_personal_debt_ledger_advance_return_history_and_conflicts(
         assert len(await queries.list_operations()) == 3
     finally:
         await client.close()
+
+
+async def test_personal_ledger_edit_delete_and_replay_guards(sqlite_database):
+    debt = await _advance_debt(idempotency_key="opening")
+    other = await _advance_debt(cash_effect="already_in_balance")
+    day = date(2026, 11, 6)
+    amount = Decimal("1500")
+    assert (await queries.get_personal_debt(other["id"]))["ledger_locked"] is False
+    assert await queries.delete_personal_debt(other["id"])
+    other = await _advance_debt()
+    for change in (
+        {"principal": amount}, {"direction": "i_owe"}, {"opened_at": day},
+        {"balance": amount}, {"status": "closed"},
+    ):
+        with pytest.raises(queries.DebtPaymentError):
+            await queries.patch_personal_debt(debt["id"], change)
+    updated = await queries.patch_personal_debt(debt["id"], {"person": "Ира"})
+    assert updated["person"] == "Ира"
+    with pytest.raises(queries.DebtPaymentError):
+        await queries.record_personal_debt_payment(
+            other["id"], debt["operation_id"], debt["opened_at"], debt["principal"]
+        )
+    pay = queries.create_personal_debt_payment
+    await pay(debt["id"], day, amount, "return-key")
+    for target, value in ((other, amount), (debt, Decimal("1"))):
+        with pytest.raises(queries.DebtPaymentError):
+            await pay(target["id"], day, value, "return-key")
+    with pytest.raises(queries.DebtPaymentError):
+        await queries.create_personal_debt_advance(debt["id"], day, amount, "return-key")
+    assert (await queries.get_personal_debt(debt["id"]))["balance"] == Decimal("3500")
+    await queries.soft_delete_operation(other["operation_id"])
+    assert (await queries.get_personal_debt(other["id"]))["ledger_locked"] is True
+    assert not await queries.delete_personal_debt(other["id"])
+
+
+async def test_cancelled_personal_transfer_cannot_be_confirmed_by_replay(sqlite_database):
+    debt = await _advance_debt(idempotency_key="opening")
+    args = (debt["id"], date(2026, 11, 6), Decimal("1500"), "return-key")
+    await queries.create_personal_debt_payment(*args)
+    payment, opening = await queries.personal_debt_history(debt["id"])
+    await queries.soft_delete_operation(payment["operation_id"])
+    with pytest.raises(queries.DebtPaymentError, match="отмен"):
+        await queries.create_personal_debt_payment(*args)
+    await queries.soft_delete_operation(opening["operation_id"])
+    with pytest.raises(queries.DebtPaymentError, match="отмен"):
+        await _advance_debt(idempotency_key="opening")
+    assert await queries.personal_debt_history(debt["id"]) == []

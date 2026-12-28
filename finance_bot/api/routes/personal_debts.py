@@ -59,7 +59,10 @@ async def patch_personal_debt(request: web.Request) -> web.Response:
         return _error(str(exc))
     except (web.HTTPBadRequest, TypeError):
         return _error("некорректный JSON")
-    updated = await queries.patch_personal_debt(debt_id, fields)
+    try:
+        updated = await queries.patch_personal_debt(debt_id, fields)
+    except queries.DebtPaymentError as exc:
+        return _error(str(exc), 409)
     if updated is None:
         return _error("личный долг не найден", 404)
     return web.json_response(schemas.operation_json(updated))
