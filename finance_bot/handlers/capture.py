@@ -818,6 +818,10 @@ async def on_text(message: Message) -> None:
     # Любой текст снимает ожидание скриншота-списка после /list: режим
     # живёт ровно одно сообщение. Скриншот ловится раньше, в photo/document.
     clear_list_mode()
+    from finance_bot.handlers import edit as edit_handler
+    if edit_handler.is_explicit_correction(message.text):
+        await edit_handler.offer_correction_targets(message)
+        return
     if await manual.handle_text(message):
         return
     today = effective_today()

@@ -203,14 +203,30 @@ def build_extract_many_prompt(
 {MCC_MAP}"""
 
 
-CORRECT_PROMPT = """Ты правишь запись финансовой операции по указанию пользователя.
-Текущая запись (JSON): {record}
+CORRECT_PROMPT = """Ты правишь уже существующую запись финансовой операции.
+Текущая запись целиком (JSON): {record}
 Заметка этой операции (только контекст, не изменять): «{note}»
 Текст предыдущего сообщения бота или исходный контекст: «{context}»
 Указание пользователя: «{instruction}»
-Верни СТРОГО один JSON-объект той же структуры со ВСЕМИ полями
-(и изменёнными, и оставшимися как были), без пояснений. Поле note должно
-остаться без изменений; используй заметку только при разборе указания."""
+
+Правила:
+- Меняй ТОЛЬКО те поля, которые пользователь явно назвал в указании.
+- Все остальные поля верни точно такими же, как в текущей записи: не
+  пересчитывай, не переименовывай и не «улучшай» их.
+- Просит только сумму — не трогай категорию, комментарий, дату, тип, счёт
+  и остальные поля. Просит только категорию — не трогай сумму, дату,
+  комментарий и остальное. Просит только комментарий — не трогай остальное.
+- Поле note не изменяй никогда; используй заметку только при разборе указания.
+- Если указание непонятно, противоречит правилам или просит недопустимое
+  (сумма 0 или меньше, неизвестный тип, будущая дата), верни {{}} — правку
+  отклонит код.
+- Иначе верни СТРОГО один JSON-объект той же структуры со ВСЕМИ полями
+  (и изменёнными, и оставшимися как были), без пояснений.
+- Формат: date — YYYY-MM-DD, type — расход|доход|перевод, amount — число,
+  category — строка или null, comment — строка или null,
+  account — карта|нал|null, transfer_direction — in|out|self|null,
+  card_tag — тег или null, card_effect — purchase|repayment|null,
+  needs_review — true|false."""
 
 
 def build_debt_intent_prompt(today: date) -> str:
@@ -511,6 +527,18 @@ async def extract_from_pdf(data: bytes, filename: str, today: date) -> dict:
     return dict(FALLBACK, date=today)
 
 
+def _valid_correction_date(value, today: date) -> bool:
+    if isinstance(value, list):
+        value = value[0] if value else None
+    if value is None:
+        return False
+    try:
+        parsed = date.fromisoformat(str(value).strip()[:10])
+    except ValueError:
+        return False
+    return parsed <= today
+
+
 async def correct_operation(
     record: dict,
     instruction: str,
@@ -550,7 +578,28 @@ async def correct_operation(
         )
         if not isinstance(returned_fields, dict) or not any(k in returned_fields for k in fields):
             continue
-        corrected = parse_llm_response(raw, default_date=today)
+        if "date" in returned_fields and not _valid_correction_date(
+            returned_fields["date"], today
+        ):
+            continue
+        # Partial model output must be parsed together with the current record:
+        # category and transfer_direction depend on the unchanged type.
+        merged = {}
+        for field in (*fields, "needs_review"):
+            if field in returned_fields:
+                merged[field] = returned_fields[field]
+                continue
+            previous = "op_date" if field == "date" and "op_date" in record else field
+            if previous in record:
+                value = record[previous]
+                if isinstance(value, date):
+                    value = value.isoformat()
+                elif field == "amount" and value is not None:
+                    value = str(value)
+                merged[field] = value
+        corrected = parse_llm_response(
+            json.dumps(merged, ensure_ascii=False), default_date=today
+        )
         if corrected.get("intent") != "operation":
             continue
         for field in (*fields, "needs_review"):
