@@ -10,7 +10,7 @@ from finance_bot.database import queries
 from finance_bot.services import budget as budget_service
 from finance_bot.services import operations as operation_service
 
-from ._common import _error
+from ._common import _error, overview_start_ts
 
 PAGE_SIZE = 40
 
@@ -25,6 +25,7 @@ async def operations_payload(
     needs_review: bool | None = None,
     op_date=None,
     date_from=None,
+    start_ts=None,
     date_to=None,
     deleted: bool | None = None,
 ) -> dict:
@@ -45,6 +46,7 @@ async def operations_payload(
         date_from=date_from,
         date_to=date_to,
         deleted=deleted,
+        start_ts=start_ts,
         limit=PAGE_SIZE + 1,
     )
     has_more = len(rows) > PAGE_SIZE
@@ -67,6 +69,7 @@ async def operations_payload(
         date_from=date_from,
         date_to=date_to,
         deleted=deleted,
+        start_ts=start_ts,
     )
     return {
         "items": [schemas.operation_json(row) for row in rows],
@@ -106,6 +109,7 @@ async def operations(request: web.Request) -> web.Response:
             if request.query.get("date_from") else None
         date_to = schemas.iso_date(request.query["date_to"]) \
             if request.query.get("date_to") else None
+        start_ts = await overview_start_ts(request, date_filter or date_from)
         if date_from is not None and date_to is not None and date_from > date_to:
             raise schemas.ValidationError("начало периода не может быть позже конца")
     except schemas.ValidationError as exc:
@@ -122,6 +126,7 @@ async def operations(request: web.Request) -> web.Response:
         date_from=date_from,
         date_to=date_to,
         deleted=deleted,
+        start_ts=start_ts,
     ))
 
 

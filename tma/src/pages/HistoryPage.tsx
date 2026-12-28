@@ -129,12 +129,13 @@ export function HistoryPage({
     category_null: categoryNull ? true : undefined,
     type: type || undefined,
     date: date || undefined,
+    since_anchor: preset.since_anchor && (date || dateFrom) === (preset.date || preset.date_from) || undefined,
     date_from: dateFrom || undefined,
     date_to: dateTo || undefined,
     q: search || undefined,
     needs_review: needsReview ? true : undefined,
     deleted: showDeleted ? true : undefined,
-  }), [category, categoryNull, type, date, dateFrom, dateTo, search, needsReview, showDeleted])
+  }), [preset.since_anchor, preset.date, preset.date_from, category, categoryNull, type, date, dateFrom, dateTo, search, needsReview, showDeleted])
 
   useEffect(() => {
     const version = ++requestVersion.current

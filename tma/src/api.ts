@@ -88,6 +88,7 @@ export function getUpcoming(includeContext = false): Promise<import('./types').U
 }
 
 export interface CategoryComparisonQuery {
+  sinceAnchor?: boolean
   month?: string
   dateFrom?: string
   dateTo?: string
@@ -97,6 +98,7 @@ export function getCategoryComparison(period: CategoryComparisonQuery) {
   return api<import('./types').CategoryComparisonResponse>(
     `/api/analytics/categories${queryString({
       month: period.month,
+      since_anchor: period.sinceAnchor,
       date_from: period.dateFrom,
       date_to: period.dateTo,
     })}`,

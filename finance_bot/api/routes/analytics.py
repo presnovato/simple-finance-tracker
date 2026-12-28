@@ -1,6 +1,6 @@
 """Аналитика: сравнение категорий по месяцам и произвольным периодам."""
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from aiohttp import web
@@ -14,7 +14,7 @@ from finance_bot.core.analytics import (
 from finance_bot.core.dates import effective_today
 from finance_bot.database import queries
 
-from ._common import _error
+from ._common import _error, overview_start_ts
 
 MAX_COMPARISON_DAYS = 3660
 
@@ -25,8 +25,12 @@ async def _category_comparison_payload(
     cur_end: date,
     prev_start: date,
     prev_end: date,
+    start_ts: datetime | None = None,
 ) -> dict:
-    current_rows = await queries.expenses_by_category(cur_start, cur_end)
+    if start_ts is None:
+        current_rows = await queries.expenses_by_category(cur_start, cur_end)
+    else:
+        current_rows = await queries.expenses_by_category(cur_start, cur_end, start_ts=start_ts)
     previous_rows = await queries.expenses_by_category(prev_start, prev_end)
     current = {row["category"]: row["total"] for row in current_rows}
     previous = {row["category"]: row["total"] for row in previous_rows}
@@ -76,7 +80,7 @@ async def category_comparison_payload(
 
 
 async def category_comparison_range_payload(
-    date_from: date, date_to: date
+    date_from: date, date_to: date, *, start_ts: datetime | None = None
 ) -> dict:
     cur_start, cur_end, prev_start, prev_end = range_comparison_periods(
         date_from, date_to
@@ -87,6 +91,7 @@ async def category_comparison_range_payload(
         cur_end,
         prev_start,
         prev_end,
+        start_ts=start_ts,
     )
 
 
@@ -110,7 +115,8 @@ async def category_comparison(request: web.Request) -> web.Response:
     try:
         requested_range = _requested_range(request)
         if requested_range is not None:
-            payload = await category_comparison_range_payload(*requested_range)
+            start_ts = await overview_start_ts(request, requested_range[0])
+            payload = await category_comparison_range_payload(*requested_range, start_ts=start_ts)
         else:
             payload = await category_comparison_payload(
                 request.query.get("month") or None,

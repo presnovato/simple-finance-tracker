@@ -31,6 +31,7 @@ describe('analytics drilldowns keep the selected period', () => {
       month: '2026-12',
     })
     expect(comparisonPeriodQuery('anchor', '2026-12', '2026-11-20', '2026-12-28')).toEqual({
+      sinceAnchor: true,
       dateFrom: '2026-11-20',
       dateTo: '2026-12-28',
     })

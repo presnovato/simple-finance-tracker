@@ -107,9 +107,9 @@ export function comparisonPeriodQuery(
   month: string,
   periodStart: string,
   periodEnd: string,
-): { month: string } | { dateFrom: string; dateTo: string } {
+): { month: string } | { dateFrom: string; dateTo: string; sinceAnchor: true } {
   return mode === 'anchor'
-    ? { dateFrom: periodStart, dateTo: periodEnd }
+    ? { dateFrom: periodStart, dateTo: periodEnd, sinceAnchor: true }
     : { month }
 }
 

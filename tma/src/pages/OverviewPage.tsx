@@ -165,7 +165,7 @@ export function OverviewPage({
       setSelectedDate(preset.date)
       setSelectedCategory(null)
     }
-    openHistory(preset)
+    openHistory({ ...preset, since_anchor: summary?.period_mode === 'anchor' })
   }
 
   return (
