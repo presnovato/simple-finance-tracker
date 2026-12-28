@@ -62,7 +62,6 @@ export function OverviewPage({
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const summaryRequests = useRef(createLatestRequest())
   const budgetRequests = useRef(createLatestRequest())
-  const requestedMonth = useRef(month)
   const initialRefreshToken = useRef(refreshToken)
 
   useEffect(() => {
@@ -73,13 +72,6 @@ export function OverviewPage({
   }, [refreshToken])
 
   useEffect(() => {
-    if (requestedMonth.current !== month) {
-      requestedMonth.current = month
-      setSummary(null)
-      setPreviousSummary(null)
-      setSelectedCategory(null)
-      setSelectedDate(null)
-    }
     const token = summaryRequests.current.next()
     setLoading(true)
     setError('')
@@ -110,11 +102,12 @@ export function OverviewPage({
 
   useEffect(() => {
     let active = true
+    setCashBalanceError('')
     api<CashBalance>('/api/balance')
       .then((data) => active && setCashBalance(data))
       .catch((reason: Error) => active && setCashBalanceError(reason.message))
     return () => { active = false }
-  }, [])
+  }, [summaryRefresh])
 
   useEffect(() => {
     const token = budgetRequests.current.next()
@@ -133,6 +126,7 @@ export function OverviewPage({
     return () => { budgetRequests.current.invalidate() }
   }, [budgetRefresh, budgetWeekStart])
 
+  const periodReady = summary && (summary.period_mode === 'anchor' || summary.month === month)
   const categoryTotal = Number(summary?.expense || 0)
   const budgetMatches = Boolean(
     budget && (!budgetWeekStart ? budget.is_current : budget.week_start === budgetWeekStart),
@@ -142,7 +136,6 @@ export function OverviewPage({
     if (next === month) return
     setLoading(true)
     setError('')
-    setSummary(null)
     setPreviousSummary(null)
     setSelectedCategory(null)
     setSelectedDate(null)
@@ -200,17 +193,17 @@ export function OverviewPage({
         </div>
       )}
 
-      {!summary && loading && (
+      {!periodReady && loading && (
         <div className="overview-loading">
           <PageLoading label="Загружаю сводку" />
         </div>
       )}
-      {!summary && error && (
+      {!periodReady && error && (
         <PageError message={error} onRetry={() => setSummaryRefresh((value) => value + 1)} />
       )}
 
       {summary && (
-        <>
+        <div hidden={!periodReady} className="overview-period">
           {error && (
             <TKNoticeBar
               tone="red"
@@ -272,7 +265,7 @@ export function OverviewPage({
               {budgetError && budgetMatches && (
                 <TKNoticeBar tone="red">{budgetError}</TKNoticeBar>
               )}
-              <UpcomingPaymentsCard onOpen={(kind, id) => openUpcoming(kind, id)} />
+              <UpcomingPaymentsCard refreshToken={summaryRefresh} onOpen={(kind, id) => openUpcoming(kind, id)} />
             </div>
 
             <div className="overview-column overview-column--dynamics">
@@ -298,6 +291,7 @@ export function OverviewPage({
                 />
               )}
               <AnalyticsBlock
+                refreshToken={summaryRefresh}
                 month={summary.month}
                 periodMode={summary.period_mode}
                 periodStart={summary.period_start}
@@ -307,7 +301,7 @@ export function OverviewPage({
               />
             </div>
           </div>
-        </>
+        </div>
       )}
 
       <TKSheet
@@ -342,7 +336,6 @@ export function OverviewPage({
             setSelectedDate(null)
             setLoading(true)
             setError('')
-            setSummary(null)
             setPreviousSummary(null)
             setSummaryRefresh((value) => value + 1)
           }}

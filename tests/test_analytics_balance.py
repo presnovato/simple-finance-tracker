@@ -156,6 +156,7 @@ async def test_category_comparison_range_endpoint(monkeypatch):
         )
         assert response.status == 200
         payload = await response.json()
+        assert payload["month"] is None
         assert payload["period_start"] == "2026-09-01"
         assert payload["period_end"] == "2026-09-12"
         assert payload["previous_start"] == "2026-08-20"
@@ -167,6 +168,13 @@ async def test_category_comparison_range_endpoint(monkeypatch):
         by_name = {item["category"]: item for item in payload["categories"]}
         assert by_name["Еда дома"]["current"] == "1000.00"
         assert by_name["Еда дома"]["previous"] == "400.00"
+        response = await client.get(
+            "/api/analytics/categories?date_from=2026-08-30&date_to=2026-09-03"
+        )
+        payload = await response.json()
+        assert payload["month"] is None
+        assert payload["period_start"] == "2026-08-30"
+        assert payload["period_end"] == "2026-09-03"
     finally:
         await client.close()
 

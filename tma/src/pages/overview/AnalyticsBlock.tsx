@@ -61,6 +61,7 @@ function initialOpen(): boolean {
 }
 
 interface Props {
+  refreshToken: number
   month: string
   periodMode: ComparisonPeriodMode
   periodStart: string
@@ -70,6 +71,7 @@ interface Props {
 }
 
 export function AnalyticsBlock({
+  refreshToken,
   month,
   periodMode,
   periodStart,
@@ -113,7 +115,7 @@ export function AnalyticsBlock({
     // periodKey captures every period input; the raw fields are read from the
     // closure only when the period actually changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, periodKey])
+  }, [open, periodKey, refreshToken])
 
   const categories = comparison?.categories ?? []
   const cashSeries = cash ? buildCashSeries(cash.date_from, cash.date_to, cash.items) : []

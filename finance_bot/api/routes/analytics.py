@@ -20,7 +20,7 @@ MAX_COMPARISON_DAYS = 3660
 
 
 async def _category_comparison_payload(
-    month_label: str,
+    month_label: str | None,
     cur_start: date,
     cur_end: date,
     prev_start: date,
@@ -86,7 +86,7 @@ async def category_comparison_range_payload(
         date_from, date_to
     )
     return await _category_comparison_payload(
-        date_from.strftime("%Y-%m"),
+        None,
         cur_start,
         cur_end,
         prev_start,

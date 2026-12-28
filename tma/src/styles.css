@@ -557,6 +557,7 @@ button { color: inherit; }
 .debt-highlight { outline: 2px solid var(--tk-accent, #77e6b6); outline-offset: 3px; border-radius: 20px; transition: outline-color .3s ease; }
 
 /* S31: wide-screen analytics and keyboard-friendly selection */
+.overview-period:not([hidden]) { display: contents; }
 .overview-workspace { display: grid; min-width: 0; gap: 18px; }
 .overview-column { display: grid; min-width: 0; gap: 18px; align-content: start; }
 .overview-column > * { min-width: 0; }

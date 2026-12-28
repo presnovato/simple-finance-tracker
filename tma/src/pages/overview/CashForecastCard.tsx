@@ -36,8 +36,6 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
       const next = await getCashForecast()
       if (!requests.current.isCurrent(token)) return
       setData(next)
-      setReserve(next.reserve ?? '')
-      setIncluded(next.reserve === null ? '' : next.reserve_included_in_balance ? 'yes' : 'no')
       setError('')
     } catch (reason) {
       if (requests.current.isCurrent(token)) setError((reason as Error).message)
