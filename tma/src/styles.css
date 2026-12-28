@@ -576,8 +576,12 @@ button { color: inherit; }
 }
 .analytics-row:hover { background: rgba(255,255,255,.025); }
 .analytics-row.is-selected, .category-breakdown-row.is-selected {
-  background: rgba(119,230,182,.07);
-  box-shadow: inset 3px 0 0 var(--green);
+  background: rgba(119,230,182,.12);
+}
+.analytics-row.is-selected .analytics-row-label,
+.category-breakdown-row.is-selected .category-breakdown-label {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .analytics-row-label { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.35; }
 .category-breakdown-values { align-items: flex-start; }
