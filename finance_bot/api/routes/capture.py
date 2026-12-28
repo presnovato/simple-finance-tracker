@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import mimetypes
 
@@ -48,6 +49,7 @@ async def capture_text(request: web.Request) -> web.Response:
     status, payload = await capture_intake.run_idempotent(
         "capture:text",
         key,
+        data,
         lambda: _capture_text_result(text, key, bot),
     )
     return web.json_response(payload, status=status)
@@ -98,6 +100,7 @@ async def capture_file(request: web.Request) -> web.Response:
     mime = mime or "application/octet-stream"
     many = _flag((fields or {}).get("many"))
     force = _flag((fields or {}).get("force"))
+    file_id = "sha256:" + hashlib.sha256(data).hexdigest()
     bot = request.app.get(BUDGET_BOT_KEY)
 
     async def action():
@@ -105,6 +108,7 @@ async def capture_file(request: web.Request) -> web.Response:
             data,
             mime,
             filename,
+            file_unique_id=file_id,
             key=key,
             many=many,
             force_repeat=force,
@@ -113,7 +117,8 @@ async def capture_file(request: web.Request) -> web.Response:
         )
 
     status, payload = await capture_intake.run_idempotent(
-        "capture:file", key, action
+        "capture:file", key,
+        {"file": file_id, "mime": mime, "many": many, "force": force}, action,
     )
     return web.json_response(payload, status=status)
 
@@ -132,7 +137,7 @@ async def confirm_batch(request: web.Request) -> web.Response:
     if not isinstance(data, dict) or set(data) != {"action"}:
         return _error("ожидается поле action")
     action = data.get("action")
-    if action not in {"save", "cancel"}:
+    if action not in ("save", "cancel"):
         return _error("действие должно быть save или cancel")
     bot = request.app.get(BUDGET_BOT_KEY)
 
@@ -142,7 +147,7 @@ async def confirm_batch(request: web.Request) -> web.Response:
         return status_code, result
 
     status, payload = await capture_intake.run_idempotent(
-        f"capture:batch:{token}:{action}", key, run
+        "capture:batch", key, {"token": token, "action": action}, run
     )
     return web.json_response(payload, status=status)
 

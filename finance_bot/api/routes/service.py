@@ -120,7 +120,7 @@ async def send_export(request: web.Request) -> web.Response:
         status, payload = await action()
         return web.json_response(payload, status=status)
     status, payload = await capture_intake.run_idempotent(
-        "service:export", key, action
+        "service:export", key, data, action
     )
     return web.json_response(payload, status=status)
 
@@ -235,7 +235,7 @@ async def send_backup(request: web.Request) -> web.Response:
         status, payload = await action()
         return web.json_response(payload, status=status)
     status, payload = await capture_intake.run_idempotent(
-        "service:backup", key, action
+        "service:backup", key, data, action
     )
     return web.json_response(payload, status=status)
 

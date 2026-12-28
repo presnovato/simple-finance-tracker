@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import secrets
 from datetime import date
@@ -41,6 +42,7 @@ from finance_bot.core.parsing import parse_quick_amount, validate_operation_date
 from finance_bot.core.subscriptions import format_subscription_amount
 from finance_bot.database import queries
 from finance_bot.database.connection import get_pool
+from finance_bot.database.queries._common import _transaction
 from finance_bot.services import budget as budget_service
 from finance_bot.services import llm
 
@@ -99,9 +101,10 @@ def source_ids(key: str) -> tuple[int, int]:
     return TMA_SOURCE_CHAT_ID, message_id
 
 
-async def run_idempotent(scope: str, key: str, action):
+async def run_idempotent(scope: str, key: str, arguments: dict, action):
     """Выполняет действие один раз для ключа и запоминает ответ."""
     db_key = f"{scope}:{key}"
+    fingerprint = hashlib.sha256(json.dumps(arguments, sort_keys=True).encode()).hexdigest()
     entry = _key_locks.get(db_key)
     if entry is None:
         entry = [asyncio.Lock(), 0]
@@ -111,14 +114,19 @@ async def run_idempotent(scope: str, key: str, action):
         async with entry[0]:
             stored = await queries.get_idempotent_response(db_key)
             if stored is not None:
-                return stored
+                status, record = stored
+                if record.get("fingerprint") != fingerprint:
+                    return 409, {"error": "Этот ключ уже использован для другого запроса."}
+                return status, record["result"]
             status, payload = await action()
             cacheable = (
                 200 <= status < 300
                 and payload.get("status") not in {"llm_unavailable", "invalid"}
             )
             if cacheable:
-                await queries.save_idempotent_response(db_key, status, payload)
+                await queries.save_idempotent_response(
+                    db_key, status, {"fingerprint": fingerprint, "result": payload}
+                )
             return status, payload
     finally:
         entry[1] -= 1
@@ -287,7 +295,16 @@ async def _save_one(
     if _is_empty(parsed):
         return {"status": "unrecognized", "saved": False}
     if parsed.get("intent") == "subscription":
-        return await _save_subscription(parsed)
+        # A subscription has no source columns. Commit its receipt alongside the insert.
+        receipt = f"capture:subscription:{chat_id}:{message_id}:{item_index}"
+        async with _transaction(get_pool()):
+            stored = await queries.get_idempotent_response(receipt)
+            if stored is not None:
+                return stored[1]
+            result = await _save_subscription(parsed)
+            if result.get("saved"):
+                await queries.save_idempotent_response(receipt, 200, result)
+            return result
     normalized = _parsed_for_operation(parsed)
     type_, direction = normalized["type"], normalized["transfer_direction"]
     duplicate_id = None
@@ -468,7 +485,7 @@ async def capture_text(
 ) -> dict:
     today = today or effective_today()
     text = (text or "").strip()
-    chat_id, message_id = source_ids(key)
+    chat_id, message_id = source_ids("text:" + key)
     if parse_quick_amount(text) is not None:
         parsed = {
             "intent": "operation",
@@ -566,7 +583,7 @@ async def _card_command(text: str, *, key: str, bot) -> dict | None:
             "saved": False,
             "message": _missing_card_text(command["tag"]),
         }
-    chat_id, message_id = source_ids(key)
+    chat_id, message_id = source_ids("text:" + key)
     try:
         operation, replayed = await queries.post_card_operation(
             debt_id=card["id"],
@@ -614,6 +631,7 @@ async def capture_file(
     mime: str,
     filename: str | None,
     *,
+    file_unique_id: str,
     key: str,
     many: bool = False,
     force_repeat: bool = False,
@@ -641,7 +659,6 @@ async def capture_file(
             ),
         }
 
-    file_unique_id = "sha256:" + hashlib.sha256(data).hexdigest()
     if not force_repeat:
         known = await queries.get_capture_file(file_unique_id)
         if known is not None:
@@ -653,7 +670,7 @@ async def capture_file(
                 "message": REPEAT_FILE_TEXT.format(first_seen=first_seen),
             }
 
-    chat_id, message_id = source_ids(key)
+    chat_id, message_id = source_ids("file:" + key)
     source = TMA_LIST_SOURCE if many else TMA_FILE_SOURCE
     if many:
         try:

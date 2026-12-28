@@ -296,6 +296,13 @@ async def test_s32_export_matches_selected_period_and_repeat_is_idempotent(
         assert await retry.json() == payload
         assert len(bot.documents) == 1
 
+        conflict = await client.post(
+            "/api/export/send", json={"period": "all", "format": "md"},
+            headers={"Idempotency-Key": "export-key-1"},
+        )
+        assert conflict.status == 409
+        assert len(bot.documents) == 1
+
         markdown = await client.post(
             "/api/export/send", json={"period": "all", "format": "md"}
         )
@@ -367,6 +374,11 @@ async def test_s32_backup_list_and_send_use_owner_channel_with_explanation(
         )
         assert retry.status == 200 and len(bot.documents) == 1
 
+        conflict = await client.post(
+            "/api/backup/send", json={"date": "2026-12-26"},
+            headers={"Idempotency-Key": "backup-key-1"},
+        )
+        assert conflict.status == 409 and len(bot.documents) == 1
         nearest = await client.post("/api/backup/send", json={"date": "2026-12-27"})
         nearest_payload = await nearest.json()
         assert nearest_payload["status"] == "sent"
@@ -446,6 +458,11 @@ async def test_s32_capture_text_is_idempotent_and_marks_duplicates(
         assert payload["operation"]["amount"] == "450.00"
         assert payload["operation"]["category"] == "Транспорт"
         op_id = payload["operation"]["id"]
+        conflict = await client.post(
+            "/api/capture/text", json={"text": "такси 900"},
+            headers={"Idempotency-Key": "text-key-1"},
+        )
+        assert conflict.status == 409
 
         retry = await client.post(
             "/api/capture/text",
@@ -534,6 +551,20 @@ async def test_s32_capture_text_quick_amount_subscription_and_timeout_retry(
         )
         assert await retry.json() == payload
         assert len(await queries.list_subscriptions()) == 1
+
+        original = queries.save_idempotent_response
+
+        async def fail_response(key, status, payload):
+            if key == "capture:text:sub-lost":
+                raise RuntimeError("response cache unavailable")
+            await original(key, status, payload)
+
+        monkeypatch.setattr(queries, "save_idempotent_response", fail_response)
+        request = {"json": {"text": "подписка 899"}, "headers": {"Idempotency-Key": "sub-lost"}}
+        assert (await client.post("/api/capture/text", **request)).status == 500
+        monkeypatch.setattr(queries, "save_idempotent_response", original)
+        assert (await client.post("/api/capture/text", **request)).status == 200
+        assert len(await queries.list_subscriptions()) == 2
     finally:
         await client.close()
 
@@ -712,6 +743,12 @@ async def test_s32_capture_file_single_repeat_corrupt_pdf_and_batch(
         assert await retry.json() == payload
         assert len(await queries.list_operations()) == 1
 
+        conflict = await client.post(
+            "/api/capture/file",
+            data=_multipart(image + b"other", "check.png", "image/png"),
+            headers={"Idempotency-Key": "file-key-1"},
+        )
+        assert conflict.status == 409
         repeat = await client.post(
             "/api/capture/file",
             data=_multipart(image, "check.png", "image/png"),
@@ -767,6 +804,11 @@ async def test_s32_capture_batch_duplicate_confirmation_cancel_and_retry(
         assert payload["suspected"] == 1 and payload["total"] == 2
         assert len(await queries.list_operations()) == 1
         token = payload["token"]
+        invalid = await client.post(
+            f"/api/capture/batch/{token}", json={"action": []},
+            headers={"Idempotency-Key": "invalid-action"},
+        )
+        assert invalid.status == 400
 
         retry = await client.post(
             "/api/capture/file",
