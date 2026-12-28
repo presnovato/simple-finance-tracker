@@ -138,6 +138,7 @@ async def list_operations(
     needs_review: bool | None = None,
     op_date: date | None = None,
     date_from: date | None = None,
+    start_ts: datetime | None = None,
     date_to: date | None = None,
     deleted: bool | None = None,
     limit: int = 40,
@@ -151,6 +152,7 @@ async def list_operations(
         needs_review=needs_review,
         op_date=op_date,
         date_from=date_from,
+        start_ts=start_ts,
         date_to=date_to,
         deleted=deleted,
     )
@@ -179,6 +181,7 @@ def _operation_filter_parts(
     needs_review: bool | None = None,
     op_date: date | None = None,
     date_from: date | None = None,
+    start_ts: datetime | None = None,
     date_to: date | None = None,
     deleted: bool | None = None,
 ) -> tuple[list[str], list[object]]:
@@ -212,6 +215,11 @@ def _operation_filter_parts(
         )
     if needs_review is not None:
         conditions.append(f"needs_review = {bind(int(needs_review))}")
+    start = op_date or date_from
+    if start_ts is not None and start is not None:
+        clause, values = _period_clause(start, op_date or date_to or date.max, start_ts)
+        conditions.append(clause)
+        args.extend(values)
     if op_date is not None:
         conditions.append(f"op_date = {bind(op_date.isoformat())}")
     if date_from is not None:
@@ -230,6 +238,7 @@ async def operations_totals(
     needs_review: bool | None = None,
     op_date: date | None = None,
     date_from: date | None = None,
+    start_ts: datetime | None = None,
     date_to: date | None = None,
     deleted: bool | None = None,
 ) -> dict:
@@ -241,6 +250,7 @@ async def operations_totals(
         needs_review=needs_review,
         op_date=op_date,
         date_from=date_from,
+        start_ts=start_ts,
         date_to=date_to,
         deleted=deleted,
     )

@@ -13,10 +13,12 @@ const sourceNames: Record<string, string> = {
 
 export function UpcomingPaymentsCard({
   onOpen,
+  refreshToken = 0,
   defaultOpen = false,
   includeContext = false,
 }: {
   onOpen: (kind: UpcomingPayment['kind'], id: number) => void
+  refreshToken?: number
   defaultOpen?: boolean
   includeContext?: boolean
 }) {
@@ -26,11 +28,13 @@ export function UpcomingPaymentsCard({
 
   useEffect(() => {
     let active = true
+    setError('')
+    setData(null)
     getUpcoming(includeContext)
       .then((result) => active && setData(result))
       .catch((reason: Error) => active && setError(reason.message))
     return () => { active = false }
-  }, [includeContext])
+  }, [includeContext, refreshToken])
 
   const items = data?.items ?? []
   const incomplete = Boolean(data?.errors?.length)

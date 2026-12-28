@@ -1,9 +1,14 @@
+import json
 from datetime import date, datetime, timezone
 from decimal import Decimal
 import sqlite3
 
 import pytest
 
+from aiohttp.test_utils import make_mocked_request
+
+from finance_bot.api.routes.operations import operations
+from finance_bot.services.balance import set_anchor
 from finance_bot.core.balance import movement_totals
 from finance_bot.database import connection, queries
 
@@ -156,6 +161,16 @@ async def test_period_aggregates_start_after_balance_anchor_timestamp(sqlite_dat
     days = await queries.expenses_by_day(
         anchor_date, date(2026, 7, 27), start_ts=anchor_ts
     )
+
+    await set_anchor(Decimal("1000"), anchor_date, moment=anchor_ts)
+    period = "date_from=2026-07-26&date_to=2026-07-27&since_anchor=true"
+    history = json.loads((await operations(make_mocked_request("GET", "/?" + period))).text)
+    assert history["totals"]["expense"] == "400.00"
+    assert [row["id"] for row in history["items"]] == [next_day, after_anchor]
+    day = "/?date=2026-07-26"
+    for suffix, expected in [("", "800.00"), ("&since_anchor=true", "300.00")]:
+        result = await operations(make_mocked_request("GET", day + suffix))
+        assert json.loads(result.text)["totals"]["expense"] == expected
 
     assert totals["expense"] == Decimal("400.00")
     assert categories == [{"category": "Еда дома", "total": Decimal("400.00")}]

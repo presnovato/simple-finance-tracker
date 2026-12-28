@@ -16,3 +16,16 @@ describe('mobile action and sheet layout', () => {
     expect(styles).toMatch(/div:has\(> :is\(input, textarea\)\):focus-within\s*\{[^}]*outline: 2px solid/)
   })
 })
+
+describe('wide-screen analytics layout and keyboard focus', () => {
+  it('keeps a readonly hidden panel out of layout and adds a clear focus ring', () => {
+    expect(styles).toMatch(/\.app-panel\[hidden\]\s*\{[^}]*display:\s*none;/)
+    expect(styles).toMatch(/:is\(button[^{}]*\[role="button"\][^{}]*\):focus-visible\s*\{[^}]*outline:\s*2px solid var\(--green\);/)
+  })
+
+  it('stacks analytics columns on mobile and places budget, dynamics and details side by side on wide screens', () => {
+    expect(styles).toMatch(/\.overview-workspace\s*\{[^}]*display:\s*grid;/)
+    expect(styles).toMatch(/@media \(min-width:\s*1100px\)\s*\{[\s\S]*\.app-shell--overview\s*\{[^}]*--page-max:\s*1360px;[\s\S]*\.overview-workspace\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/s)
+    expect(styles).toMatch(/\.rhythm-day-selectors\s*\{[^}]*overflow-x:\s*auto;[^}]*overscroll-behavior-x:\s*contain;/s)
+  })
+})

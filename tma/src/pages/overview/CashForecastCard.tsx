@@ -11,9 +11,10 @@ import {
   type CashForecast, type SubmissionKey,
 } from '../../api'
 import { formatMoney, formatPeriodAxisDay } from '../../format'
+import { createLatestRequest } from '../../latestRequest'
 import { todayIsoDate } from './overviewHelpers'
 
-export function CashForecastCard() {
+export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }) {
   const [data, setData] = useState<CashForecast | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -27,14 +28,25 @@ export function CashForecastCard() {
   const [title, setTitle] = useState('')
   const [linkIds, setLinkIds] = useState<Record<number, string>>({})
   const transferSubmission = useRef<SubmissionKey | null>(null)
+  const requests = useRef(createLatestRequest())
 
   const refresh = async () => {
-    const next = await getCashForecast()
-    setData(next)
-    setReserve(next.reserve ?? '')
-    setIncluded(next.reserve === null ? '' : next.reserve_included_in_balance ? 'yes' : 'no')
+    const token = requests.current.next()
+    try {
+      const next = await getCashForecast()
+      if (!requests.current.isCurrent(token)) return
+      setData(next)
+      setError('')
+    } catch (reason) {
+      if (requests.current.isCurrent(token)) setError((reason as Error).message)
+    }
   }
-  useEffect(() => { void refresh().catch((reason: Error) => setError(reason.message)) }, [])
+  useEffect(() => {
+    void refresh()
+    return () => { requests.current.invalidate() }
+    // refreshToken is the only trigger; form actions call refresh directly.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshToken])
 
   const chart = useMemo(() => {
     if (!data) return []
@@ -98,12 +110,12 @@ export function CashForecastCard() {
           <span>Заначка и брони</span><strong>{data.reserve === null ? '—' : formatMoney(data.reserve)}</strong>
         </div>
         <p className="cash-forecast-hint">Синяя линия показывает свободные деньги. Пунктир — прогноз на конец дня. Фиолетовая линия — резерв.</p>
-        {chart.length > 0 && <div className="cash-forecast-chart" aria-label="Свободный остаток и резерв: история и прогноз">
+        {chart.length > 0 && <div className="cash-forecast-chart" role="img" aria-label="Свободный остаток и резерв: история и прогноз">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={chart} margin={{ top: 10, right: 4, left: 0, bottom: 0 }}>
+            <LineChart data={chart} margin={{ top: 12, right: 10, left: 0, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke="#242834" strokeDasharray="3 6" />
-              <XAxis dataKey="date" tickFormatter={formatPeriodAxisDay} tick={{ fill: '#777e90', fontSize: 10 }} axisLine={false} tickLine={false} minTickGap={28} />
-              <YAxis tick={{ fill: '#777e90', fontSize: 10 }} axisLine={false} tickLine={false} width={52} />
+              <XAxis dataKey="date" tickFormatter={formatPeriodAxisDay} tick={{ fill: '#777e90', fontSize: 11 }} axisLine={false} tickLine={false} minTickGap={28} />
+              <YAxis tick={{ fill: '#777e90', fontSize: 11 }} axisLine={false} tickLine={false} width={60} />
               <Tooltip labelFormatter={(value) => String(value)} formatter={(value, name) => [value == null ? 'Нет данных' : formatMoney(String(value)), name === 'free' ? 'Свободно · факт' : name === 'forecast' ? 'Свободно · прогноз' : 'Заначка и брони']} />
               <ReferenceLine x={data.today} stroke="#ffca6a" strokeDasharray="4 4" label={{ value: 'Сегодня', position: 'insideTopRight', fill: '#ffca6a', fontSize: 10 }} />
               {data.free_balance !== null && <ReferenceDot x={data.today} y={Number(data.free_balance)} ifOverflow="extendDomain" r={4} fill="#68b8ff" stroke="none" />}

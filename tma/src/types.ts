@@ -168,6 +168,7 @@ export interface BudgetSettings {
 }
 
 export interface HistoryPreset {
+  since_anchor?: boolean
   date?: string
   date_from?: string
   date_to?: string

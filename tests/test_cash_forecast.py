@@ -85,7 +85,8 @@ async def test_reserve_outside_balance_moves_free_funds_without_changing_owned_t
 @pytest.mark.asyncio
 async def test_expected_income_link_requires_matching_income_and_removes_plan(sqlite_database):
     today = date(2026, 12, 28)
-    await balance.set_anchor(Decimal("10000"), today)
+    # Both actual incomes must be after the anchor, even on a fast test run.
+    await balance.set_anchor(Decimal("10000"), today - timedelta(days=1))
     await budget.save_settings(Decimal("3500"), [], today=today)
     expected = await cash_forecast.add_expected_income(
         Decimal("2000"), today + timedelta(days=2), "Salary"
@@ -101,7 +102,8 @@ async def test_expected_income_link_requires_matching_income_and_removes_plan(sq
     await cash_forecast.link_expected_income(expected["id"], income_id)
     result = await cash_forecast.get_forecast(today)
     assert result["incomes"][0]["operation_id"] == income_id
-    assert result["points"][2]["ordinary"] == "8500.00"
+    assert result["free_balance"] == "13900.00"
+    assert result["points"][2]["ordinary"] == "12400.00"
 
 
 @pytest.mark.asyncio

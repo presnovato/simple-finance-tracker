@@ -73,3 +73,33 @@ export function budgetCategoryHistoryPreset(date: string, category: string | nul
     ...(category === null ? { category_null: true } : { category }),
   }
 }
+
+/**
+ * A category drilldown always keeps the analysed period and expense type,
+ * so same-named income categories and operations from other periods do not
+ * leak into the selected total.
+ */
+export function categoryHistoryPreset(
+  category: string,
+  periodStart: string,
+  periodEnd: string,
+): HistoryPreset {
+  return {
+    category,
+    type: 'расход',
+    date_from: periodStart,
+    date_to: periodEnd,
+  }
+}
+
+export function dayHistoryPreset(date: string): HistoryPreset {
+  return { date }
+}
+
+export function isDateInPeriod(date: string, periodStart: string, periodEnd: string): boolean {
+  return date >= periodStart && date <= periodEnd
+}
+
+export function comparisonMonth(mode: 'anchor' | 'month', month: string): string | null {
+  return mode === 'month' ? month : null
+}

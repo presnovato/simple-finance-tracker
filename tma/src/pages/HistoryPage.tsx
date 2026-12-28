@@ -33,6 +33,7 @@ interface Props {
   pendingCreate?: boolean
   onPendingCreateHandled?: () => void
   onReturnToBudget?: () => void
+  onReturnToOverview?: () => void
 }
 
 const TYPE_OPTIONS = [
@@ -49,6 +50,7 @@ export function HistoryPage({
   pendingCreate = false,
   onPendingCreateHandled,
   onReturnToBudget,
+  onReturnToOverview,
 }: Props) {
   const [items, setItems] = useState<Operation[]>([])
   const [categories, setCategories] = useState<Categories>({ expense: [], income: [], archived_expense: [] })
@@ -127,12 +129,13 @@ export function HistoryPage({
     category_null: categoryNull ? true : undefined,
     type: type || undefined,
     date: date || undefined,
+    since_anchor: preset.since_anchor && (date || dateFrom) === (preset.date || preset.date_from) || undefined,
     date_from: dateFrom || undefined,
     date_to: dateTo || undefined,
     q: search || undefined,
     needs_review: needsReview ? true : undefined,
     deleted: showDeleted ? true : undefined,
-  }), [category, categoryNull, type, date, dateFrom, dateTo, search, needsReview, showDeleted])
+  }), [preset.since_anchor, preset.date, preset.date_from, category, categoryNull, type, date, dateFrom, dateTo, search, needsReview, showDeleted])
 
   useEffect(() => {
     const version = ++requestVersion.current
@@ -300,6 +303,11 @@ export function HistoryPage({
           <h1 className="visually-hidden">История</h1>
         </div>
         <div className="page-heading-actions">
+          {onReturnToOverview && (
+            <TKButton size="sm" variant="plain" onClick={onReturnToOverview}>
+              К обзору
+            </TKButton>
+          )}
           {onReturnToBudget && (
             <TKButton size="sm" variant="plain" onClick={onReturnToBudget}>
               К бюджету недели
