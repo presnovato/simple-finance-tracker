@@ -773,3 +773,32 @@ async def test_batch_rollback_and_callback_retry(sqlite_database, monkeypatch):
     assert 77 not in capture._pending_batches
     assert len(await queries.list_operations()) == 2
     assert message.edits[-1] == "Сохранил 2 операции."
+
+
+@pytest.mark.parametrize("repeat", [False, True])
+async def test_rejected_photo_repayment_is_not_saved(sqlite_database, monkeypatch, repeat):
+    card = await queries.insert_debt(
+        creditor="Банк", principal=Decimal("100"), rate=None, min_payment=None,
+        priority=None, due_date=None, kind="credit_card", card_tag="bank",
+    )
+
+    async def parsed(_data, _mime, today):
+        return _operation("100.01", date=today, card_tag="bank", card_effect="repayment")
+
+    monkeypatch.setattr(capture.llm, "is_available", lambda: True)
+    monkeypatch.setattr(capture.llm, "extract_from_image", parsed)
+    message = _photo_message()
+    bot = FakeBot()
+    if repeat:
+        await queries.remember_capture_file("photo-1")
+    await capture.on_photo(message, bot)
+    if repeat:
+        callback = FakeCallback(f"file:save:{message.message_id}", message)
+        callback.bot = bot
+        await capture.on_file_save(callback)
+        assert callback.answers[-1][0] == "Не записал"
+    else:
+        assert await queries.get_capture_file("photo-1") is None
+    assert "больше" in message.replies[-1]
+    assert not await queries.list_operations()
+    assert (await queries.get_debt(card["id"]))["balance"] == Decimal("100")

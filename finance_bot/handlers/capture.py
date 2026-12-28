@@ -647,7 +647,7 @@ async def _process_file(
     source_chat_id: int | None = None,
     source_message_id: int | None = None,
 ) -> bool:
-    """Разбирает файл; True — если распознали хотя бы одну операцию."""
+    """Разбирает файл; True — если сохранили хотя бы одну операцию."""
     action = (
         ChatActionSender.upload_document
         if mime == "application/pdf"
@@ -689,12 +689,11 @@ async def _process_file(
     if is_empty_parsed(parsed):
         await reply_empty_screenshot(message, source, parsed=parsed)
         return False
-    await _save_parsed_or_card(
+    return await _save_parsed_or_card(
         message, parsed, source,
         source_chat_id=source_chat_id,
         source_message_id=source_message_id,
     )
-    return True
 
 
 @router.message(F.photo)
