@@ -146,7 +146,7 @@ async def test_batch_with_half_suspected_asks_before_saving(
     assert len(await queries.list_operations(op_date=today)) == 1
 
 
-async def test_batch_below_half_saves_and_marks_suspected(
+async def test_batch_with_any_suspected_item_waits_for_confirmation(
     sqlite_database, monkeypatch
 ):
     monkeypatch.setattr(capture.budget_service, "notify_after_new_expense", _noop)
@@ -163,8 +163,51 @@ async def test_batch_below_half_saves_and_marks_suspected(
 
     await capture.save_many_and_confirm(message, items, "бот-список")
 
-    assert len(await queries.list_operations(op_date=today)) == 2
-    assert any("дубль" in reply.lower() for reply in message.replies)
+    assert len(await queries.list_operations(op_date=today)) == 1
+    assert any("похожи" in reply.lower() for reply in message.replies)
+
+
+async def test_batch_with_equal_rows_keeps_both_and_replay_is_idempotent(
+    sqlite_database, monkeypatch
+):
+    monkeypatch.setattr(capture.budget_service, "notify_after_new_expense", _noop)
+    today = date(2026, 9, 24)
+    items = [_parsed("100"), _parsed("100")]
+    message = FakeMessage(message_id=52)
+
+    await capture.save_many_and_confirm(message, items, "бот-список")
+    await capture.save_many_and_confirm(message, items, "бот-список")
+
+    rows = await queries.list_operations(op_date=today)
+    assert len(rows) == 2
+    assert {row["source_item_index"] for row in rows} == {0, 1}
+
+
+async def test_batch_over_twenty_saves_all_with_stable_indexes(
+    sqlite_database, monkeypatch
+):
+    monkeypatch.setattr(capture.budget_service, "notify_after_new_expense", _noop)
+    today = date(2026, 9, 24)
+    items = [_parsed(str(100 + index)) for index in range(21)]
+    message = FakeMessage(message_id=53)
+
+    await capture.save_many_and_confirm(message, items, "бот-список")
+
+    rows = await queries.list_operations(op_date=today)
+    assert len(rows) == 21
+    assert {row["source_item_index"] for row in rows} == set(range(21))
+
+
+async def test_batch_over_limit_is_rejected_without_writes(
+    sqlite_database, monkeypatch
+):
+    items = [_parsed(str(100 + index)) for index in range(101)]
+    message = FakeMessage(message_id=54)
+
+    await capture.save_many_and_confirm(message, items, "бот-список")
+
+    assert any("больше 100" in reply for reply in message.replies)
+    assert await queries.list_operations() == []
 
 
 async def test_api_idempotency_key_returns_stored_response(sqlite_database):

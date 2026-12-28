@@ -394,7 +394,7 @@ async def test_failed_delete_has_no_undo_button(sqlite_database, monkeypatch):
 
 async def test_many_save_uses_per_item_duplicate_flag(monkeypatch):
     items = [_operation("10"), _operation("20")]
-    capture._pending_batches[5] = (items, 1, 9)
+    capture._pending_batches[5] = (items, [True, False], 1, 9)
     flags = []
 
     async def suspected(parsed):
@@ -430,7 +430,7 @@ async def test_many_save_and_cancel_do_not_claim_a_missing_batch_was_saved():
     assert "скриншот" in message.edits[-1]
     assert "обработан" not in message.edits[-1].casefold()
 
-    capture._pending_batches[8] = ([_operation("10")], 1, 1)
+    capture._pending_batches[8] = ([_operation("10")], [False], 1, 1)
     try:
         await capture.on_many_cancel(FakeCallback("many:cancel:8", message))
     finally:

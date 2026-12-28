@@ -72,6 +72,8 @@ def test_extract_prompts_name_active_cards_and_effects():
     cards = [{"tag": "альфа", "creditor": "Альфа-Банк"}]
     prompt = llm.build_extract_prompt(date(2026, 7, 21), cards)
     many = llm.build_extract_many_prompt(date(2026, 7, 21), cards)
+    assert "со всеми\nвидимыми операциями" in many
+    assert "Не объединяй строки" in many
     for text in (prompt, many):
         assert "альфа — Альфа-Банк" in text
         assert "card_tag" in text

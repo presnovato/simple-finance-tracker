@@ -30,7 +30,8 @@ logger = logging.getLogger(__name__)
 
 router = Router()
 
-MAX_SCREENSHOT_OPERATIONS = 20
+MAX_SCREENSHOT_OPERATIONS = 100
+SCREENSHOT_BATCH_SIZE = 20
 # Bot API не отдаёт getFile для файлов больше 20 МБ.
 MAX_TELEGRAM_FILE_BYTES = 20 * 1024 * 1024
 OPENROUTER_ALERT_SETTING = "openrouter_alert_at"
@@ -250,7 +251,7 @@ async def save_subscription_and_confirm(message: Message, parsed: dict) -> None:
     await message.reply(text, reply_markup=markup)
 
 
-_pending_batches: dict[int, tuple[list[dict], int, int]] = {}
+_pending_batches: dict[int, tuple[list[dict], list[bool], int, int]] = {}
 
 
 def _normalized_type(parsed: dict) -> str:
@@ -282,16 +283,16 @@ async def save_many_and_confirm(
         )
         return False
 
-    suspected = 0
+    suspected_items = []
     for parsed in parsed_items:
-        if await _is_suspected(parsed):
-            suspected += 1
+        suspected_items.append(await _is_suspected(parsed))
+    suspected = sum(suspected_items)
 
-    if suspected * 2 >= len(parsed_items):
-        # Половина и больше похожи на дубли — спрашиваем один раз, не сохраняя.
+    if suspected:
+        # Any suspected duplicate requires one confirmation for the whole batch.
         # Список держим в памяти до ответа: подтверждение живёт минуты.
         _pending_batches[message.message_id] = (
-            parsed_items, message.chat.id, message.message_id
+            parsed_items, suspected_items, message.chat.id, message.message_id
         )
         await message.reply(
             f"⚠️ {suspected} из {len(parsed_items)} операций похожи на уже "
@@ -310,12 +311,15 @@ async def save_many_and_confirm(
         return False
 
     await message.reply(f"Разобрал {len(parsed_items)} операций.")
-    for position, parsed in enumerate(parsed_items):
-        await _save_parsed_or_card(
-            message, parsed, source, check_duplicate=False,
-            source_item_index=position,
-            suspected_duplicate=await _is_suspected(parsed),
-        )
+    for offset in range(0, len(parsed_items), SCREENSHOT_BATCH_SIZE):
+        for position, parsed in enumerate(
+            parsed_items[offset:offset + SCREENSHOT_BATCH_SIZE], start=offset
+        ):
+            await _save_parsed_or_card(
+                message, parsed, source, check_duplicate=False,
+                source_item_index=position,
+                suspected_duplicate=False,
+            )
     return True
 
 
@@ -368,16 +372,19 @@ async def on_many_save(callback: CallbackQuery) -> None:
             await callback.answer(_BATCH_GONE_TEXT, show_alert=True)
         return
     _pending_batches.pop(token, None)
-    parsed_items, chat_id, message_id = batch
+    parsed_items, suspected_items, chat_id, message_id = batch
     saved = 0
-    for position, parsed in enumerate(parsed_items):
-        if await _save_parsed_or_card(
-            callback.message, parsed, "бот-список", check_duplicate=False,
-            source_item_index=position,
-            suspected_duplicate=await _is_suspected(parsed),
-            source_chat_id=chat_id, source_message_id=message_id,
+    for offset in range(0, len(parsed_items), SCREENSHOT_BATCH_SIZE):
+        for position, parsed in enumerate(
+            parsed_items[offset:offset + SCREENSHOT_BATCH_SIZE], start=offset
         ):
-            saved += 1
+            if await _save_parsed_or_card(
+                callback.message, parsed, "бот-список", check_duplicate=False,
+                source_item_index=position,
+                suspected_duplicate=suspected_items[position],
+                source_chat_id=chat_id, source_message_id=message_id,
+            ):
+                saved += 1
     noun = plural_ru(saved, ("операцию", "операции", "операций"))
     await callback.message.edit_text(
         f"Сохранил {saved} {noun}.",
