@@ -223,16 +223,14 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
       {data && (
         <>
           <UpcomingPaymentsCard key={upcomingRefresh} defaultOpen includeContext onOpen={openUpcoming} />
-          {active.length > 0 && (
-            <SubscriptionCalendar
-              today={data.today ?? todayIso()}
-              charges={data.calendar ?? data.upcoming}
-              onOpen={(id) => {
-                const item = active.find((subscription) => subscription.id === id)
-                if (item) { setEditing(item); setSheetOpen(true) }
-              }}
-            />
-          )}
+          <SubscriptionCalendar
+            today={data.today ?? todayIso()}
+            charges={data.calendar ?? data.upcoming}
+            onOpen={(id) => {
+              const item = active.find((subscription) => subscription.id === id)
+              if (item) { setEditing(item); setSheetOpen(true) }
+            }}
+          />
 
           {due.length > 0 && (
             <section className="subscription-section" aria-labelledby="due-heading">
