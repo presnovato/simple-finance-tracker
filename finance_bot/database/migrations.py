@@ -78,8 +78,6 @@ _INDEXES = (
     "ON personal_debt_payments (personal_debt_id)",
     "CREATE INDEX IF NOT EXISTS idx_subscriptions_status_next_charge "
     "ON subscriptions (status, next_charge)",
-    "CREATE INDEX IF NOT EXISTS idx_crypto_transactions_date "
-    "ON crypto_transactions (op_date DESC, id DESC)",
     "CREATE INDEX IF NOT EXISTS idx_operations_subscription_id "
     "ON operations (subscription_id)",
     "CREATE INDEX IF NOT EXISTS idx_debts_archived ON debts (archived)",
@@ -472,6 +470,86 @@ async def _migrate_personal_debt_ledger(conn: aiosqlite.Connection) -> None:
     )
 
 
+async def _migrate_remove_crypto(conn: aiosqlite.Connection) -> None:
+    """Remove crypto data and explicitly linked ruble operations."""
+    cursor = await conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name IN ('crypto_transactions', 'crypto_holdings')"
+    )
+    try:
+        tables = {row[0] for row in await cursor.fetchall()}
+    finally:
+        await cursor.close()
+
+    if "crypto_transactions" in tables:
+        cursor = await conn.execute(
+            "SELECT operation_id FROM crypto_transactions "
+            "WHERE operation_id IS NOT NULL GROUP BY operation_id "
+            "HAVING COUNT(*) > 1 LIMIT 1"
+        )
+        try:
+            duplicate = await cursor.fetchone()
+        finally:
+            await cursor.close()
+        if duplicate is not None:
+            raise RuntimeError(
+                "Ambiguous crypto operation link: multiple transactions reference "
+                f"operation {duplicate[0]}"
+            )
+
+        cursor = await conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        )
+        try:
+            all_tables = [row[0] for row in await cursor.fetchall()]
+        finally:
+            await cursor.close()
+        for table in all_tables:
+            if table in {"crypto_transactions", "sqlite_sequence"}:
+                continue
+            escaped_table = table.replace('"', '""')
+            cursor = await conn.execute(f'PRAGMA foreign_key_list("{escaped_table}")')
+            try:
+                foreign_keys = await cursor.fetchall()
+            finally:
+                await cursor.close()
+            for foreign_key in foreign_keys:
+                if foreign_key[2] != "operations" or foreign_key[4] != "id":
+                    continue
+                column = foreign_key[3].replace('"', '""')
+                cursor = await conn.execute(
+                    f'SELECT 1 FROM "{escaped_table}" WHERE "{column}" IN '
+                    "(SELECT operation_id FROM crypto_transactions "
+                    "WHERE operation_id IS NOT NULL) LIMIT 1"
+                )
+                try:
+                    referenced = await cursor.fetchone()
+                finally:
+                    await cursor.close()
+                if referenced is not None:
+                    raise RuntimeError(
+                        "Ambiguous crypto operation link: operation is also "
+                        f"referenced by {table}"
+                    )
+
+        await conn.execute(
+            "CREATE TEMP TABLE crypto_cleanup_operation_ids "
+            "AS SELECT DISTINCT operation_id AS id FROM crypto_transactions "
+            "WHERE operation_id IS NOT NULL"
+        )
+        await conn.execute("DROP TABLE crypto_transactions")
+        await conn.execute(
+            "DELETE FROM operations WHERE id IN "
+            "(SELECT id FROM crypto_cleanup_operation_ids)"
+        )
+        await conn.execute("DROP TABLE crypto_cleanup_operation_ids")
+    else:
+        await conn.execute("DROP TABLE IF EXISTS crypto_transactions")
+
+    await conn.execute("DROP TABLE IF EXISTS crypto_holdings")
+    await conn.execute("DELETE FROM settings WHERE key = 'crypto_overview_visible'")
+
+
 _MIGRATIONS = (
     (1, "legacy_columns", _migrate_legacy_columns),
     (2, "indexes_after_columns", _migrate_indexes),
@@ -489,6 +567,7 @@ _MIGRATIONS = (
     (14, "card_repayment_expenses", _migrate_card_repayment_expenses),
     (15, "credit_card_minimums", _migrate_credit_card_minimums),
     (16, "personal_debt_ledger", _migrate_personal_debt_ledger),
+    (17, "remove_crypto", _migrate_remove_crypto),
 )
 
 

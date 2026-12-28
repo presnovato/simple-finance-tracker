@@ -280,48 +280,14 @@ async def test_balance_endpoint_updates_anchor(monkeypatch):
         await client.close()
 
 
-async def test_crypto_overview_visibility_is_persisted_server_side(monkeypatch):
-    state = {"visible": True}
-
-    async def holdings():
-        return []
-
-    async def transactions():
-        return []
-
-    async def is_visible():
-        return state["visible"]
-
-    async def set_visible(visible):
-        state["visible"] = visible
-
-    monkeypatch.setattr("finance_bot.database.queries.list_crypto_holdings", holdings)
-    monkeypatch.setattr("finance_bot.database.queries.list_crypto_transactions", transactions)
-    monkeypatch.setattr("finance_bot.api.routes.crypto.crypto_service.is_overview_visible", is_visible)
-    monkeypatch.setattr("finance_bot.api.routes.crypto.crypto_service.set_overview_visible", set_visible)
+async def test_removed_crypto_api_is_not_registered():
     client = TestClient(TestServer(create_app(AllowAuthenticator())))
     await client.start_server()
     try:
-        response = await client.get("/api/crypto/overview")
-        assert response.status == 200
-        assert await response.json() == {"overview_visible": True}
-
-        response = await client.get("/api/crypto")
-        assert response.status == 200
-        assert (await response.json())["overview_visible"] is True
-
-        response = await client.patch("/api/crypto/overview", json={"visible": False})
-        assert response.status == 200
-        assert await response.json() == {"overview_visible": False}
-        assert state["visible"] is False
-
-        response = await client.get("/api/crypto")
-        assert response.status == 200
-        assert (await response.json())["overview_visible"] is False
-
-        response = await client.get("/api/crypto/overview")
-        assert response.status == 200
-        assert await response.json() == {"overview_visible": False}
+        response = await client.post("/api/crypto/transactions", json={
+            "asset": "BTC", "quantity_delta": "1", "rub_amount": "1",
+        })
+        assert response.status == 405
     finally:
         await client.close()
 

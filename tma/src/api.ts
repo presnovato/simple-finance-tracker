@@ -110,17 +110,6 @@ export function updateBudgetSettings(payload: BudgetSettings): Promise<BudgetSet
   })
 }
 
-export function updateCryptoOverviewVisibility(visible: boolean) {
-  return api<{ overview_visible: boolean }>('/api/crypto/overview', {
-    method: 'PATCH',
-    body: JSON.stringify({ visible }),
-  })
-}
-
-export function getCryptoOverviewVisibility() {
-  return api<{ overview_visible: boolean }>('/api/crypto/overview')
-}
-
 export function listSubscriptions(status?: 'active' | 'cancelled'): Promise<SubscriptionsResponse> {
   return api<SubscriptionsResponse>(`/api/subscriptions${queryString({ status })}`)
 }

@@ -585,16 +585,30 @@ async def test_populated_110_database_upgrades_to_120_and_reopens_cleanly(
 
     legacy_dump = _dump_database(database_path)
     legacy_data_dump = {
-        table: info
+        table: {
+            **info,
+            "rows": Counter({
+                row: count
+                for row, count in info["rows"].items()
+                if table != "settings" or row[0] != "crypto_overview_visible"
+            }),
+        }
         for table, info in legacy_dump.items()
-        if table != "schema_migrations"
+        if table not in {"schema_migrations", "crypto_holdings", "crypto_transactions"}
     }
     legacy_rows = {
         table: info["rows"] for table, info in legacy_data_dump.items()
     }
     legacy_schema = _schema_objects(database_path)
-    legacy_object_names = {row[1] for row in legacy_schema}
-    legacy_sequences = _sequences(database_path)
+    legacy_object_names = {
+        row[1] for row in legacy_schema
+        if not row[1].startswith("crypto_")
+        and row[1] != "idx_crypto_transactions_date"
+    }
+    legacy_sequences = {
+        table: sequence for table, sequence in _sequences(database_path).items()
+        if not table.startswith("crypto_")
+    }
     assert _integrity(database_path) == ([("ok",)], [])
     assert len(legacy_dump["schema_migrations"]["rows"]) == 11
     assert "kind" not in legacy_dump["debts"]["columns"]
@@ -621,7 +635,15 @@ async def test_populated_110_database_upgrades_to_120_and_reopens_cleanly(
             (14, "card_repayment_expenses"),
             (15, "credit_card_minimums"),
             (16, "personal_debt_ledger"),
+            (17, "remove_crypto"),
         ]
+        assert await pool.fetch(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name LIKE 'crypto_%'"
+        ) == []
+        assert await pool.fetch(
+            "SELECT key FROM settings WHERE key = 'crypto_overview_visible'"
+        ) == []
         for version, _ in MIGRATION_NAMES_110:
             applied_at = next(
                 row["applied_at"]
@@ -802,7 +824,7 @@ async def test_populated_110_database_upgrades_to_120_and_reopens_cleanly(
             versions = await pool.fetch(
                 "SELECT version FROM schema_migrations ORDER BY version"
             )
-            assert [row["version"] for row in versions] == list(range(1, 17))
+            assert [row["version"] for row in versions] == list(range(1, 18))
             assert (await queries.get_debt(1))["kind"] == "loan"
             assert (await queries.get_debt(1))["card_tag"] is None
             recreated = await queries.get_debt(new_card["id"])

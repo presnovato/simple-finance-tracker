@@ -464,21 +464,6 @@ button { color: inherit; }
 .subscription-archive [data-tk="list-group"] { margin-top: 12px; }
 .subscription-form { display: grid; gap: 14px; padding-bottom: 8px; }
 
-.crypto-section { display: grid; min-width: 0; gap: 14px; margin-bottom: 28px; }
-.crypto-page-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.crypto-holding-cell { min-width: 0; }
-.crypto-quantity { color: var(--green); font-size: 16px; white-space: nowrap; }
-.crypto-form { display: grid; gap: 14px; padding-bottom: 8px; }
-.crypto-history-cell { min-width: 0; }
-.crypto-history-cell small { display: block; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
-.crypto-overview-card { margin-top: 18px; }
-.crypto-overview-heading { align-items: flex-start; margin-bottom: 12px; }
-.crypto-overview-heading h2 { margin: 3px 0 0; font-size: 20px; }
-.crypto-overview-holdings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
-.crypto-overview-holding { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 12px; background: rgba(119,230,182,.08); }
-.crypto-overview-holding span { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
-.crypto-overview-holding strong { flex: none; color: var(--green); font-size: 13px; white-space: nowrap; }
-.crypto-overview-more { margin: 0 0 12px; color: var(--muted); font-size: 11px; }
 
 @media (min-width: 620px) {
   .metric-grid { grid-template-columns: repeat(3, 1fr); }
@@ -498,8 +483,6 @@ button { color: inherit; }
   .debt-obligation-grid > div, .personal-debt-totals > div { padding-right: 7px; padding-left: 7px; }
   .upcoming-payment-row { grid-template-columns: minmax(0, 1fr) auto; }
   .upcoming-payment-row > button { grid-column: 1 / -1; justify-self: stretch; }
-  .crypto-page-actions { width: 100%; justify-content: flex-start; }
-  .crypto-page-actions button { flex: 1 1 auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {

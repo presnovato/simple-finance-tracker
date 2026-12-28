@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { TKButton, TKIconButton, TKNoticeBar, TKSheet } from 'tg-mini-app-uikit'
 
-import { api, getBudget, queryString, updateCryptoOverviewVisibility } from '../api'
-import { setCryptoOverviewVisible } from '../crypto'
+import { api, getBudget, queryString } from '../api'
 import { PageError, PageLoading } from '../components/PageState'
 import { formatDay, formatMoney, monthTitle, shiftMonth, todayMonth } from '../format'
 import type {
@@ -25,7 +24,6 @@ import { periodComparison } from './overview/overviewHelpers'
 const SHOW_CATEGORY_BREAKDOWN = true
 
 interface Props {
-  onRestoreCrypto?: (visible: boolean) => void
   openHistory: (preset: HistoryPreset) => void
   openUpcoming: (kind: 'subscription' | 'debt' | 'personal_debt', id: number) => void
   budgetWeekStart: string | null
@@ -33,24 +31,7 @@ interface Props {
   onBudgetDrilldown: (preset: HistoryPreset, weekStart: string) => void
 }
 
-export function OverviewPage({ openHistory, openUpcoming, onRestoreCrypto, budgetWeekStart, onBudgetWeekChange, onBudgetDrilldown }: Props) {
-  const [restoringCrypto, setRestoringCrypto] = useState(false)
-  const [cryptoError, setCryptoError] = useState('')
-
-  async function restoreCrypto() {
-    setRestoringCrypto(true)
-    setCryptoError('')
-    try {
-      const { overview_visible } = await updateCryptoOverviewVisibility(true)
-      setCryptoOverviewVisible(overview_visible)
-      onRestoreCrypto?.(overview_visible)
-    } catch (reason) {
-      setCryptoError((reason as Error).message)
-    } finally {
-      setRestoringCrypto(false)
-    }
-  }
-
+export function OverviewPage({ openHistory, openUpcoming, budgetWeekStart, onBudgetWeekChange, onBudgetDrilldown }: Props) {
   const [month, setMonth] = useState(todayMonth())
   const [summary, setSummary] = useState<Summary | null>(null)
   const [previousSummary, setPreviousSummary] = useState<Summary | null>(null)
@@ -244,14 +225,6 @@ export function OverviewPage({ openHistory, openUpcoming, onRestoreCrypto, budge
       )}
 
       <AnalyticsBlock month={month} />
-      {onRestoreCrypto && (
-        <>
-          {cryptoError && <TKNoticeBar tone="red">{cryptoError}</TKNoticeBar>}
-          <TKButton variant="plain" loading={restoringCrypto} onClick={restoreCrypto}>
-            Вернуть вкладку «Крипта»
-          </TKButton>
-        </>
-      )}
     </div>
   )
 }
