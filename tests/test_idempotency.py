@@ -191,10 +191,14 @@ async def test_batch_over_twenty_saves_all_with_stable_indexes(
     items = [_parsed(str(100 + index)) for index in range(21)]
     message = FakeMessage(message_id=53)
 
-    await capture.save_many_and_confirm(message, items, "бот-список")
+    await capture.save_many_and_confirm(message, items, "бот-список", pdf=True)
+    assert await queries.list_operations() == []
+    await capture.save_many_and_confirm(message, items, "бот-список", source_message_id=42)
+    assert message.replies[-1] == "Сохранил 21 операцию."
 
     rows = await queries.list_operations(op_date=today)
     assert len(rows) == 21
+    assert {row["source_message_id"] for row in rows} == {42}
     assert {row["source_item_index"] for row in rows} == set(range(21))
 
 
@@ -286,3 +290,11 @@ async def test_legacy_database_gets_source_columns_and_unique_index(
         assert rows[0]["comment"] == "старое"
     finally:
         await connection.close_pool()
+
+
+async def test_batch_missing_card_does_not_count_as_saved(sqlite_database):
+    message = FakeMessage(message_id=55)
+    item = dict(_parsed(), card_effect="purchase", card_tag="втб")
+    assert not await capture.save_many_and_confirm(message, [item], "бот-список")
+    assert message.replies[-1] == "Новых операций нет."
+    assert await queries.list_operations() == []

@@ -345,7 +345,7 @@ async def test_parsed_card_posts_on_its_date_and_replay_stays_silent(sqlite_data
     ) == "posted"
     assert await credit_cards.try_post_parsed_card(
         message, parsed, source="бот-текст",
-    ) == "posted"
+    ) == "handled"
     assert len(message.replies) == 1
     assert "12,50 ₽" in message.replies[0]
     assert "1 012,50 ₽" in message.replies[0]
@@ -376,7 +376,7 @@ async def test_parsed_card_posts_on_its_date_and_replay_stays_silent(sqlite_data
             "category": "Прочее",
         },
         source="бот-текст",
-    ) == "posted"
+    ) == "handled"
     assert any("Нет активной карты" in reply for reply in missing.replies)
     assert len(await queries.list_operations()) == 1
 

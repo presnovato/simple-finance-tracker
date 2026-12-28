@@ -126,8 +126,7 @@ async def try_post_parsed_card(
     """Записывает покупку или погашение, которые уже разобрала модель.
 
     «skip» — эффекта карты нет или тег не назван, вызывающий пишет обычную операцию.
-    «posted» — карта записана, повторно промолчала, или тег назван, но карты нет:
-    в последнем случае ответ уже отправлен, наличные повторно не пишутся.
+    «posted» — запись создана. «handled» — повтор или ошибка без новой записи.
     """
     effect = parsed.get("card_effect")
     if parsed.get("needs_review") or effect not in {"purchase", "repayment"}:
@@ -139,13 +138,13 @@ async def try_post_parsed_card(
     card = await queries.find_credit_card(tag)
     if card is None:
         await message.reply(_missing_card_text(tag), reply_markup=_missing_card_markup())
-        return "posted"
+        return "handled"
 
     amount = parsed.get("amount")
     op_date = parsed.get("date")
     if not isinstance(amount, Decimal) or amount <= 0 or not isinstance(op_date, date):
         await message.reply("⚠️ Не разобрал сумму или дату операции по карте.")
-        return "posted"
+        return "handled"
     category = parsed.get("category")
     comment = parsed.get("comment")
     try:
@@ -169,9 +168,9 @@ async def try_post_parsed_card(
         )
     except queries.DebtPaymentError as exc:
         await message.reply(f"⚠️ {exc}")
-        return "posted"
+        return "handled"
     if replayed:
-        return "posted"
+        return "handled"
 
     stored = await queries.get_debt(card["id"])
     balance = stored["balance"] if stored is not None else card["balance"]

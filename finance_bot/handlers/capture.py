@@ -186,7 +186,7 @@ async def save_and_confirm(
         # Апдейт доставлен повторно: операция уже записана. Молчим, чтобы не
         # отправить подтверждение дважды и не задвоить уведомления бюджета.
         logger.info("Повтор апдейта: операция %s уже записана", op_id)
-        return op_id
+        return op_id if check_duplicate else None
 
     op = dict(parsed, type=type_, transfer_direction=transfer_direction)
     markup = None
@@ -270,15 +270,17 @@ async def _is_suspected(parsed: dict) -> bool:
 
 
 async def save_many_and_confirm(
-    message: Message, parsed_items: list[dict], source: str
+    message: Message, parsed_items: list[dict], source: str, *,
+    pdf: bool = False, source_message_id: int | None = None,
 ) -> bool:
     """True — если что-то сохранили; False — ждём подтверждения или отказ."""
     if not parsed_items:
         await message.reply(EMPTY_SCREENSHOT_LIST_TEXT)
         return False
-    if len(parsed_items) > MAX_SCREENSHOT_OPERATIONS:
+    limit = 20 if pdf else MAX_SCREENSHOT_OPERATIONS
+    if len(parsed_items) > limit:
         await message.reply(
-            f"⚠️ На скриншоте больше {MAX_SCREENSHOT_OPERATIONS} операций. "
+            f"⚠️ На скриншоте больше {limit} операций. "
             "Раздели список на несколько снимков."
         )
         return False
@@ -288,11 +290,11 @@ async def save_many_and_confirm(
         suspected_items.append(await _is_suspected(parsed))
     suspected = sum(suspected_items)
 
-    if suspected:
-        # Any suspected duplicate requires one confirmation for the whole batch.
+    original_id = source_message_id if source_message_id is not None else message.message_id
+    if suspected and (not pdf or suspected * 2 >= len(parsed_items)):
         # Список держим в памяти до ответа: подтверждение живёт минуты.
         _pending_batches[message.message_id] = (
-            parsed_items, suspected_items, message.chat.id, message.message_id
+            parsed_items, suspected_items, message.chat.id, original_id
         )
         await message.reply(
             f"⚠️ {suspected} из {len(parsed_items)} операций похожи на уже "
@@ -310,17 +312,36 @@ async def save_many_and_confirm(
         )
         return False
 
-    await message.reply(f"Разобрал {len(parsed_items)} операций.")
-    for offset in range(0, len(parsed_items), SCREENSHOT_BATCH_SIZE):
+    saved = await _save_batch(
+        message, parsed_items, suspected_items, source, message.chat.id, original_id
+    )
+    await message.reply(_batch_result(saved))
+    return saved > 0
+
+
+def _batch_result(saved: int) -> str:
+    if not saved:
+        return "Новых операций нет."
+    noun = plural_ru(saved, ("операцию", "операции", "операций"))
+    return f"Сохранил {saved} {noun}."
+
+
+async def _save_batch(
+    message: Message, items: list[dict], suspected: list[bool],
+    source: str, chat_id: int, message_id: int,
+) -> int:
+    saved = 0
+    for offset in range(0, len(items), SCREENSHOT_BATCH_SIZE):
         for position, parsed in enumerate(
-            parsed_items[offset:offset + SCREENSHOT_BATCH_SIZE], start=offset
+            items[offset:offset + SCREENSHOT_BATCH_SIZE], start=offset
         ):
-            await _save_parsed_or_card(
+            if await _save_parsed_or_card(
                 message, parsed, source, check_duplicate=False,
-                source_item_index=position,
-                suspected_duplicate=False,
-            )
-    return True
+                source_item_index=position, suspected_duplicate=suspected[position],
+                source_chat_id=chat_id, source_message_id=message_id,
+            ):
+                saved += 1
+    return saved
 
 
 _BATCH_GONE_TEXT = "Этого списка уже нет. Пришли скриншот ещё раз."
@@ -333,26 +354,18 @@ _CARD_POST_KEYS = ("source_chat_id", "source_message_id", "source_item_index")
 async def _try_post_parsed_card(
     message: Message, parsed: dict, source: str, **kwargs
 ) -> str:
-    """«posted», если карточный разбор уже ответил; иначе обычное сохранение.
-
-    Проводку карты делает credit_cards.try_post_parsed_card. Пока функции нет,
-    строка идёт в обычную запись.
-    """
-    poster = getattr(credit_cards, "try_post_parsed_card", None)
-    if poster is None:
-        return "skip"
     card_kwargs = {
         key: kwargs[key] for key in _CARD_POST_KEYS if key in kwargs
     }
-    result = await poster(message, parsed, source=source, **card_kwargs)
-    return "posted" if result == "posted" else "skip"
+    return await credit_cards.try_post_parsed_card(message, parsed, source=source, **card_kwargs)
 
 
 async def _save_parsed_or_card(
     message: Message, parsed: dict, source: str, **kwargs
 ) -> bool:
-    if await _try_post_parsed_card(message, parsed, source, **kwargs) == "posted":
-        return True
+    status = await _try_post_parsed_card(message, parsed, source, **kwargs)
+    if status != "skip":
+        return status == "posted"
     op_id = await save_and_confirm(message, parsed, source, **kwargs)
     if op_id is not None:
         return True
@@ -373,24 +386,14 @@ async def on_many_save(callback: CallbackQuery) -> None:
         return
     _pending_batches.pop(token, None)
     parsed_items, suspected_items, chat_id, message_id = batch
-    saved = 0
-    for offset in range(0, len(parsed_items), SCREENSHOT_BATCH_SIZE):
-        for position, parsed in enumerate(
-            parsed_items[offset:offset + SCREENSHOT_BATCH_SIZE], start=offset
-        ):
-            if await _save_parsed_or_card(
-                callback.message, parsed, "бот-список", check_duplicate=False,
-                source_item_index=position,
-                suspected_duplicate=suspected_items[position],
-                source_chat_id=chat_id, source_message_id=message_id,
-            ):
-                saved += 1
-    noun = plural_ru(saved, ("операцию", "операции", "операций"))
+    saved = await _save_batch(
+        callback.message, parsed_items, suspected_items, "бот-список", chat_id, message_id
+    )
     await callback.message.edit_text(
-        f"Сохранил {saved} {noun}.",
+        _batch_result(saved),
         reply_markup=_EMPTY_KEYBOARD,
     )
-    await callback.answer("Сохранил")
+    await callback.answer(_batch_result(saved))
 
 
 @router.callback_query(F.data.startswith("many:cancel:"))
@@ -648,7 +651,10 @@ async def _process_file(
             # объясняем, что на снимке ничего нет, и как быть.
             await reply_empty_screenshot(message, source, many=True)
             return False
-        return await save_many_and_confirm(message, parsed_items, source)
+        return await save_many_and_confirm(
+            message, parsed_items, source, pdf=mime == "application/pdf",
+            source_message_id=source_message_id,
+        )
     if is_empty_parsed(parsed):
         await reply_empty_screenshot(message, source, parsed=parsed)
         return False
@@ -833,7 +839,7 @@ async def on_text(message: Message) -> None:
                 resolved_date, today
             )
             parsed["needs_review"] = parsed["needs_review"] or date_needs_review
-    if await _try_post_parsed_card(message, parsed, "бот-текст") == "posted":
+    if await _try_post_parsed_card(message, parsed, "бот-текст") != "skip":
         return
     # Явный тег не должен обходить проверку неоднозначного разбора.
     if (
