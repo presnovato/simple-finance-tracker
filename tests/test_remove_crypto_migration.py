@@ -112,6 +112,20 @@ async def test_remove_crypto_migration_preserves_unlinked_data_and_backup(tmp_pa
         assert backup.execute("SELECT COUNT(*) FROM operations").fetchone() == (3,)
 
 
+@pytest.mark.parametrize(("delta", "direction"), [("junk", None), ("0", None), ("1junk", "out")])
+async def test_bad_trade_quantity_never_authorizes_cleanup(tmp_path, delta, direction):
+    conn = await _legacy_database(tmp_path / "legacy.db")
+    try:
+        await conn.execute("UPDATE crypto_transactions SET quantity_delta=? WHERE id=10", (delta,))
+        await conn.execute("UPDATE operations SET transfer_direction=? WHERE id=1", (direction,))
+        await conn.commit()
+        with pytest.raises(RuntimeError, match="Ambiguous crypto"):
+            await _run_migrations(conn)
+        assert await conn.execute_fetchall("SELECT COUNT(*) FROM operations") == [(3,)]
+    finally:
+        await conn.close()
+
+
 async def test_wrong_database_does_not_drop_unrelated_crypto_table(tmp_path):
     async with aiosqlite.connect(tmp_path / "other.db") as conn:
         await conn.execute("CREATE TABLE crypto_holdings (name TEXT)")

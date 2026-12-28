@@ -5,6 +5,7 @@
 """
 
 import logging
+import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -481,6 +482,12 @@ async def _migrate_remove_crypto(conn: aiosqlite.Connection) -> None:
             "id", "asset", "quantity_delta", "rub_amount", "op_date", "operation_id", "comment",
         }:
             raise RuntimeError("Unexpected crypto_transactions schema")
+        async with conn.execute(
+            "SELECT quantity_delta FROM crypto_transactions WHERE operation_id IS NOT NULL"
+        ) as cursor:
+            async for (delta,) in cursor:
+                if not re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", delta) or not delta.strip("-0."):
+                    raise RuntimeError("Ambiguous crypto operation link: invalid quantity")
         invalid = await conn.execute_fetchall("""
             SELECT t.operation_id FROM crypto_transactions t
             LEFT JOIN operations o ON o.id = t.operation_id
@@ -488,8 +495,7 @@ async def _migrate_remove_crypto(conn: aiosqlite.Connection) -> None:
                 o.source IS NOT 'tma-крипта' OR o.type != 'перевод'
                 OR o.amount != t.rub_amount OR o.op_date != t.op_date
                 OR o.transfer_direction IS NOT CASE
-                    WHEN CAST(t.quantity_delta AS REAL) > 0 THEN 'out'
-                    WHEN CAST(t.quantity_delta AS REAL) < 0 THEN 'in' END
+                    WHEN t.quantity_delta LIKE '-%' THEN 'in' ELSE 'out' END
             )
             UNION ALL
             SELECT operation_id FROM crypto_transactions WHERE operation_id IS NOT NULL
