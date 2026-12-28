@@ -217,6 +217,31 @@ def test_debt_payment_schema_distinguishes_early_repayment():
         debt_payment({"amount": "5000", "cash_effect": "unknown"})
 
 
+def test_credit_card_terms_validate_percentage_and_keep_manual_fallback():
+    payload = debt_create({
+        "kind": "credit_card", "creditor": "Bank", "card_tag": "bank",
+        "principal": "12345.67", "minimum_payment_percent": "5",
+        "min_payment": "500", "next_payment_date": "2027-01-15",
+    })
+    assert payload["minimum_payment_percent"] == Decimal("5.00")
+    assert payload["min_payment"] == Decimal("500.00")
+    assert payload["next_payment_amount"] == Decimal("500.00")
+    assert payload["next_payment_date"] == date(2027, 1, 15)
+
+    with pytest.raises(ValidationError):
+        debt_create({
+            "kind": "credit_card", "creditor": "Bank", "card_tag": "bank",
+            "principal": "100", "minimum_payment_percent": "100.01",
+        })
+    with pytest.raises(ValidationError):
+        debt_create({
+            "kind": "credit_card", "creditor": "Bank", "card_tag": "bank",
+            "principal": "100", "minimum_payment_percent": "NaN",
+        })
+    with pytest.raises(ValidationError):
+        debt_patch({"minimum_payment_percent": "5"}, {"kind": "loan"})
+
+
 def test_personal_debt_schemas_validate_direction_and_balance():
     created = personal_debt_create({
         "person": "Вася", "direction": "owed_to_me", "principal": "5000"

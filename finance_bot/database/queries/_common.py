@@ -31,7 +31,7 @@ MONEY_COLUMNS = {
     "weekly_limit",
     "spent",
 }
-RATE_COLUMNS = {"rate"}
+RATE_COLUMNS = {"rate", "minimum_payment_percent"}
 DATE_COLUMNS = {
     "op_date", "pay_date", "due_date", "opened_at", "next_payment_date",
     "anchor_date", "next_charge", "week_start", "week_end", "snapshot_date",

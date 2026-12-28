@@ -13,7 +13,10 @@ export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void
     contract_ref: debt?.contract_ref ?? '',
     principal: debt?.principal ?? '',
     rate: debt?.rate ?? '',
-    next_payment_amount: debt?.next_payment_amount ?? debt?.min_payment ?? '',
+    next_payment_amount: debt?.min_payment
+      ?? (debt?.minimum_payment_percent ? '' : debt?.next_payment_amount)
+      ?? '',
+    minimum_payment_percent: debt?.minimum_payment_percent ?? '',
     opened_at: debt?.opened_at ?? '',
     next_payment_date: debt?.next_payment_date ?? '',
     priority: debt?.priority == null ? '' : String(debt.priority),
@@ -35,7 +38,12 @@ export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void
     try {
       // При правке пустое необязательное поле отправляем как null, чтобы его можно было очистить.
       const payload: Record<string, string | null> = kind === 'credit_card'
-        ? { creditor: form.creditor }
+        ? {
+          creditor: form.creditor,
+          min_payment: form.next_payment_amount || null,
+          minimum_payment_percent: form.minimum_payment_percent || null,
+          next_payment_date: form.next_payment_date || null,
+        }
         : Object.fromEntries(
           Object.entries(form)
             .filter(([key, value]) => value !== '' || (Boolean(debt) && key !== 'creditor' && key !== 'principal'))
@@ -77,6 +85,11 @@ export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void
           ) : (
             <TKInput label="Текущий долг *" inputMode="decimal" value={form.principal} onChange={(value) => setForm({ ...form, principal: value.replace(',', '.') })} />
           )}
+          <div className="debt-form-grid">
+            <TKInput label="Минимум, % от долга" inputMode="decimal" value={form.minimum_payment_percent} onChange={(value) => setForm({ ...form, minimum_payment_percent: value.replace(',', '.') })} />
+            <TKInput label="Известная сумма минимума" inputMode="decimal" value={form.next_payment_amount} onChange={(value) => setForm({ ...form, next_payment_amount: value.replace(',', '.') })} />
+          </div>
+          <TKNativeField type="date" label="Ближайшая дата оплаты" value={form.next_payment_date} onChange={(value) => setForm({ ...form, next_payment_date: value })} />
           <p className="sheet-hint">Покупка: «Продукты 3000 #кредитка_тег». Погашение: «Погашение 2000 #кредитка_тег». Покупка не списывает свои деньги; погашение считается расходом. Проценты и комиссии автоматически не считаются.</p>
         </>
       ) : (

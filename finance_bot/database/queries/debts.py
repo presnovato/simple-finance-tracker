@@ -6,12 +6,23 @@
 
 from calendar import monthrange
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_CEILING, Decimal
 
 from finance_bot.core.debts import estimate_principal as estimate_debt_principal
 from finance_bot.database.connection import get_pool
 
 from ._common import _date_value, _db_value, _row, _rows, _transaction, from_cents, to_cents
+
+
+def _with_card_minimum(debt: dict | None) -> dict | None:
+    if debt is None or debt.get("kind") != "credit_card":
+        return debt
+    percent = debt.get("minimum_payment_percent")
+    if percent is not None:
+        debt["next_payment_amount"] = (
+            debt["balance"] * percent / Decimal("100")
+        ).quantize(Decimal("1"), rounding=ROUND_CEILING).quantize(Decimal("0.01"))
+    return debt
 
 def _advance_month(value: date, payment_day: int | None = None) -> date:
     """Сдвигает ежемесячную дату, не ломаясь на коротких месяцах."""
@@ -64,7 +75,7 @@ async def list_debts(
         """,
         *args,
     )
-    return _rows(rows)
+    return [_with_card_minimum(row) for row in _rows(rows)]
 
 
 async def get_debt(debt_id: int) -> dict | None:
@@ -82,7 +93,7 @@ async def get_debt(debt_id: int) -> dict | None:
         """,
         debt_id,
     )
-    return _row(row) if row else None
+    return _with_card_minimum(_row(row)) if row else None
 
 
 async def set_debt_archived(debt_id: int, archived: bool) -> dict | None:
@@ -123,6 +134,7 @@ async def insert_debt(
     contract_ref: str | None = None,
     opened_at: date | None = None,
     next_payment_amount: Decimal | None = None,
+    minimum_payment_percent: Decimal | None = None,
     next_payment_date: date | None = None,
     kind: str = "loan",
     card_tag: str | None = None,
@@ -142,9 +154,10 @@ async def insert_debt(
         INSERT INTO debts (
           creditor, loan_name, contract_ref, principal, balance, rate,
           min_payment, next_payment_amount, opened_at, next_payment_date,
-          payment_day, priority, due_date, kind, card_tag
+          payment_day, priority, due_date, kind, card_tag,
+          minimum_payment_percent
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         RETURNING *
         """,
         creditor,
@@ -162,10 +175,11 @@ async def insert_debt(
         _date_value(due_date),
         kind,
         card_tag,
+        to_cents(minimum_payment_percent) if minimum_payment_percent is not None else None,
     )
     if row is None:
         raise RuntimeError("SQLite не вернул добавленный кредит")
-    return _row(row)
+    return _with_card_minimum(_row(row))
 
 
 async def patch_debt(debt_id: int, fields: dict) -> dict | None:
@@ -177,6 +191,7 @@ async def patch_debt(debt_id: int, fields: dict) -> dict | None:
         "rate",
         "min_payment",
         "next_payment_amount",
+        "minimum_payment_percent",
         "opened_at",
         "next_payment_date",
         "priority",
@@ -196,7 +211,7 @@ async def patch_debt(debt_id: int, fields: dict) -> dict | None:
         *values,
         debt_id,
     )
-    return _row(row) if row else None
+    return _with_card_minimum(_row(row)) if row else None
 
 
 async def debt_payment_history(
