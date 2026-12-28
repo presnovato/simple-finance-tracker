@@ -10,7 +10,6 @@ import secrets
 from datetime import date
 
 from aiogram import F, Router
-from aiogram.filters import Filter
 from aiogram.types import (
     CallbackQuery,
     InlineKeyboardButton,
@@ -48,14 +47,9 @@ _EMPTY_KEYBOARD = InlineKeyboardMarkup(inline_keyboard=[])
 # Явная просьба исправить без reply на подтверждение. Обычная покупка
 # («такси 540») под шаблон не попадает и остаётся новым вводом.
 _EXPLICIT_CORRECTION_RE = re.compile(
-    r"(?<![а-яёa-z])(?:"
-    r"исправь|исправить|исправьте|"
-    r"поправь|поправить|поправьте|"
-    r"измени|изменить|измените|"
-    r"поменяй|поменять|поменяйте|"
-    r"замени|заменить|замените|"
-    r"переправь|переправить"
-    r")(?![а-яёa-z])",
+    r"\b(?:исправь(?:те)?|поправь(?:те)?|измени(?:те)?|поменяй(?:те)?|замени(?:те)?|переправь)\b"
+    r"|\b(?:исправить|поправить|изменить|поменять|заменить|переправить)\s+"
+    r"(?:сумм\w*|категори\w*|комментари\w*|дат[ауые]|тип|сч[её]т|операци\w*|запись|на\s+\d+)\b",
     re.IGNORECASE,
 )
 
@@ -66,11 +60,6 @@ _pending_targets: dict[str, dict] = {}
 
 def is_explicit_correction(text: str | None) -> bool:
     return bool(text and _EXPLICIT_CORRECTION_RE.search(text))
-
-
-class ExplicitCorrectionFilter(Filter):
-    async def __call__(self, message: Message) -> bool:
-        return is_explicit_correction(message.text)
 
 
 def _short(text: str, limit: int = 40) -> str:
@@ -220,16 +209,15 @@ async def on_correction(message: Message) -> None:
     capture.clear_list_mode()
     reply = message.reply_to_message
     if reply is None:
-        if is_explicit_correction(message.text):
-            await offer_correction_targets(message)
-        else:
-            await capture.on_text(message)
+        await capture.on_text(message)
         return
     op = await queries.get_by_tg_message_id(reply.message_id)
     if op is None:
         pending = await queries.get_pending_capture(reply.message_id)
         if pending is None:
-            if is_explicit_correction(message.text):
+            if (reply.text or reply.caption or "").startswith(
+                ("✅ Записал", "✏️ Исправил", "✅ Покупка", "✅ Погашение")
+            ):
                 await offer_correction_targets(message)
                 return
             await capture.on_text(message)
@@ -280,13 +268,6 @@ async def on_correction(message: Message) -> None:
     sent = await message.reply(text)
     # правки можно продолжать reply-ем уже на новое подтверждение
     await queries.set_tg_message_id(op["id"], sent.message_id)
-
-
-@router.message(F.text, ExplicitCorrectionFilter())
-async def on_unaddressed_correction(message: Message) -> None:
-    """Явная просьба исправить без reply: предложить выбор из пяти записей."""
-    capture.clear_list_mode()
-    await offer_correction_targets(message)
 
 
 @router.callback_query(F.data.startswith("edit:pick:"))

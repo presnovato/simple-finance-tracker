@@ -191,6 +191,8 @@ def test_s24_detects_explicit_correction_requests(text):
     "кофе 200",
     "купил исправитель 500",
     "заменитель фильтра 300",
+    "заменить масло 3500",
+    "поменять шины 8000",
     "я исправил ошибку 100",
 ])
 def test_s24_ordinary_purchase_is_not_explicit_correction(text):
@@ -318,7 +320,7 @@ async def test_s24_explicit_correction_without_target_offers_last_five_and_no_wr
     monkeypatch.setattr(edit.llm, "correct_operation", fail_correct)
     message = FakeMessage("исправь сумму на 540", message_id=77)
 
-    await edit.on_unaddressed_correction(message)
+    await capture.on_text(message)
 
     rows = await queries.list_operations(limit=100)
     assert len(rows) == 6
@@ -343,7 +345,7 @@ async def test_s24_explicit_correction_without_operations_writes_nothing(
 ):
     message = FakeMessage("исправь сумму на 540", message_id=78)
 
-    await edit.on_unaddressed_correction(message)
+    await capture.on_text(message)
 
     assert await queries.list_operations() == []
     assert message.replies == [edit.NO_OPERATIONS_TEXT]
@@ -361,7 +363,7 @@ async def test_s24_choosing_target_applies_instruction_and_relinks_confirmation(
     }
     op_id = await _create_operation(record, tg_message_id=500)
     request = FakeMessage("исправь сумму на 540", message_id=79)
-    await edit.on_unaddressed_correction(request)
+    await capture.on_text(request)
     button = _buttons(request.reply_markups[0])[0]
     picker_message = FakeMessage(message_id=request.reply_results[0].message_id)
 
@@ -399,7 +401,7 @@ async def test_s24_stale_target_and_missing_operation_answer_without_writing(
     }
     op_id = await _create_operation(record, tg_message_id=500)
     request = FakeMessage("исправь сумму на 540", message_id=80)
-    await edit.on_unaddressed_correction(request)
+    await capture.on_text(request)
     button = _buttons(request.reply_markups[0])[0]
     callback_message = FakeMessage(message_id=request.reply_results[0].message_id)
 
@@ -433,7 +435,7 @@ async def test_s24_ambiguous_target_examples_offer_choice_without_writing(
     before = await queries.get_operation(op_id)
     message = FakeMessage(case["instruction"], message_id=81)
 
-    await edit.on_unaddressed_correction(message)
+    await capture.on_text(message)
 
     assert await queries.get_operation(op_id) == before
     assert len(await queries.list_operations(limit=100)) == 1
@@ -886,3 +888,35 @@ async def test_pending_correction_does_not_overwrite_concurrent_changes(
     assert "Исправил" not in message.replies[0]
     if not deleted:
         assert row["comment"] == "Новый текст"
+
+
+async def test_manual_input_takes_priority_over_picker(sqlite_database, monkeypatch):
+    async def manual_step(message):
+        await message.answer("manual")
+        return True
+
+    monkeypatch.setattr(capture.manual, "handle_text", manual_step)
+    message = FakeMessage("исправь сумму на 540")
+    await capture.on_text(message)
+    assert message.answered == [("manual", {})]
+    assert not message.replies
+
+
+@pytest.mark.parametrize("prefix", ["✅ Записал: расход 450₽", "✏️ Исправил: расход 450₽"])
+async def test_stale_confirmation_never_reaches_new_capture(sqlite_database, monkeypatch, prefix):
+    op_id = await _create_operation(
+        {"op_date": "2026-07-20", "type": "расход", "amount": 450},
+        tg_message_id=501,
+    )
+    old = _reply_target(500)
+    old.text = prefix
+    message = FakeMessage("это продукты", reply_to_message=old)
+
+    async def forbid_capture(message):
+        pytest.fail("stale reply reached new capture")
+
+    monkeypatch.setattr(capture, "on_text", forbid_capture)
+    await edit.on_correction(message)
+    assert len(_buttons(message.reply_markups[0])) == 1
+    assert (await queries.get_operation(op_id))["tg_message_id"] == 501
+    assert len(await queries.list_operations()) == 1
