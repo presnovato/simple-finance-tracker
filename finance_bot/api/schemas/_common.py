@@ -97,8 +97,15 @@ def _rate(value: object) -> Decimal | None:
         result = Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     except (InvalidOperation, ValueError) as exc:
         raise ValidationError("некорректная ставка") from exc
-    if result < 0 or result >= Decimal("1000"):
+    if not result.is_finite() or result < 0 or result >= Decimal("1000"):
         raise ValidationError("ставка вне допустимого диапазона")
+    return result
+
+
+def _percentage(value: object) -> Decimal | None:
+    result = _rate(value)
+    if result is not None and not 0 < result <= 100:
+        raise ValidationError("Укажи процент от 0,01 до 100")
     return result
 
 

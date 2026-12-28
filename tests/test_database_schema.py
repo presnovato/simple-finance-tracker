@@ -50,6 +50,7 @@ def test_sqlite_schema_is_idempotent_and_complete():
     assert {
         "status", "created_at", "loan_name", "contract_ref", "opened_at",
         "next_payment_amount", "next_payment_date", "payment_day", "kind", "card_tag",
+        "minimum_payment_percent",
     } <= debt_columns.keys()
 
     debt_payment_columns = {

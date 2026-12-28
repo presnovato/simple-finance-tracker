@@ -388,6 +388,12 @@ async def _migrate_card_repayment_expenses(conn: aiosqlite.Connection) -> None:
     )
 
 
+async def _migrate_credit_card_minimums(conn: aiosqlite.Connection) -> None:
+    await _ensure_column(
+        conn, "debts", "minimum_payment_percent", "minimum_payment_percent INTEGER"
+    )
+
+
 _MIGRATIONS = (
     (1, "legacy_columns", _migrate_legacy_columns),
     (2, "indexes_after_columns", _migrate_indexes),
@@ -403,6 +409,7 @@ _MIGRATIONS = (
     (12, "credit_cards", _migrate_credit_cards),
     (13, "loan_payment_schedule", _migrate_loan_payment_schedule),
     (14, "card_repayment_expenses", _migrate_card_repayment_expenses),
+    (15, "credit_card_minimums", _migrate_credit_card_minimums),
 )
 
 

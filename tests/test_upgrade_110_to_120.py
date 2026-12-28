@@ -619,6 +619,7 @@ async def test_populated_110_database_upgrades_to_120_and_reopens_cleanly(
             (12, "credit_cards"),
             (13, "loan_payment_schedule"),
             (14, "card_repayment_expenses"),
+            (15, "credit_card_minimums"),
         ]
         for version, _ in MIGRATION_NAMES_110:
             applied_at = next(
@@ -774,7 +775,7 @@ async def test_populated_110_database_upgrades_to_120_and_reopens_cleanly(
             versions = await pool.fetch(
                 "SELECT version FROM schema_migrations ORDER BY version"
             )
-            assert [row["version"] for row in versions] == list(range(1, 15))
+            assert [row["version"] for row in versions] == list(range(1, 16))
             assert (await queries.get_debt(1))["kind"] == "loan"
             assert (await queries.get_debt(1))["card_tag"] is None
             recreated = await queries.get_debt(new_card["id"])

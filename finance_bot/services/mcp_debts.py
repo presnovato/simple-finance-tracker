@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from finance_bot.api import schemas
 from finance_bot.api.routes.debts import _debt_with_forecast, debts_summary_data
 from finance_bot.database import queries
-from finance_bot.database.queries.debts import _next_payment_after
+from finance_bot.database.queries.debts import _next_payment_after, _stored_debt, _with_card_minimum
 from finance_bot.services import budget as budget_service
 from finance_bot.services import mcp_operations
 from finance_bot.services.mcp_operations import (
@@ -20,12 +20,12 @@ from finance_bot.services.mcp_operations import (
 
 DEBT_PATCH_FIELDS = {
     "creditor", "loan_name", "contract_ref", "principal", "rate",
-    "min_payment", "next_payment_amount", "opened_at", "next_payment_date",
+    "min_payment", "minimum_payment_percent", "next_payment_amount", "opened_at", "next_payment_date",
     "priority", "due_date", "maturity_date", "status",
 }
 STRING_FIELDS = (
     "creditor", "loan_name", "contract_ref", "principal", "rate",
-    "min_payment", "next_payment_amount", "opened_at", "next_payment_date",
+    "min_payment", "minimum_payment_percent", "next_payment_amount", "opened_at", "next_payment_date",
     "due_date", "maturity_date", "kind", "card_tag",
 )
 
@@ -104,9 +104,9 @@ def _expected_matches(current: dict, expected: object) -> bool:
         elif field in {"min_payment", "next_payment_amount"}:
             expected_value = None if value in (None, "") else schemas.money(value)
             actual_value = current.get(field)
-        elif field == "rate":
+        elif field in {"rate", "minimum_payment_percent"}:
             expected_value = _rate_expected(value)
-            actual_value = current.get("rate")
+            actual_value = current.get(field)
         elif field in {"opened_at", "next_payment_date", "due_date", "maturity_date"}:
             expected_value = None if value in (None, "") else schemas.iso_date(value)
             actual_field = {
@@ -167,7 +167,7 @@ async def _create(payload: object, *, dry_run: bool) -> dict:
         return {
             "dry_run": True,
             "created": False,
-            "debt": schemas.operation_json(preview),
+            "debt": schemas.operation_json(_with_card_minimum(preview)),
         }
     try:
         debt = await queries.insert_debt(**fields)
@@ -215,9 +215,10 @@ async def _update(
 ) -> dict:
     if not _valid_id(debt_id):
         return _not_found()
-    current = await queries.get_debt(debt_id)
-    if current is None:
+    stored = await _stored_debt(debt_id)
+    if stored is None:
         return _not_found()
+    current = _with_card_minimum(stored.copy())
     try:
         if not isinstance(changes, dict):
             raise schemas.ValidationError("changes must be an object")
@@ -231,8 +232,8 @@ async def _update(
             return {"error": "conflict"}
     except INPUT_ERRORS as exc:
         return _invalid(exc)
-    preview = {**current, **fields}
     if dry_run:
+        preview = _with_card_minimum({**stored, **fields})
         return {
             "dry_run": True,
             "updated": False,
@@ -289,7 +290,7 @@ async def _adjust(
         return _debt_error(
             queries.DebtPaymentError("архивный долг нельзя корректировать")
         )
-    after = {**current, "balance": fields["balance"]}
+    after = _with_card_minimum({**current, "balance": fields["balance"]})
     after["status"] = (
         "closed"
         if current.get("kind") != "credit_card" and fields["balance"] <= 0

@@ -103,7 +103,7 @@ export function buildUpcomingPayments(
       subtitle: `${debt.kind === 'credit_card' ? 'Кредитная карта' : 'Кредит'} · ${debt.creditor}`,
       date: debt.next_payment_date,
       days,
-      amount: amountValue && Number(amountValue) > 0 ? Number(amountValue) : null,
+      amount: amountValue && Number(amountValue) >= 0 ? Number(amountValue) : null,
       due: dueStatus(debt.next_payment_date, today),
       target: { kind: 'credit', debt },
     })

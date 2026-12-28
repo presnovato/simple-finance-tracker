@@ -67,7 +67,7 @@ WRITE_NAMES = [
 ]
 DEBT_PATCH_FIELDS = {
     "creditor", "loan_name", "contract_ref", "principal", "rate",
-    "min_payment", "next_payment_amount", "opened_at", "next_payment_date",
+    "min_payment", "minimum_payment_percent", "next_payment_amount", "opened_at", "next_payment_date",
     "priority", "due_date", "maturity_date", "status",
 }
 
@@ -969,6 +969,7 @@ async def test_adjust_credit_card_matches_statement_with_one_adjustment(
 ):
     await _set_anchor()
     card = await _card("Альфа", "альфа", "1000.00")
+    await queries.patch_debt(card["id"], {"minimum_payment_percent": Decimal("5")})
     async with _client() as client:
         before_snapshot = await _ok(client, "finance_get_snapshot")
         arguments = {
@@ -986,6 +987,7 @@ async def test_adjust_credit_card_matches_statement_with_one_adjustment(
         assert preview["adjusted"] is False
         assert preview["before"]["balance"] == "1000.00"
         assert preview["after"]["balance"] == "2500.50"
+        assert preview["after"]["next_payment_amount"] == "126.00"
         assert preview["before"]["status"] == "active"
         assert preview["after"]["status"] == "active"
         assert preview["difference"] == "1500.50"
@@ -997,6 +999,7 @@ async def test_adjust_credit_card_matches_statement_with_one_adjustment(
         adjusted = await _ok(client, "finance_adjust_debt_balance", arguments)
         assert adjusted["adjusted"] is True
         assert adjusted["debt"]["balance"] == "2500.50"
+        assert adjusted["debt"]["next_payment_amount"] == "126.00"
         assert adjusted["debt"]["status"] == "active"
         assert adjusted["difference"] == "1500.50"
         assert await _operations() == []
@@ -1481,3 +1484,24 @@ async def test_debt_write_audit_uses_entity_id_and_hides_values(
         assert "Сбер" not in line
         assert "сверка" not in line
         assert key not in line
+
+
+@pytest.mark.parametrize("minimum", [None, Decimal("500.00")])
+async def test_clear_card_percent_previews_stored_payment(
+    sqlite_database, write_enabled, today, minimum
+):
+    card = await queries.insert_debt(
+        creditor="Bank", principal=Decimal("1000"), rate=None, min_payment=minimum,
+        next_payment_amount=Decimal("700"), minimum_payment_percent=Decimal("5"),
+        priority=None, due_date=None, kind="credit_card", card_tag="bank",
+    )
+    args = {
+        "id": card["id"], "idempotency_key": "s26-clear-percent",
+        "expected": {"minimum_payment_percent": "5", "next_payment_amount": "50"},
+        "changes": {"minimum_payment_percent": None},
+    }
+    async with _client() as client:
+        preview = await _ok(client, "finance_update_debt", {**args, "dry_run": True})
+        updated = await _ok(client, "finance_update_debt", args)
+    assert preview["before"]["next_payment_amount"] == "50.00"
+    assert preview["after"]["next_payment_amount"] == updated["debt"]["next_payment_amount"] == "700.00"

@@ -184,6 +184,7 @@ export interface Debt {
   rate: string | null
   min_payment: string | null
   next_payment_amount: string | null
+  minimum_payment_percent: string | null
   opened_at: string | null
   next_payment_date: string | null
   payment_day: number | null

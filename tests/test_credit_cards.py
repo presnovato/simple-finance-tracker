@@ -288,6 +288,43 @@ async def test_api_card_flow_keeps_loan_forecast_away_from_cards(sqlite_database
         await client.close()
 
 
+async def test_credit_card_minimum_is_dynamic_and_reused_by_upcoming(sqlite_database):
+    card = await queries.insert_debt(
+        creditor="Банк", principal=Decimal("12345.67"), rate=None,
+        min_payment=Decimal("500.00"), next_payment_amount=Decimal("500.00"),
+        next_payment_date=date(2026, 12, 30), minimum_payment_percent=Decimal("5"),
+        priority=None, due_date=None, kind="credit_card", card_tag="bank",
+    )
+    assert card["next_payment_amount"] == Decimal("618.00")
+    assert card["min_payment"] == Decimal("500.00")
+
+    from finance_bot.services import upcoming as upcoming_service
+
+    bundle = await upcoming_service.get_upcoming_bundle(date(2026, 12, 28))
+    assert next(item["amount"] for item in bundle["items"] if item["kind"] == "debt") == Decimal("618.00")
+
+    for archived in (True, False):
+        result = await queries.set_debt_archived(card["id"], archived)
+        assert result["next_payment_amount"] == Decimal("618.00")
+    adjusted = await queries.adjust_debt_balance(
+        card["id"], Decimal("1000.00"), date(2026, 12, 28), "exact amount"
+    )
+    assert adjusted["next_payment_amount"] == Decimal("50.00")
+    await queries.adjust_debt_balance(
+        card["id"], Decimal("4000.00"), date(2026, 12, 28), "test update"
+    )
+    updated = await queries.get_debt(card["id"])
+    assert updated["next_payment_amount"] == Decimal("200.00")
+    await queries.patch_debt(card["id"], {"minimum_payment_percent": None})
+    assert (await queries.get_debt(card["id"]))["next_payment_amount"] == Decimal("500.00")
+    await queries.adjust_debt_balance(
+        card["id"], Decimal("0.00"), date(2026, 12, 28), "zero balance"
+    )
+    await queries.patch_debt(card["id"], {"minimum_payment_percent": Decimal("5")})
+    assert (await queries.get_debt(card["id"]))["next_payment_amount"] == Decimal("0.00")
+    assert await queries.list_operations() == []
+
+
 async def test_linked_loan_payment_delete_and_restore_sync_balance(sqlite_database):
     debt = await queries.insert_debt(
         creditor="Банк", principal=Decimal("1000"), rate=None,

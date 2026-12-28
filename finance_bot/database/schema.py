@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS debts (
   rate        INTEGER,
   min_payment INTEGER,
   next_payment_amount INTEGER,
+  minimum_payment_percent INTEGER,
   opened_at   TEXT,
   next_payment_date TEXT,
   payment_day INTEGER,

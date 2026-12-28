@@ -1037,6 +1037,7 @@ async def test_schema_migration_history_is_recorded(sqlite_database):
         {"version": 12, "name": "credit_cards"},
         {"version": 13, "name": "loan_payment_schedule"},
         {"version": 14, "name": "card_repayment_expenses"},
+        {"version": 15, "name": "credit_card_minimums"},
     ]
 
 
