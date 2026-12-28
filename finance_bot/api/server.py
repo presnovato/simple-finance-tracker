@@ -134,7 +134,10 @@ def create_app(
             "На Railway допустим только TelegramInitDataAuthenticator — "
             "mock-профиль запускать в production нельзя"
         )
-    app = web.Application(middlewares=[auth_middleware])
+    app = web.Application(
+        middlewares=[auth_middleware],
+        client_max_size=21 * 1024 * 1024,
+    )
     app[AUTHENTICATOR_KEY] = resolved
     app[BUDGET_BOT_KEY] = bot
     app.router.add_get("/health", health)
