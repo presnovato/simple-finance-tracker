@@ -169,10 +169,13 @@ def build_extract_prompt(today: date, cards: list[dict] | None = None) -> str:
 {MCC_MAP}"""
 
 
-def build_extract_many_prompt(today: date, cards: list[dict] | None = None) -> str:
+def build_extract_many_prompt(
+    today: date, cards: list[dict] | None = None, *, pdf: bool = False
+) -> str:
+    scope = "не более 20 объектов" if pdf else "со всеми видимыми операциями"
     return f"""Ты парсер списка финансовых операций со скриншота банковского
-приложения или трекера. Верни СТРОГО JSON-массив без пояснений, не более
-20 объектов. Каждый объект имеет структуру:
+приложения или трекера. Верни СТРОГО JSON-массив без пояснений, {scope}. Каждая видимая строка операции — отдельный объект, даже если
+сумма и дата совпадают с соседней строкой. Не объединяй строки. Каждый объект:
 {{"date": "YYYY-MM-DD", "type": "расход|доход|перевод", "amount": число,
 "category": строка или null, "comment": строка, "account": "карта|нал|null",
 "transfer_direction": "in|out|self|null",
@@ -450,7 +453,7 @@ async def extract_many_from_pdf(
     uri = f"data:application/pdf;base64,{base64.b64encode(data).decode()}"
     content = [{"type": "file", "file": {"filename": filename, "file_data": uri}}]
     cards = await _active_cards_for_prompt()
-    prompt = build_extract_many_prompt(today, cards)
+    prompt = build_extract_many_prompt(today, cards, pdf=True)
     reasons: list[LLMUnavailable] = []
     responded = False
     for model in (PRIMARY_MODEL, FALLBACK_MODEL):

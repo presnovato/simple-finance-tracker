@@ -136,6 +136,15 @@ def test_many_parser_keeps_valid_items_around_broken_one():
     ]
 
 
+def test_many_parser_keeps_identical_visible_rows_separate():
+    raw = '[{"type":"расход","amount":100},{"type":"расход","amount":100}]'
+    operations = parse_llm_response_many(raw, TODAY)
+    assert len(operations) == 2
+    assert [operation["amount"] for operation in operations] == [
+        Decimal("100"), Decimal("100")
+    ]
+
+
 def test_subscription_intent_parses_title_period_and_future_day():
     parsed = parse_llm_response(
         '{"intent":"subscription","title":"Netflix","amount":"899",'

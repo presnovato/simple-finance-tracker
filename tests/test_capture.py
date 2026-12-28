@@ -392,9 +392,9 @@ async def test_failed_delete_has_no_undo_button(sqlite_database, monkeypatch):
     assert await queries.get_operation(op_id) is not None
 
 
-async def test_many_save_uses_per_item_duplicate_flag(monkeypatch):
+async def test_many_save_uses_per_item_duplicate_flag(sqlite_database, monkeypatch):
     items = [_operation("10"), _operation("20")]
-    capture._pending_batches[5] = (items, 1, 9)
+    capture._pending_batches[5] = (items, [True, False], 1, 9)
     flags = []
 
     async def suspected(parsed):
@@ -430,7 +430,7 @@ async def test_many_save_and_cancel_do_not_claim_a_missing_batch_was_saved():
     assert "скриншот" in message.edits[-1]
     assert "обработан" not in message.edits[-1].casefold()
 
-    capture._pending_batches[8] = ([_operation("10")], 1, 1)
+    capture._pending_batches[8] = ([_operation("10")], [False], 1, 1)
     try:
         await capture.on_many_cancel(FakeCallback("many:cancel:8", message))
     finally:
@@ -443,7 +443,7 @@ async def test_many_save_and_cancel_do_not_claim_a_missing_batch_was_saved():
     assert "обработан" not in message.edits[-1].casefold()
 
 
-async def test_save_many_posts_card_lines_before_ordinary_save(monkeypatch):
+async def test_save_many_posts_card_lines_before_ordinary_save(sqlite_database, monkeypatch):
     posted = []
     saved = []
 
@@ -749,3 +749,56 @@ async def test_card_awaiting_review_cannot_post_even_with_active_tag(sqlite_data
     await capture.on_text(message)
     saved, = await queries.list_operations()
     assert saved["needs_review"] and saved["amount"] == Decimal("100")
+
+
+async def test_batch_rollback_and_callback_retry(sqlite_database, monkeypatch):
+    monkeypatch.setattr(capture.budget_service, "notify_after_new_expense", _noop)
+    message = FakeMessage()
+    callback = FakeCallback("many:save:77", message)
+    capture._pending_batches[77] = ([_operation("10"), _operation("20")], [True, False], 1, 77)
+    insert = queries.insert_operation_once
+
+    async def fail_second(**kwargs):
+        if kwargs["source_item_index"] == 1:
+            raise RuntimeError("write failed")
+        return await insert(**kwargs)
+
+    monkeypatch.setattr(queries, "insert_operation_once", fail_second)
+    await capture.on_many_save(callback)
+    assert not await queries.list_operations()
+    assert not message.replies
+    assert 77 in capture._pending_batches
+    monkeypatch.setattr(queries, "insert_operation_once", insert)
+    await capture.on_many_save(callback)
+    assert 77 not in capture._pending_batches
+    assert len(await queries.list_operations()) == 2
+    assert message.edits[-1] == "Сохранил 2 операции."
+
+
+@pytest.mark.parametrize("repeat", [False, True])
+async def test_rejected_photo_repayment_is_not_saved(sqlite_database, monkeypatch, repeat):
+    card = await queries.insert_debt(
+        creditor="Банк", principal=Decimal("100"), rate=None, min_payment=None,
+        priority=None, due_date=None, kind="credit_card", card_tag="bank",
+    )
+
+    async def parsed(_data, _mime, today):
+        return _operation("100.01", date=today, card_tag="bank", card_effect="repayment")
+
+    monkeypatch.setattr(capture.llm, "is_available", lambda: True)
+    monkeypatch.setattr(capture.llm, "extract_from_image", parsed)
+    message = _photo_message()
+    bot = FakeBot()
+    if repeat:
+        await queries.remember_capture_file("photo-1")
+    await capture.on_photo(message, bot)
+    if repeat:
+        callback = FakeCallback(f"file:save:{message.message_id}", message)
+        callback.bot = bot
+        await capture.on_file_save(callback)
+        assert callback.answers[-1][0] == "Не записал"
+    else:
+        assert await queries.get_capture_file("photo-1") is None
+    assert "больше" in message.replies[-1]
+    assert not await queries.list_operations()
+    assert (await queries.get_debt(card["id"]))["balance"] == Decimal("100")
