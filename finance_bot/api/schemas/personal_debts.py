@@ -1,8 +1,4 @@
-"""Валидация личных долгов.
-
-Выделено из ``schemas.py`` при разбиении oversized-модуля; код перенесён без
-изменений.
-"""
+"""Валидация личных долгов и их журнала."""
 
 from datetime import date
 
@@ -18,9 +14,17 @@ from ._common import (
 )
 
 
+def _cash_effect(value: object) -> str:
+    result = value if value is not None else "movement"
+    if result not in {"movement", "already_in_balance"}:
+        raise ValidationError("неизвестный денежный эффект платежа")
+    return result
+
+
 def personal_debt_create(payload: object, today: date) -> dict:
     data = _payload(payload, {
-        "person", "direction", "principal", "opened_at", "due_date", "comment"
+        "person", "direction", "principal", "opened_at", "due_date", "comment",
+        "cash_effect", "idempotency_key",
     }, require_values=False)
     direction = data.get("direction")
     if direction not in {"owed_to_me", "i_owe"}:
@@ -33,6 +37,24 @@ def personal_debt_create(payload: object, today: date) -> dict:
         "due_date": _nullable_date(data.get("due_date"), "due_date"),
         "comment": _text(data.get("comment"), "comment", 500),
         "operation_id": None,
+        "cash_effect": _cash_effect(data.get("cash_effect")),
+        "idempotency_key": _text(
+            data.get("idempotency_key"), "idempotency_key", 120
+        ),
+    }
+
+
+def personal_debt_advance(payload: object, today: date) -> dict:
+    data = _payload(payload, {
+        "amount", "date", "idempotency_key", "cash_effect",
+    }, require_values=False)
+    return {
+        "amount": money(data.get("amount")),
+        "date": iso_date(data["date"]) if data.get("date") else today,
+        "idempotency_key": _text(
+            data.get("idempotency_key"), "idempotency_key", 120
+        ),
+        "cash_effect": _cash_effect(data.get("cash_effect")),
     }
 
 

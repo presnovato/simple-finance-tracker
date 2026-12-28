@@ -113,9 +113,10 @@ READ_TOOLS = [
     {
         "name": "finance_get_personal_debt",
         "description": (
-            "Read one personal debt by id including its payment history in "
-            "payments. Archived personal debts remain readable. Unknown ids "
-            "return not_found."
+            "Read one personal debt by id including its ledger history in "
+            "payments: advances and returns with date, amount, kind, direction "
+            "and cash_effect. Archived personal debts remain readable. Unknown "
+            "ids return not_found."
         ),
         "inputSchema": {
             "type": "object",
@@ -656,9 +657,10 @@ WRITE_TOOLS = [
             "Soft-delete an operation by id; it can be restored and is not physically "
             "removed. Requires idempotency_key. You must pass confirm true; without it "
             "nothing is deleted and confirmation_required is returned with a preview "
-            "operation and links when any exist. Links warn that related debt or "
-            "crypto records may need separate edits. Deleting an already deleted "
-            "operation is safe (already_deleted true). Unknown ids return not_found."
+            "operation and links when any exist. Linked credit and personal debt "
+            "balances are recalculated with the operation; crypto records may need "
+            "separate edits. Deleting an already deleted operation is safe "
+            "(already_deleted true). Unknown ids return not_found."
         ),
         "inputSchema": {
             "type": "object",

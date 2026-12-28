@@ -356,8 +356,8 @@ async def test_delete_names_balances_and_undo_restores(
     await capture.on_delete(FakeCallback(f"del:{op_id}", message))
 
     text = message.edits[-1]
-    assert "Пересчитал остатки: операция кредитной карты." in text
-    assert "Не пересчитал остатки: возврат личного долга, крипто-операция." in text
+    assert "Пересчитал остатки: операция кредитной карты, возврат личного долга." in text
+    assert "Не пересчитал остатки: крипто-операция." in text
     assert "«Удалённые»" in text
     undo = _buttons(message.edit_markups[-1])
     assert undo[0].text == "Вернуть"

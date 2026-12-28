@@ -116,7 +116,11 @@ async def _create(payload: object, *, dry_run: bool) -> dict:
     try:
         if isinstance(payload, dict):
             _money_strings(payload, ("principal",))
-        fields = schemas.personal_debt_create(payload, effective_today())
+            # S09 MCP create records an existing debt without moving cash.
+            data = {**payload, "cash_effect": "already_in_balance"}
+        else:
+            data = payload
+        fields = schemas.personal_debt_create(data, effective_today())
     except INPUT_ERRORS as exc:
         return _invalid(exc)
     if dry_run:
@@ -131,6 +135,7 @@ async def _create(payload: object, *, dry_run: bool) -> dict:
             "status": "open",
             "operation_id": fields["operation_id"],
             "archived": False,
+            "cash_effect": fields["cash_effect"],
         }
         return {
             "dry_run": True,

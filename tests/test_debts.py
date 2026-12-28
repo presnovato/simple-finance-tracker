@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -240,13 +240,26 @@ def writes(monkeypatch):
             "status": "active",
         }
 
-    async def record_personal_debt_payment(debt_id, operation_id, pay_date, amount):
-        calls["record_personal"].append((debt_id, operation_id, pay_date, amount))
+    async def create_personal_debt_payment(
+        debt_id, pay_date, amount, idempotency_key=None,
+        cash_effect="movement", **kwargs,
+    ):
+        calls["record_personal"].append({
+            "debt_id": debt_id,
+            "pay_date": pay_date,
+            "amount": amount,
+            "cash_effect": cash_effect,
+            **kwargs,
+        })
         return {
-            "id": debt_id,
-            "person": "Вася",
-            "balance": Decimal("3749.50"),
-            "status": "open",
+            "debt": {
+                "id": debt_id,
+                "person": "Вася",
+                "balance": Decimal("3749.50"),
+                "status": "open",
+            },
+            "operation_id": 42,
+            "operation_created": True,
         }
 
     async def noop(*_args, **_kwargs):
@@ -260,8 +273,8 @@ def writes(monkeypatch):
         debts_handler.queries, "record_debt_payment", record_debt_payment
     )
     monkeypatch.setattr(
-        debts_handler.queries, "record_personal_debt_payment",
-        record_personal_debt_payment,
+        debts_handler.queries, "create_personal_debt_payment",
+        create_personal_debt_payment,
     )
     monkeypatch.setattr(debts_handler.queries, "set_tg_message_id", noop)
     monkeypatch.setattr(debts_handler.queries, "confirm_operation", confirm_operation)
@@ -363,10 +376,11 @@ async def test_ambiguous_personal_repayment_waits_for_button(monkeypatch, writes
     callback = FakeCallback(buttons[0].callback_data, message)
     await debts_handler.choose_personal_debt(callback)
 
-    assert len(writes["insert"]) == 1
-    assert writes["insert"][0]["type_"] == "перевод"
-    assert writes["insert"][0]["transfer_direction"] == "in"
-    assert writes["record_personal"][0][0] == 10
+    assert writes["insert"] == []
+    assert len(writes["record_personal"]) == 1
+    assert writes["record_personal"][0]["debt_id"] == 10
+    assert writes["record_personal"][0]["source"] == "бот-долг"
+    assert writes["record_personal"][0]["cash_effect"] == "movement"
     assert "3 749,50₽" in message.edits[-1]
 
 
@@ -457,4 +471,64 @@ async def test_chosen_debt_sets_transfer_direction(monkeypatch, writes):
 
     await debts_handler.choose_personal_debt(FakeCallback(vasya.callback_data, message))
 
-    assert writes["insert"][0]["transfer_direction"] == "in"
+    assert writes["record_personal"][0]["debt_id"] == 10
+    assert writes["insert"] == []
+
+
+async def test_bot_personal_debt_messages_write_transfer_ledger(sqlite_database):
+    from finance_bot.database import queries
+    from finance_bot.services import balance as balance_service
+
+    await balance_service.set_anchor(
+        Decimal("20000"),
+        date(2026, 7, 1),
+        moment=datetime(2026, 7, 1, tzinfo=timezone.utc),
+    )
+    message = FakeMessage()
+    await debts_handler._personal_new(
+        message,
+        _intent(
+            intent="personal_debt_new",
+            person="Вася",
+            direction="owed_to_me",
+            amount=Decimal("5000"),
+            date=date(2026, 7, 20),
+        ),
+    )
+    debts = await queries.list_personal_debts("open")
+    assert len(debts) == 1
+    debt = debts[0]
+    assert debt["balance"] == Decimal("5000.00")
+    assert (await balance_service.get_snapshot())["amount"] == Decimal("15000.00")
+    history = await queries.personal_debt_history(debt["id"])
+    assert [(item["kind"], item["direction"]) for item in history] == [
+        ("advance", "out"),
+    ]
+    operation = await queries.get_operation(history[0]["operation_id"])
+    assert operation["type"] == "перевод"
+    assert operation["transfer_direction"] == "out"
+    assert operation["comment"] == "Личный долг: Вася"
+
+    await debts_handler._personal_repay(
+        message,
+        _intent(
+            intent="personal_debt_repay",
+            person="Вася",
+            direction="owed_to_me",
+            amount=Decimal("1500"),
+            date=date(2026, 7, 21),
+        ),
+    )
+    debt = await queries.get_personal_debt(debt["id"])
+    assert debt["balance"] == Decimal("3500.00")
+    assert (await balance_service.get_snapshot())["amount"] == Decimal("16500.00")
+    history = await queries.personal_debt_history(debt["id"])
+    assert [(item["kind"], item["direction"]) for item in history] == [
+        ("payment", "in"),
+        ("advance", "out"),
+    ]
+    payment_operation = await queries.get_operation(history[0]["operation_id"])
+    assert payment_operation["transfer_direction"] == "in"
+    assert payment_operation["comment"] == "Возврат долга: Вася"
+    assert payment_operation["source"] == "бот-долг"
+    assert "осталось 3 500,00₽" in message.replies[-1]

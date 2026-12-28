@@ -620,6 +620,7 @@ async def test_populated_110_database_upgrades_to_120_and_reopens_cleanly(
             (13, "loan_payment_schedule"),
             (14, "card_repayment_expenses"),
             (15, "credit_card_minimums"),
+            (16, "personal_debt_ledger"),
         ]
         for version, _ in MIGRATION_NAMES_110:
             applied_at = next(
@@ -683,12 +684,20 @@ async def test_populated_110_database_upgrades_to_120_and_reopens_cleanly(
         current_object_names = {row["name"] for row in objects}
         assert current_object_names - legacy_object_names == {
             "card_movements", "idx_debts_card_tag",
+            "idx_personal_debt_payments_operation",
             "trg_debts_schedule_manual",
         }
         assert legacy_object_names <= current_object_names
 
         # Every legacy row and old column survives the migration unchanged.
-        assert await _pool_legacy_rows(legacy_data_dump) == legacy_rows
+        # Migration 16 also backfills one opening advance ledger row per debt.
+        for table, info in legacy_data_dump.items():
+            current = (await _pool_legacy_rows({table: info}))[table]
+            if table == "personal_debt_payments":
+                assert legacy_rows[table] - current == Counter()
+                assert sum((current - legacy_rows[table]).values()) == 2
+            else:
+                assert current == legacy_rows[table]
         assert await pool.fetch(
             "SELECT id, kind, card_tag FROM debts ORDER BY id"
         ) == [
@@ -701,7 +710,25 @@ async def test_populated_110_database_upgrades_to_120_and_reopens_cleanly(
             {"id": 1, "voided": 0},
             {"id": 2, "voided": 0},
         ]
-        assert _sequences(database_path) == legacy_sequences
+        ledger = await pool.fetch(
+            "SELECT personal_debt_id, kind, direction, amount, pay_date, "
+            "cash_effect, operation_id, voided "
+            "FROM personal_debt_payments ORDER BY id"
+        )
+        assert [(row["personal_debt_id"], row["kind"]) for row in ledger] == [
+            (1, "payment"), (2, "payment"), (1, "advance"), (2, "advance"),
+        ]
+        assert [(row["direction"], row["amount"]) for row in ledger] == [
+            ("in", 20000), ("out", 10000), ("out", 50000), ("in", 10000),
+        ]
+        assert ledger[2]["pay_date"] == "2026-08-01"
+        assert ledger[3]["pay_date"] == "2026-07-01"
+        assert ledger[2]["cash_effect"] == "already_in_balance"
+        assert ledger[2]["operation_id"] is None
+        assert all(row["voided"] == 0 for row in ledger)
+        expected_sequences = dict(legacy_sequences)
+        expected_sequences["personal_debt_payments"] = 4
+        assert _sequences(database_path) == expected_sequences
 
         assert list(await pool.fetch("PRAGMA integrity_check")) == [
             {"integrity_check": "ok"}
@@ -775,7 +802,7 @@ async def test_populated_110_database_upgrades_to_120_and_reopens_cleanly(
             versions = await pool.fetch(
                 "SELECT version FROM schema_migrations ORDER BY version"
             )
-            assert [row["version"] for row in versions] == list(range(1, 16))
+            assert [row["version"] for row in versions] == list(range(1, 17))
             assert (await queries.get_debt(1))["kind"] == "loan"
             assert (await queries.get_debt(1))["card_tag"] is None
             recreated = await queries.get_debt(new_card["id"])

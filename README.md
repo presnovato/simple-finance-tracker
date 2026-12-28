@@ -170,7 +170,7 @@ Finance Tracker предоставляет удалённый MCP-эндпоин
 | `finance_list_categories` | — | `expense`, `income`, `archived_expense` |
 | `finance_get_operation` | `id`, `include_deleted` (по умолчанию `false`) | операция, аннотации карты, `links`, `deleted` |
 | `finance_list_personal_debts` | `status` (`open` / `closed`, необязательно), `archived` (по умолчанию `false`) | личные долги как в `GET /api/personal-debts` |
-| `finance_get_personal_debt` | `id` | личный долг и история возвратов `payments`; архивный тоже читается |
+| `finance_get_personal_debt` | `id` | личный долг и журнал выдач и возвратов `payments`; архивный тоже читается |
 | `finance_list_debts` | `status` (`active` / `closed`, необязательно), `archived` (по умолчанию `false`) | кредиты и кредитные карты с прогнозом и прогрессом как в `GET /api/debts` |
 | `finance_get_debt` | `id` | кредит или карта с прогнозом и историей `history`; архивный тоже читается |
 | `finance_get_debts_summary` | — | итоги, прогресс и кривая по месяцам как в `GET /api/debts/summary` |

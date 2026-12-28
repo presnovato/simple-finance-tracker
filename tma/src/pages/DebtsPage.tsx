@@ -87,6 +87,7 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
   const [editingCredit, setEditingCredit] = useState<Debt | null>(null)
   const [creatingPersonal, setCreatingPersonal] = useState(false)
   const [editingPersonal, setEditingPersonal] = useState<PersonalDebt | null>(null)
+  const [advancingPersonal, setAdvancingPersonal] = useState<PersonalDebt | null>(null)
   const [adjusting, setAdjusting] = useState<Debt | null>(null)
   const [paying, setPaying] = useState<DebtTarget | null>(null)
   const [history, setHistory] = useState<DebtTarget | null>(null)
@@ -496,6 +497,7 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
                     className={isUpcomingFocus(highlightedFocus, 'personal_debt', debt.id) ? 'focus-highlight' : undefined}
                     debt={debt}
                     onPay={() => setPaying({ kind: 'personal', debt })}
+                    onAdvance={() => setAdvancingPersonal(debt)}
                     onMore={() => setActions({ kind: 'personal', debt })}
                     onRestore={() => void runAction(() => archivePersonalDebt(debt.id, false))}
                   />
@@ -523,7 +525,27 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
         <PersonalDebtForm debt={editingPersonal ?? undefined} initialDirection={direction} onSaved={() => { setCreatingPersonal(false); setEditingPersonal(null); refresh() }} />
       </TKSheet>
 
-      <TKSheet open={Boolean(paying)} onClose={() => setPaying(null)} title="Внести платёж">
+      <TKSheet
+        open={Boolean(advancingPersonal)}
+        onClose={() => setAdvancingPersonal(null)}
+        title={advancingPersonal?.direction === 'i_owe' ? 'Занять ещё' : 'Выдать ещё'}
+      >
+        {advancingPersonal && (
+          <PersonalDebtForm
+            advanceDebt={advancingPersonal}
+            initialDirection={advancingPersonal.direction}
+            onSaved={() => { setAdvancingPersonal(null); refresh() }}
+          />
+        )}
+      </TKSheet>
+
+      <TKSheet
+        open={Boolean(paying)}
+        onClose={() => setPaying(null)}
+        title={paying?.kind === 'personal'
+          ? paying.debt.direction === 'owed_to_me' ? 'Получить возврат' : 'Погасить долг'
+          : 'Внести платёж'}
+      >
         {paying && <PaymentForm target={paying} onSaved={() => { setPaying(null); refresh() }} />}
       </TKSheet>
 

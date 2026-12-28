@@ -181,7 +181,8 @@ async def _operations():
 
 async def _payments():
     return await connection.get_pool().fetch(
-        "SELECT * FROM personal_debt_payments ORDER BY id"
+        "SELECT * FROM personal_debt_payments "
+        "WHERE kind = 'payment' ORDER BY id"
     )
 
 
@@ -339,13 +340,19 @@ async def test_get_personal_debt_includes_payments_and_reads_archived(
         assert result["archived"] is True
         assert result["status"] == "open"
         assert result["payments"] == route_items
-        assert len(result["payments"]) == 1
-        payment = result["payments"][0]
+        assert len(result["payments"]) == 2
+        payment, advance = result["payments"]
         assert payment["amount"] == "25.00"
         assert payment["pay_date"] == TODAY.isoformat()
         assert payment["kind"] == "payment"
+        assert payment["direction"] == "in"
         assert payment["cash_effect"] == "movement"
         assert isinstance(payment["operation_id"], int)
+        assert advance["amount"] == "100.00"
+        assert advance["kind"] == "advance"
+        assert advance["direction"] == "out"
+        assert advance["cash_effect"] == "already_in_balance"
+        assert advance["operation_id"] is None
 
         for missing in (999999, 10**100):
             _assert_error(
@@ -1391,7 +1398,13 @@ async def test_pay_movement_direction_replay_and_already_in_balance(
         history = await _ok(
             client, "finance_get_personal_debt", {"id": owe["id"]}
         )
-        assert len(history["payments"]) == 2
+        assert len(history["payments"]) == 3
+        assert [item["kind"] for item in history["payments"]] == [
+            "payment", "payment", "advance",
+        ]
+        assert [item["direction"] for item in history["payments"]] == [
+            "out", "out", "in",
+        ]
         assert history["balance"] == "50.00"
 
 

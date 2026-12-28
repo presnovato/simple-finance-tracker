@@ -26,7 +26,7 @@ export function DebtActions({
   const archived = target.debt.archived
   const historyCount = target.kind === 'credit'
     ? target.debt.history_count
-    : target.debt.payment_count
+    : target.debt.history_count ?? target.debt.payment_count
   const hasHistory = historyCount == null || historyCount > 0
 
   return (

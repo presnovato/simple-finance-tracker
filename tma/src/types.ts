@@ -52,6 +52,11 @@ export interface Operation {
   card_tag?: string | null
   card_label?: string | null
   balance_adjustment?: boolean
+  debt_related?: boolean
+  debt_kind?: 'advance' | 'payment'
+  debt_direction?: 'in' | 'out'
+  debt_person?: string | null
+  personal_debt_id?: number
 }
 
 export interface SummaryDay {
@@ -230,6 +235,7 @@ export interface PersonalDebt {
   archived: boolean
   operation_id: number | null
   payment_count?: number
+  history_count?: number
 }
 
 export interface DebtHistoryEntry {
@@ -241,7 +247,8 @@ export interface DebtHistoryEntry {
   amount: string
   principal_amount?: string | null
   interest_amount?: string | null
-  kind: 'payment' | 'adjustment' | 'card_movement'
+  kind: 'advance' | 'payment' | 'adjustment' | 'card_movement'
+  direction?: 'in' | 'out'
   payment_type?: 'regular' | 'early'
   card_effect?: 'purchase' | 'repayment' | null
   cash_effect?: DebtCashEffect

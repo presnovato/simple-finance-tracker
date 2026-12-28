@@ -12,6 +12,7 @@ from finance_bot.core import dates
 from finance_bot.database.connection import get_pool
 from .cards import _sync_card_movement, _sync_linked_credit_payment
 from .debts import DebtPaymentError
+from .personal_debts import _sync_linked_personal_debt
 from .tma import soft_delete_operation
 
 from ._common import _db_value, _pending_json_default, _row, to_cents
@@ -273,6 +274,7 @@ async def update_operation(op_id: int, fields: dict) -> None:
             if row is not None:
                 await _sync_linked_credit_payment(conn, op_id, updates)
                 await _sync_card_movement(conn, op_id, updates)
+                await _sync_linked_personal_debt(conn, op_id, updates)
 
 
 async def delete_operation(op_id: int) -> None:
@@ -282,7 +284,7 @@ async def delete_operation(op_id: int) -> None:
 _OPERATION_LINKS = (
     ("debt_payments", "платёж по кредиту"),
     ("personal_debts", "личный долг"),
-    ("personal_debt_payments", "возврат личного долга"),
+    ("personal_debt_payments", "личный долг"),
     ("crypto_transactions", "крипто-операция"),
     ("card_movements", "операция кредитной карты"),
 )
@@ -291,8 +293,8 @@ _OPERATION_LINKS = (
 async def operation_links(op_id: int) -> list[str]:
     """Записи долгов и крипты, которые ссылаются на операцию.
 
-    Удаление такой операции не меняет остатки долгов и крипты — их нужно
-    поправить отдельно, поэтому бот предупреждает об этом.
+    Остатки личных долгов и кредитов синхронизируются при правке/удалении
+    операции; крипта остаётся ручной. Метки не повторяются.
     """
     pool = get_pool()
     links: list[str] = []
@@ -300,7 +302,7 @@ async def operation_links(op_id: int) -> list[str]:
         row = await pool.fetchrow(
             f"SELECT 1 FROM {table} WHERE operation_id = ? LIMIT 1", op_id
         )
-        if row is not None:
+        if row is not None and label not in links:
             links.append(label)
     return links
 

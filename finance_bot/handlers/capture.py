@@ -446,8 +446,11 @@ async def on_many_cancel(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
-_REVERSED_LINKS = ("платёж по кредиту", "операция кредитной карты")
-_UNREVERSED_LINKS = ("личный долг", "возврат личного долга", "крипто-операция")
+_REVERSED_LINKS = (
+    "платёж по кредиту", "операция кредитной карты", "личный долг",
+    "возврат личного долга",
+)
+_UNREVERSED_LINKS = ("крипто-операция",)
 
 
 def undo_markup(op_id: int) -> InlineKeyboardMarkup:

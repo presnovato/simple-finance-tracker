@@ -188,6 +188,20 @@ export function payPersonalDebt(
   })
 }
 
+export function advancePersonalDebt(
+  id: number, amount: string, date?: string, idempotencyKey?: string,
+  cashEffect: import('./types').DebtCashEffect = 'movement',
+) {
+  return api<import('./types').PersonalDebt>(`/api/personal-debts/${id}/advance`, {
+    method: 'POST', body: JSON.stringify({
+      amount,
+      ...(date ? { date } : {}),
+      cash_effect: cashEffect,
+      idempotency_key: idempotencyKey || requestKey(),
+    }),
+  })
+}
+
 export function deletePersonalDebt(id: number) {
   return api<{ deleted: boolean }>(`/api/personal-debts/${id}`, { method: 'DELETE' })
 }

@@ -10,6 +10,7 @@ export function PersonalDebtCard({
   className,
   debt,
   onPay,
+  onAdvance,
   onMore,
   onRestore,
 }: {
@@ -17,9 +18,12 @@ export function PersonalDebtCard({
   className?: string
   debt: PersonalDebt
   onPay: () => void
+  onAdvance: () => void
   onMore: () => void
   onRestore: () => void
 }) {
+  const payLabel = debt.direction === 'owed_to_me' ? 'Получить возврат' : 'Погасить долг'
+  const advanceLabel = debt.direction === 'owed_to_me' ? 'Выдать ещё' : 'Занять ещё'
   const due = debt.due_date && debt.status === 'open' && !debt.archived
     ? dueStatus(debt.due_date)
     : null
@@ -41,7 +45,8 @@ export function PersonalDebtCard({
       )}
       {!debt.archived && debt.status === 'open' && (
         <div className="credit-actions">
-          <TKButton size="sm" variant="filled" onClick={onPay}>Внести платёж</TKButton>
+          <TKButton size="sm" variant="filled" onClick={onPay}>{payLabel}</TKButton>
+          <TKButton size="sm" variant="surface" onClick={onAdvance}>{advanceLabel}</TKButton>
           <TKButton size="sm" variant="surface" onClick={onMore}>Ещё</TKButton>
         </div>
       )}
