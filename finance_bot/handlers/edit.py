@@ -4,9 +4,9 @@
 исправить без адресата не должны создавать новую операцию.
 """
 
-import itertools
 import logging
 import re
+import secrets
 from datetime import date
 
 from aiogram import F, Router
@@ -62,7 +62,6 @@ _EXPLICIT_CORRECTION_RE = re.compile(
 # Выбранная цель для явной просьбы без reply. Ключ — короткий токен из
 # callback_data; после выбора токен удаляется.
 _pending_targets: dict[str, dict] = {}
-_pending_seq = itertools.count(1)
 
 
 def is_explicit_correction(text: str | None) -> bool:
@@ -117,11 +116,7 @@ async def offer_correction_targets(message: Message) -> None:
     if not operations:
         await message.reply(NO_OPERATIONS_TEXT)
         return
-    token = f"t{next(_pending_seq)}"
-    _pending_targets[token] = {
-        "instruction": (message.text or "").strip(),
-        "op_ids": [op["id"] for op in operations],
-    }
+    token = secrets.token_urlsafe(12)
     header = (
         "Последние 5 операций:"
         if len(operations) == 5
@@ -137,7 +132,13 @@ async def offer_correction_targets(message: Message) -> None:
         "Выбери операцию кнопкой ниже или ответь на подтверждение "
         "нужной операции."
     )
-    await message.reply(text, reply_markup=_targets_markup(token, operations))
+    sent = await message.reply(text, reply_markup=_targets_markup(token, operations))
+    _pending_targets[token] = {
+        "instruction": (message.text or "").strip(),
+        "op_ids": [op["id"] for op in operations],
+        "chat_id": message.chat.id,
+        "message_id": sent.message_id,
+    }
 
 
 async def _correct(message: Message, record: dict, context: str | None):
@@ -207,7 +208,7 @@ async def _correct_existing(
             "account": corrected["account"],
             "transfer_direction": transfer_direction,
             "needs_review": False,  # раз пользователь поправил — запись выверена
-        })
+        }, expected=record)
     except queries.DebtPaymentError as exc:
         return None, f"⚠️ Не изменил операцию: {exc}"
     return _confirmation_text(corrected), None
@@ -296,7 +297,11 @@ async def on_pick_correction_target(callback: CallbackQuery) -> None:
         return
     _, _, token, op_text = parts
     pending = _pending_targets.get(token)
-    if pending is None:
+    if (
+        pending is None or callback.message is None
+        or callback.message.chat.id != pending["chat_id"]
+        or callback.message.message_id != pending["message_id"]
+    ):
         await callback.answer(STALE_TARGET_TEXT, show_alert=True)
         return
     try:
@@ -307,20 +312,17 @@ async def on_pick_correction_target(callback: CallbackQuery) -> None:
     if op_id not in pending["op_ids"]:
         await callback.answer(STALE_TARGET_TEXT, show_alert=True)
         return
+    del _pending_targets[token]
     op = await queries.get_operation(op_id)
     if op is None:
-        _pending_targets.pop(token, None)
         await callback.answer(MISSING_TARGET_TEXT, show_alert=True)
         return
 
-    _pending_targets.pop(token, None)
     text, error = await _correct_existing(op, pending["instruction"], None)
     if error:
-        if callback.message is not None:
-            await callback.message.edit_text(error, reply_markup=_EMPTY_KEYBOARD)
+        await callback.message.edit_text(error, reply_markup=_EMPTY_KEYBOARD)
         await callback.answer("Не изменил", show_alert=True)
         return
-    if callback.message is not None:
-        await callback.message.edit_text(text, reply_markup=_EMPTY_KEYBOARD)
-        await queries.set_tg_message_id(op["id"], callback.message.message_id)
+    await callback.message.edit_text(text, reply_markup=_EMPTY_KEYBOARD)
+    await queries.set_tg_message_id(op["id"], callback.message.message_id)
     await callback.answer("Исправил")

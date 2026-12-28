@@ -1,5 +1,6 @@
 """S24: reply-правка операции, выбор цели и защита связанных данных."""
 
+import asyncio
 import itertools
 import json
 from collections import Counter
@@ -407,6 +408,11 @@ async def test_s24_stale_target_and_missing_operation_answer_without_writing(
     assert stale.answers[0][0] == edit.STALE_TARGET_TEXT
     assert stale.answers[0][1]["show_alert"] is True
 
+    other = FakeCallback(button.callback_data, FakeMessage(message_id=999))
+    await edit.on_pick_correction_target(other)
+    assert other.answers[0][0] == edit.STALE_TARGET_TEXT
+    assert len(edit._pending_targets) == 1
+
     await queries.soft_delete_operation(op_id)
     missing = FakeCallback(button.callback_data, callback_message)
     await edit.on_pick_correction_target(missing)
@@ -503,9 +509,10 @@ async def test_s24_ordinary_purchase_remains_new_capture(
     '{"amount": 540, "type": "трата"}',
     '{"amount": 540, "type": "расход", "date": "2099-01-01"}',
     '{"amount": 540, "type": "расход", "date": "не-дата"}',
+    '{"amount": 540, "date": "2026-07-20oops"}',
 ], ids=[
     "broken-json", "empty-amount", "blank-amount", "zero-amount",
-    "unknown-type", "future-date", "malformed-date",
+    "unknown-type", "future-date", "malformed-date", "trailing-date-junk",
 ])
 async def test_s24_invalid_correction_keeps_record_and_original_target(
     sqlite_database, monkeypatch, raw_output
@@ -837,3 +844,45 @@ async def test_s24_llm_rejects_future_date_correction(monkeypatch):
 
     assert corrected["amount"] is None
     assert corrected["date"] == date(2026, 7, 21)
+
+
+async def test_picker_claims_request_before_first_database_read(sqlite_database, monkeypatch):
+    for index in range(2):
+        await _create_operation(
+            {"op_date": "2026-07-20", "type": "расход", "amount": 450},
+            tg_message_id=500 + index,
+        )
+    request = FakeMessage("исправь сумму на 540")
+    await edit.offer_correction_targets(request)
+    picker = FakeMessage(message_id=request.reply_results[0].message_id)
+    buttons = _buttons(request.reply_markups[0])
+    _install_model_output(monkeypatch, {"amount": 540})
+    await asyncio.gather(*(
+        edit.on_pick_correction_target(FakeCallback(button.callback_data, picker))
+        for button in buttons
+    ))
+    assert sorted(row["amount"] for row in await queries.list_operations()) == [450, 540]
+
+
+@pytest.mark.parametrize("deleted", [False, True])
+async def test_pending_correction_does_not_overwrite_concurrent_changes(
+    sqlite_database, monkeypatch, deleted
+):
+    op_id = await _create_operation({"op_date": "2026-07-20", "type": "расход", "amount": 450})
+
+    async def delayed(record, *args, **kwargs):
+        if deleted:
+            await queries.soft_delete_operation(op_id)
+        else:
+            await queries.patch_operation(op_id, {"comment": "Новый текст"})
+        return dict(record, amount=Decimal("540"), date=record["op_date"])
+
+    monkeypatch.setattr(llm, "correct_operation", delayed)
+    message = FakeMessage("исправь сумму на 540", reply_to_message=_reply_target())
+    await edit.on_correction(message)
+    row = await queries.get_operation(op_id, include_deleted=True)
+    assert row["amount"] == 450
+    assert row["tg_message_id"] == 500
+    assert "Исправил" not in message.replies[0]
+    if not deleted:
+        assert row["comment"] == "Новый текст"

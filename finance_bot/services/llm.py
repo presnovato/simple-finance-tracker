@@ -528,12 +528,10 @@ async def extract_from_pdf(data: bytes, filename: str, today: date) -> dict:
 
 
 def _valid_correction_date(value, today: date) -> bool:
-    if isinstance(value, list):
-        value = value[0] if value else None
-    if value is None:
+    if not isinstance(value, str) or len(value) != 10:
         return False
     try:
-        parsed = date.fromisoformat(str(value).strip()[:10])
+        parsed = date.fromisoformat(value)
     except ValueError:
         return False
     return parsed <= today

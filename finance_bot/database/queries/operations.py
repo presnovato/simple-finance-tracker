@@ -239,7 +239,7 @@ async def get_by_tg_message_id(tg_message_id: int) -> dict | None:
     return _row(row) if row else None
 
 
-async def update_operation(op_id: int, fields: dict) -> None:
+async def update_operation(op_id: int, fields: dict, *, expected: dict | None = None) -> None:
     allowed = (
         "op_date",
         "type",
@@ -259,9 +259,11 @@ async def update_operation(op_id: int, fields: dict) -> None:
     async with pool.acquire() as conn:
         async with conn.transaction():
             row = await conn.fetchrow(
-                "SELECT source FROM operations WHERE id = ? AND deleted_at IS NULL",
+                "SELECT * FROM operations WHERE id = ? AND deleted_at IS NULL",
                 op_id,
             )
+            if expected is not None and (row is None or _row(row) != expected):
+                raise DebtPaymentError("запись уже изменена или удалена. Проверь историю")
             if row is not None and row.get("source") == "balance_adjustment":
                 raise DebtPaymentError("корректировку можно только отменить")
             row = await conn.fetchrow(

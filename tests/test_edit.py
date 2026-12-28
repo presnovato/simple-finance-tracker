@@ -178,7 +178,7 @@ async def test_correction_confirmation_keeps_kopecks(monkeypatch):
             "transfer_direction": None,
         }
 
-    async def update(_op_id, _payload):
+    async def update(_op_id, _payload, *, expected):
         return None
 
     async def set_message(_op_id, _message_id):
