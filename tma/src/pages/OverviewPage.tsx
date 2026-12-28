@@ -51,6 +51,7 @@ export function OverviewPage({
   const [anchorSheetOpen, setAnchorSheetOpen] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [balanceRefreshPending, setBalanceRefreshPending] = useState(false)
   const [summaryRefresh, setSummaryRefresh] = useState(0)
   const [budget, setBudget] = useState<BudgetResponse | null>(null)
   const [budgetError, setBudgetError] = useState('')
@@ -80,6 +81,7 @@ export function OverviewPage({
       .then(async (data) => {
         if (!summaryRequests.current.isCurrent(token)) return
         setSummary(data)
+        setBalanceRefreshPending(false)
         if (data.period_mode !== 'month') return
         try {
           const previous = await api<Summary>(
@@ -126,7 +128,7 @@ export function OverviewPage({
     return () => { budgetRequests.current.invalidate() }
   }, [budgetRefresh, budgetWeekStart])
 
-  const periodReady = summary && (summary.period_mode === 'anchor' || summary.month === month)
+  const periodReady = !balanceRefreshPending && summary && (summary.period_mode === 'anchor' || summary.month === month)
   const categoryTotal = Number(summary?.expense || 0)
   const budgetMatches = Boolean(
     budget && (!budgetWeekStart ? budget.is_current : budget.week_start === budgetWeekStart),
@@ -165,7 +167,7 @@ export function OverviewPage({
     <div className="page overview-page" aria-busy={loading || budgetLoading || undefined}>
       <OverviewHeading />
 
-      {summary?.period_mode === 'anchor' ? (
+      {balanceRefreshPending ? null : summary?.period_mode === 'anchor' ? (
         <div className="period-heading">
           <span className="eyebrow">С начального остатка</span>
           <strong>С {formatDay(summary.period_start)} по {formatDay(summary.period_end)}</strong>
@@ -330,6 +332,8 @@ export function OverviewPage({
           setSaving={setSavingBalance}
           onConflict={setCashBalance}
           onSaved={(next) => {
+            summaryRequests.current.invalidate()
+            setBalanceRefreshPending(true)
             setCashBalance(next)
             setAnchorSheetOpen(false)
             setSelectedCategory(null)
