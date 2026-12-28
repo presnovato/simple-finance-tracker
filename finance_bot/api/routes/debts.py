@@ -9,7 +9,7 @@ from finance_bot.api import schemas
 from finance_bot.api.context import BUDGET_BOT_KEY
 from finance_bot.core.dates import effective_today
 from finance_bot.core.debts import (
-    debt_curve,
+    debt_payoff_curve,
     forecast_closure_date,
     progress_percent,
     repaid_principal,
@@ -199,9 +199,9 @@ async def delete_debt(request: web.Request) -> web.Response:
 
 async def debts_summary_data() -> dict:
     debt_rows = await queries.list_debts()
-    loans = [row for row in debt_rows if row.get("kind") != "credit_card"]
-    cards = [row for row in debt_rows if row.get("kind") == "credit_card"]
-    payment_rows = await queries.list_debt_payments()
+    active_rows = [row for row in debt_rows if row.get("status") == "active"]
+    loans = [row for row in active_rows if row.get("kind") != "credit_card"]
+    cards = [row for row in active_rows if row.get("kind") == "credit_card"]
     total_principal = sum((row["principal"] for row in loans), Decimal("0"))
     loan_balance = sum((row["balance"] for row in loans), Decimal("0"))
     card_balance = sum((row["balance"] for row in cards), Decimal("0"))
@@ -210,15 +210,12 @@ async def debts_summary_data() -> dict:
         (repaid_principal(row["principal"], row["balance"]) for row in loans),
         Decimal("0"),
     )
-    curve = debt_curve(
-        total_principal,
-        [
-            (row["pay_date"], row["principal_amount"])
-            for row in payment_rows
-            if row.get("principal_amount") is not None
-            and row["principal_amount"] > 0
-        ],
-    )
+    curve_rows = []
+    for row in active_rows:
+        curve_row = dict(row)
+        curve_row["history"] = await queries.debt_history(row["id"])
+        curve_rows.append(curve_row)
+    curve = debt_payoff_curve(curve_rows, effective_today())
     return {
         "total_principal": schemas.money_string(total_principal),
         "total_balance": schemas.money_string(total_balance),
@@ -229,11 +226,10 @@ async def debts_summary_data() -> dict:
         ),
         "active_count": sum(row["status"] == "active" for row in debt_rows),
         "closed_count": sum(row["status"] == "closed" for row in debt_rows),
-        "curve": [
-            {"month": point["month"],
-             "balance": schemas.money_string(point["balance"])}
-            for point in curve
-        ],
+        "curve": [{
+            key: schemas.money_string(value) if key != "date" and value is not None else value
+            for key, value in point.items()
+        } for point in curve],
     }
 
 

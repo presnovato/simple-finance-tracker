@@ -3,7 +3,7 @@
 import json
 import re
 from calendar import monthrange
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
 
 from finance_bot.core.parsing import parse_amount, validate_operation_date
@@ -202,3 +202,116 @@ def debt_curve(
         balance = max(Decimal("0"), balance - monthly[month])
         result.append({"month": month, "balance": balance})
     return result
+
+
+def debt_payoff_curve(debts: list[dict], today: date, days: int = 90) -> list[dict]:
+    """Daily category balances; unknown history or schedules remain gaps."""
+    start = today - timedelta(days=days)
+    points = {
+        start + timedelta(days=offset): {
+            "date": (start + timedelta(days=offset)).isoformat(),
+            "loans_actual": None, "cards_actual": None,
+            "loans_forecast": None, "cards_forecast": None,
+        }
+        for offset in range(days * 2 + 1)
+    }
+    for kind, actual_key, forecast_key in (
+        ("loan", "loans_actual", "loans_forecast"),
+        ("credit_card", "cards_actual", "cards_forecast"),
+    ):
+        rows = [debt for debt in debts if debt.get("kind") == kind and debt.get("status") == "active"]
+        if not rows:
+            continue
+        trusted_from: dict[int, date | None] = {}
+        for debt in rows:
+            events = sorted(debt.get("history", []), key=lambda event: (event["pay_date"], event.get("id", 0)))
+            balance = debt["principal"]
+            known = debt.get("opened_at") is not None
+            last_adjustment = None
+            for event in events:
+                if event["pay_date"] > today:
+                    break
+                if event["kind"] == "adjustment":
+                    balance, known = event["amount"], True
+                    last_adjustment = event["pay_date"]
+                elif kind == "loan" and event["kind"] == "payment":
+                    if event.get("principal_amount") is None:
+                        known = False
+                    elif known:
+                        balance = max(ZERO, balance - event["principal_amount"])
+                elif kind == "credit_card" and event["kind"] == "card_movement" and known:
+                    delta = event["amount"] if event["card_effect"] == "purchase" else -event["amount"]
+                    balance = max(ZERO, balance + delta)
+            trusted_from[debt["id"]] = (
+                debt.get("opened_at") if known and balance == debt["balance"]
+                else last_adjustment if last_adjustment is not None else None
+            )
+        for day in points:
+            if day > today:
+                continue
+            balances: list[Decimal] = []
+            for debt in rows:
+                if debt.get("opened_at") is not None and debt["opened_at"] > day:
+                    balances.append(ZERO)
+                    continue
+                if trusted_from[debt["id"]] is None or day < trusted_from[debt["id"]]:
+                    continue
+                balance = debt["principal"]
+                known = debt.get("opened_at") is not None
+                events = sorted(debt.get("history", []), key=lambda event: (event["pay_date"], event.get("id", 0)))
+                for event in events:
+                    if event["pay_date"] > day:
+                        break
+                    if event["kind"] == "adjustment":
+                        balance, known = event["amount"], True
+                    elif kind == "loan" and event["kind"] == "payment":
+                        if event.get("principal_amount") is None:
+                            known = False
+                        elif known:
+                            balance = max(ZERO, balance - event["principal_amount"])
+                    elif kind == "credit_card" and event["kind"] == "card_movement":
+                        if known:
+                            delta = event["amount"] if event["card_effect"] == "purchase" else -event["amount"]
+                            balance = max(ZERO, balance + delta)
+                if known:
+                    balances.append(balance)
+            if len(balances) == len(rows):
+                points[day][actual_key] = sum(balances, ZERO)
+
+        # Current balances are the authoritative anchor even when older history is incomplete.
+        current = sum((debt["balance"] for debt in rows), ZERO)
+        points[today][actual_key] = current
+        if kind == "loan":
+            balances = {debt["id"]: debt["balance"] for debt in rows}
+            next_dates = {debt["id"]: debt.get("next_payment_date") for debt in rows}
+            for debt in rows:
+                scheduled = next_dates[debt["id"]]
+                amount = debt.get("next_payment_amount") or debt.get("min_payment")
+                if scheduled is None or amount is None or amount <= 0:
+                    balances = {}
+                    break
+                while scheduled <= today:
+                    scheduled = _add_months(scheduled, 1)
+                next_dates[debt["id"]] = scheduled
+            if not balances:
+                continue
+            for offset in range(1, days + 1):
+                day = today + timedelta(days=offset)
+                for debt in rows:
+                    scheduled = next_dates[debt["id"]]
+                    if day == scheduled and balances[debt["id"]] > 0:
+                        amount = debt.get("next_payment_amount") or debt["min_payment"]
+                        interest = (balances[debt["id"]] * (debt.get("rate") or ZERO) / Decimal("1200")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                        balances[debt["id"]] = max(ZERO, balances[debt["id"]] - max(ZERO, amount - interest))
+                        next_dates[debt["id"]] = _add_months(scheduled, 1)
+                points[day][forecast_key] = sum(balances.values(), ZERO)
+        else:
+            if any(debt.get("next_payment_date") is None for debt in rows):
+                continue
+            for offset in range(1, days + 1):
+                day = today + timedelta(days=offset)
+                points[day][forecast_key] = sum(
+                    (ZERO if debt["next_payment_date"] <= day else debt["balance"] for debt in rows),
+                    ZERO,
+                )
+    return list(points.values())

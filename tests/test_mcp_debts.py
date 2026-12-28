@@ -10,6 +10,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from finance_bot.api import auth, schemas
 from finance_bot.api import mcp as mcp_api
 from finance_bot.api.server import create_app
+from finance_bot.core.dates import effective_today
 from finance_bot.database import connection, queries
 from finance_bot.services import balance as balance_service
 from finance_bot.services import mcp_debts, mcp_operations
@@ -469,7 +470,12 @@ async def test_debts_summary_matches_api_route_and_reads_do_not_write(
         assert result["card_balance"] == "1500.00"
         assert result["total_paid"] == "800.00"
         assert result["active_count"] == 2
-        assert result["curve"] == [{"month": "2026-09", "balance": "9200.00"}]
+        assert len(result["curve"]) == 181
+        today = next(point for point in result["curve"] if point["date"] == effective_today().isoformat())
+        assert today["loans_actual"] == "9200.00"
+        assert today["cards_actual"] == "1500.00"
+        assert today["loans_forecast"] is None
+        assert today["cards_forecast"] is None
         for arguments in ({"extra": 1}, {"status": "active"}):
             _assert_error(
                 await _call(client, "finance_get_debts_summary", arguments),
