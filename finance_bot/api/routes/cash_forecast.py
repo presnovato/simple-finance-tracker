@@ -67,11 +67,16 @@ async def add_expected_income(request: web.Request) -> web.Response:
         title = data["title"].strip() if isinstance(data["title"], str) else ""
         if not title or len(title) > 120:
             raise schemas.ValidationError("название должно содержать от 1 до 120 символов")
+        key = request.headers.get("Idempotency-Key", "").strip()
+        if not key or len(key) > 200:
+            return _error("нужен корректный Idempotency-Key")
         result = await cash_forecast.add_expected_income(
-            schemas.money(data["amount"]), expected_date, title
+            schemas.money(data["amount"]), expected_date, title, key
         )
     except schemas.ValidationError as exc:
         return _error(str(exc))
+    except ValueError as exc:
+        return _error(str(exc), 409)
     except (web.HTTPBadRequest, TypeError, AttributeError):
         return _error("некорректный JSON")
     return web.json_response(result, status=201)

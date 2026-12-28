@@ -234,7 +234,7 @@ export function OverviewPage({ openHistory, openUpcoming, onRestoreCrypto, budge
 
       <RhythmChart summary={summary} onOpenHistory={openHistory} />
 
-      <CashForecastCard />
+      <CashForecastCard key={`${summaryRefresh}-${budgetRefresh}`} />
 
       {SHOW_CATEGORY_BREAKDOWN && (
         <CategoryBreakdown

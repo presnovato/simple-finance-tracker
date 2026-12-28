@@ -1,10 +1,10 @@
 """Cash forecast inputs and reserve transfers."""
 
-import calendar
 from datetime import date, timedelta
 from decimal import Decimal
 
 from finance_bot.api import schemas
+from finance_bot.core.subscriptions import next_charge_after
 from finance_bot.database import queries
 from finance_bot.database.connection import get_pool
 from finance_bot.database.queries._common import from_cents, to_cents
@@ -13,37 +13,38 @@ from finance_bot.services import balance as balance_service, budget as budget_se
 
 async def get_forecast(today: date) -> dict:
     pool = get_pool()
-    reserve = await pool.fetchrow(
-        "SELECT amount, included_in_balance, as_of_date FROM cash_reserve WHERE id = 1"
-    )
-    balance = await balance_service.get_snapshot()
+    async with pool.transaction():
+        reserve = await pool.fetchrow(
+            "SELECT amount, included_in_balance, as_of_date FROM cash_reserve WHERE id = 1"
+        )
+        transfers = await pool.fetch(
+            "SELECT op_date, direction, amount, id FROM cash_reserve_transfers ORDER BY op_date, id"
+        )
+        balance = await balance_service.get_snapshot()
+        incomes = await pool.fetch(
+            """
+            SELECT p.id, p.expected_date, p.amount, p.title, o.id AS operation_id
+            FROM cash_forecast_income p
+            LEFT JOIN operations o ON o.id = p.operation_id AND o.deleted_at IS NULL
+                AND o.type = 'доход' AND o.amount = p.amount
+            WHERE p.expected_date <= ? AND (p.expected_date >= ? OR o.id IS NULL)
+            ORDER BY p.expected_date, p.id
+            """, (today + timedelta(days=90)).isoformat(), today.isoformat(),
+        )
     budget = await queries.get_weekly_budget_template()
-    incomes = await pool.fetch(
-        "SELECT id, expected_date, amount, title, operation_id "
-        "FROM cash_forecast_income WHERE expected_date BETWEEN ? AND ? "
-        "ORDER BY expected_date, id",
-        (today - timedelta(days=89)).isoformat(),
-        (today + timedelta(days=90)).isoformat(),
-    )
     amount = None
-    reserve_amount = None
-    if reserve:
-        reserve_amount = from_cents(reserve["amount"])
-    transfers = await pool.fetch(
-        "SELECT op_date, direction, amount, id FROM cash_reserve_transfers "
-        "ORDER BY op_date, id"
-    )
+    reserve_amount = from_cents(reserve["amount"]) if reserve else None
+    daily_transfers = {}
+    for transfer in transfers:
+        day = date.fromisoformat(transfer["op_date"])
+        delta = from_cents(transfer["amount"]) * (1 if transfer["direction"] == "in" else -1)
+        daily_transfers[day] = daily_transfers.get(day, Decimal(0)) + delta
+    start = date.fromisoformat(reserve["as_of_date"]) if reserve else None
+    initial_external = Decimal(0)
+    if reserve and not reserve["included_in_balance"]:
+        initial_external = reserve_amount - sum(daily_transfers.values())
     if balance is not None:
-        amount = balance["amount"]
-        if reserve and reserve["included_in_balance"]:
-            amount -= reserve_amount
-        elif reserve:
-            net_transfers = sum(
-                (from_cents(row["amount"]) * (1 if row["direction"] == "in" else -1)
-                 for row in transfers if reserve and row["op_date"] >= reserve["as_of_date"]
-                 and row["op_date"] <= today.isoformat()), Decimal("0.00")
-            )
-            amount -= net_transfers
+        amount = balance["amount"] + initial_external - (reserve_amount or Decimal(0))
     daily = (
         (budget["overall_limit"] / Decimal(7)).quantize(Decimal("0.01"))
         if budget and budget["overall_limit"] is not None else None
@@ -58,47 +59,28 @@ async def get_forecast(today: date) -> dict:
         if current_day is not None:
             expenses_today = current_day["spent"] - (prior_day["spent"] if prior_day else Decimal("0.00"))
     obligations = await _obligations(today)
-    history_start = today - timedelta(days=89)
-    snapshots = await queries.list_balance_snapshots(history_start, today)
+    history_start = today - timedelta(days=90)
+    snapshots = await queries.list_balance_snapshots(history_start, today - timedelta(days=1))
+    snapshot_map = {row["snapshot_date"]: row["amount"] for row in snapshots}
     reserve_history = []
-    if reserve:
-        snapshot_map = {row["snapshot_date"]: row["amount"] for row in snapshots}
-        for index in range(90):
-            day = history_start + timedelta(days=index)
-            value = None
-            if day >= date.fromisoformat(reserve["as_of_date"]):
-                value = reserve_amount
-                for transfer in transfers:
-                    if transfer["op_date"] > day.isoformat():
-                        delta = from_cents(transfer["amount"])
-                        value += delta if transfer["direction"] == "out" else -delta
-            total = snapshot_map.get(day.isoformat())
-            transfer_net = sum(
-                (from_cents(row["amount"]) * (1 if row["direction"] == "in" else -1)
-                 for row in transfers if row["op_date"] <= day.isoformat()
-                 and row["op_date"] >= reserve["as_of_date"]), Decimal("0.00")
-            )
-            free = None if total is None or value is None else (
-                total - value if reserve["included_in_balance"] else total - transfer_net
-            )
-            reserve_history.append({
-                "date": day.isoformat(),
-                "free": schemas.money_string(free) if free is not None else None,
-                "reserve": schemas.money_string(value) if value is not None else None,
-            })
-    else:
-        snapshot_map = {row["snapshot_date"]: row["amount"] for row in snapshots}
-        for index in range(90):
-            day = history_start + timedelta(days=index)
-            value = snapshot_map.get(day.isoformat())
-            reserve_history.append({
-                "date": day.isoformat(),
-                "free": schemas.money_string(value) if value is not None else None,
-                "reserve": None,
-            })
+    value = reserve_amount
+    for offset in range(1, 91):
+        day = today - timedelta(days=offset)
+        free = snapshot_map.get(day)
+        if start is not None and day >= start:
+            value -= daily_transfers.get(day + timedelta(days=1), Decimal(0))
+            if free is not None:
+                free += initial_external - value
+        elif start is not None:
+            value = free = None
+        reserve_history.append({
+            "date": day.isoformat(),
+            "free": schemas.money_string(free) if free is not None else None,
+            "reserve": schemas.money_string(value) if value is not None else None,
+        })
+    reserve_history.reverse()
     points = []
-    ordinary = amount
-    saving = amount
+    ordinary = saving = amount if daily is not None else None
     for offset in range(91):
         day = today + timedelta(days=offset)
         if offset:
@@ -156,7 +138,7 @@ async def get_forecast(today: date) -> dict:
             {"id": row["id"], "date": row["expected_date"],
              "amount": schemas.money_string(from_cents(row["amount"])),
              "title": row["title"], "operation_id": row["operation_id"]}
-            for row in incomes if row["expected_date"] >= today.isoformat()
+            for row in incomes
         ],
     }
 
@@ -212,12 +194,21 @@ async def transfer_reserve(direction: str, amount: Decimal, key: str, today: dat
             "operation_id": operation["id"]}
 
 
-async def add_expected_income(amount: Decimal, expected_date: date, title: str) -> dict:
+async def add_expected_income(
+    amount: Decimal, expected_date: date, title: str, key: str | None = None
+) -> dict:
     row = await get_pool().fetchrow(
-        "INSERT INTO cash_forecast_income (expected_date, amount, title) VALUES (?, ?, ?) "
-        "RETURNING id, expected_date, amount, title, operation_id",
-        expected_date.isoformat(), to_cents(amount), title,
+        """
+        INSERT INTO cash_forecast_income (expected_date, amount, title, idempotency_key)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(idempotency_key) DO UPDATE SET title=excluded.title
+        WHERE expected_date=excluded.expected_date AND amount=excluded.amount AND title=excluded.title
+        RETURNING id, expected_date, amount, title, operation_id
+        """,
+        expected_date.isoformat(), to_cents(amount), title, key,
     )
+    if row is None:
+        raise ValueError("Этот запрос уже использован для другого поступления")
     return {"id": row["id"], "date": row["expected_date"],
             "amount": schemas.money_string(from_cents(row["amount"])),
             "title": row["title"], "operation_id": row["operation_id"]}
@@ -238,7 +229,9 @@ async def link_expected_income(income_id: int, operation_id: int) -> bool:
                 raise ValueError("Операция уже связана с другим планом")
             changed = await conn.fetchrow(
                 "UPDATE cash_forecast_income SET operation_id = ? "
-                "WHERE id = ? AND operation_id IS NULL RETURNING id",
+                "WHERE id = ? AND NOT EXISTS (SELECT 1 FROM operations o "
+                "WHERE o.id = cash_forecast_income.operation_id AND o.deleted_at IS NULL "
+                "AND o.type = 'доход' AND o.amount = cash_forecast_income.amount) RETURNING id",
                 operation_id, income_id,
             )
             if changed is None:
@@ -269,14 +262,7 @@ async def _obligations(today: date) -> list[dict]:
             if due >= today:
                 result.append({"date": due.isoformat(), "amount": item["amount"],
                                "title": item["title"], "kind": "subscription"})
-            if item["period"] == "yearly":
-                due = due.replace(year=due.year + 1)
-            else:
-                month = due.month + 1
-                year = due.year + (month - 1) // 12
-                month = (month - 1) % 12 + 1
-                due = due.replace(year=year, month=month,
-                                  day=min(billing_day, calendar.monthrange(year, month)[1]))
+            due = next_charge_after(due, item["period"], billing_day)
     for item in await queries.list_debts("active"):
         due = item.get("next_payment_date")
         amount = item.get("next_payment_amount") or item.get("min_payment")
@@ -287,14 +273,10 @@ async def _obligations(today: date) -> list[dict]:
             while due <= end:
                 result.append({"date": due.isoformat(), "amount": amount,
                                "title": item["creditor"], "kind": "debt"})
-                month = due.month + 1
-                year = due.year + (month - 1) // 12
-                month = (month - 1) % 12 + 1
-                due = due.replace(year=year, month=month,
-                                  day=min(payment_day, calendar.monthrange(year, month)[1]))
+                due = next_charge_after(due, "monthly", payment_day)
     for item in await queries.list_personal_debts("open"):
         due = item.get("due_date")
         if item["direction"] == "i_owe" and due and today <= due <= end:
             result.append({"date": due.isoformat(), "amount": item["balance"],
                            "title": item["person"], "kind": "personal_debt"})
-    return result
+    return sorted(result, key=lambda item: item["date"])

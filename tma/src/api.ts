@@ -130,9 +130,9 @@ export function transferCashReserve(direction: 'in' | 'out', amount: string, key
   })
 }
 
-export function addExpectedIncome(date: string, amount: string, title: string) {
+export function addExpectedIncome(date: string, amount: string, title: string, key: string) {
   return api<CashForecast['incomes'][number]>('/api/cash-forecast/incomes', {
-    method: 'POST', body: JSON.stringify({ date, amount, title }),
+    method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ date, amount, title }),
   })
 }
 

@@ -62,16 +62,26 @@ async def test_cash_forecast_api_validates_auth_and_reserve_idempotency(sqlite_d
 
 
 @pytest.mark.asyncio
-async def test_expected_income_api_links_only_matching_income_operations(sqlite_database):
+async def test_expected_income_api_links_only_matching_income_operations(sqlite_database, monkeypatch):
+    monkeypatch.setattr("finance_bot.api.routes.cash_forecast.effective_today", lambda: date(2026, 12, 28))
     client = TestClient(TestServer(create_app(AllowAuthenticator())))
     await client.start_server()
     try:
         response = await client.post(
             "/api/cash-forecast/incomes",
+            headers={"Idempotency-Key": "plan-1"},
             json={"date": "2026-12-29", "amount": "2000", "title": "Salary"},
         )
         assert response.status == 201
         expected_id = (await response.json())["id"]
+        for amount, status in [("2000", 201), ("2001", 409)]:
+            retry = await client.post(
+                "/api/cash-forecast/incomes", headers={"Idempotency-Key": "plan-1"},
+                json={"date": "2026-12-29", "amount": amount, "title": "Salary"},
+            )
+            assert retry.status == status
+            if status == 201:
+                assert (await retry.json())["id"] == expected_id
         operation_id = await queries.insert_operation(
             date(2026, 12, 28), "доход", Decimal("2000"), None, None, None,
             "test", False,
@@ -87,6 +97,7 @@ async def test_expected_income_api_links_only_matching_income_operations(sqlite_
 
         response = await client.post(
             "/api/cash-forecast/incomes",
+            headers={"Idempotency-Key": "plan-2"},
             json={"date": "2026-12-29", "amount": "2000", "title": "Salary"},
         )
         second_id = (await response.json())["id"]

@@ -284,6 +284,7 @@ async def _migrate_cash_forecast(conn: aiosqlite.Connection) -> None:
         CREATE TABLE IF NOT EXISTS cash_forecast_income (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           expected_date TEXT NOT NULL,
+          idempotency_key TEXT UNIQUE,
           amount INTEGER NOT NULL CHECK (amount > 0),
           title TEXT NOT NULL,
           operation_id INTEGER UNIQUE REFERENCES operations(id),
