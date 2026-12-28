@@ -516,3 +516,21 @@ async def test_manual_card_and_inconsistent_income(sqlite_database, monkeypatch)
     await edit.on_correction(message)
     assert (await queries.get_debt(card["id"]))["balance"] == Decimal("1000")
     assert await _cash() == Decimal("10000")
+
+
+async def test_overpayment_rolls_back_entire_screenshot(sqlite_database):
+    card = await queries.insert_debt(
+        creditor="Банк", principal=Decimal("1000"), rate=None, min_payment=None,
+        priority=None, due_date=None, kind="credit_card", card_tag="bank",
+    )
+    row = dict(date=date(2026, 11, 10), type="расход", category=None, card_tag="bank")
+    items = [
+        dict(row, amount=Decimal("50"), card_effect="purchase"),
+        dict(row, amount=Decimal("1050.01"), card_effect="repayment"),
+    ]
+    message = FakeMessage(22, "список")
+    assert not await capture.save_many_and_confirm(message, items, "бот-список")
+    assert not await queries.list_operations()
+    assert not await connection.get_pool().fetch("SELECT * FROM card_movements")
+    assert (await queries.get_debt(card["id"]))["balance"] == Decimal("1000")
+    assert not any("✅" in text for text in message.replies)

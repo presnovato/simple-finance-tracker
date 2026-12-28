@@ -174,6 +174,8 @@ async def try_post_parsed_card(
             source_item_index=0 if source_item_index is None else source_item_index,
         )
     except queries.DebtPaymentError as exc:
+        if after_commit is not None:
+            raise  # Транзакцией пакета управляет вызывающий код.
         return await reject(f"⚠️ {exc}")
     if replayed:
         return "handled"

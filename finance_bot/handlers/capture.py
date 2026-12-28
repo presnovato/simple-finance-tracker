@@ -356,6 +356,9 @@ async def _save_batch(
                         after_commit=after_commit,
                     ):
                         saved += 1
+    except queries.DebtPaymentError as exc:
+        await message.reply(f"⚠️ {exc}. Ничего из списка не записал. Проверь суммы и пришли снимок ещё раз.")
+        return 0
     except Exception:
         logger.exception("Не удалось сохранить пакет %s", message_id)
         return None
