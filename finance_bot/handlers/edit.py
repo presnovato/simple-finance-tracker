@@ -20,7 +20,7 @@ from aiogram.types import (
 from finance_bot.core.dashboard import fmt_amount
 from finance_bot.core.dates import effective_today, format_day_month
 from finance_bot.database import queries
-from finance_bot.handlers import capture
+from finance_bot.handlers import capture, manual
 from finance_bot.services import llm
 
 logger = logging.getLogger(__name__)
@@ -207,6 +207,8 @@ async def _correct_existing(
 async def on_correction(message: Message) -> None:
     # Правка reply-ем — тоже текстовое сообщение: снимает режим списка.
     capture.clear_list_mode()
+    if await manual.handle_text(message):
+        return
     reply = message.reply_to_message
     if reply is None:
         await capture.on_text(message)
@@ -216,7 +218,10 @@ async def on_correction(message: Message) -> None:
         pending = await queries.get_pending_capture(reply.message_id)
         if pending is None:
             if (reply.text or reply.caption or "").startswith(
-                ("✅ Записал", "✏️ Исправил", "✅ Покупка", "✅ Погашение")
+                (
+                    "✅ Записал", "✏️ Исправил", "✅ Покупка", "✅ Погашение",
+                    "✅ Вернул", "⚠️ Расход записан", "⚠️ Перевод записан",
+                )
             ):
                 await offer_correction_targets(message)
                 return

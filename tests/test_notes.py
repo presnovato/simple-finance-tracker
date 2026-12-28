@@ -97,7 +97,7 @@ async def test_reply_after_note_corrects_the_same_operation(monkeypatch):
             "transfer_direction": None,
         }
 
-    async def update(_op_id, _payload):
+    async def update(_op_id, _payload, *, expected):
         return None
 
     async def on_text(_message):
@@ -111,6 +111,7 @@ async def test_reply_after_note_corrects_the_same_operation(monkeypatch):
     monkeypatch.setattr(edit.capture, "on_text", on_text)
 
     correction = SimpleNamespace(
+        from_user=None,
         reply_to_message=SimpleNamespace(
             message_id=500, text="подтверждение", caption=None
         ),

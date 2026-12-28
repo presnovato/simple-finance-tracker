@@ -192,6 +192,7 @@ def test_s24_detects_explicit_correction_requests(text):
     "купил исправитель 500",
     "заменитель фильтра 300",
     "заменить масло 3500",
+    "заменить масло на 3500",
     "поменять шины 8000",
     "я исправил ошибку 100",
 ])
@@ -902,7 +903,11 @@ async def test_manual_input_takes_priority_over_picker(sqlite_database, monkeypa
     assert not message.replies
 
 
-@pytest.mark.parametrize("prefix", ["✅ Записал: расход 450₽", "✏️ Исправил: расход 450₽"])
+@pytest.mark.parametrize("prefix", [
+    "✅ Записал: расход 450₽", "✏️ Исправил: расход 450₽",
+    "✅ Вернул: расход 450₽", "⚠️ Расход записан, но кредит не удалось обновить.",
+    "⚠️ Перевод записан, но личный долг не удалось обновить.",
+])
 async def test_stale_confirmation_never_reaches_new_capture(sqlite_database, monkeypatch, prefix):
     op_id = await _create_operation(
         {"op_date": "2026-07-20", "type": "расход", "amount": 450},
@@ -910,7 +915,7 @@ async def test_stale_confirmation_never_reaches_new_capture(sqlite_database, mon
     )
     old = _reply_target(500)
     old.text = prefix
-    message = FakeMessage("это продукты", reply_to_message=old)
+    message = FakeMessage("450", reply_to_message=old)
 
     async def forbid_capture(message):
         pytest.fail("stale reply reached new capture")
@@ -920,3 +925,35 @@ async def test_stale_confirmation_never_reaches_new_capture(sqlite_database, mon
     assert len(_buttons(message.reply_markups[0])) == 1
     assert (await queries.get_operation(op_id))["tg_message_id"] == 501
     assert len(await queries.list_operations()) == 1
+
+
+@pytest.mark.parametrize("target", [500, 499])
+async def test_manual_reply_precedes_current_and_stale_confirmations(
+    sqlite_database, monkeypatch, target
+):
+    from aiogram.types import Message
+    from finance_bot.handlers import manual
+
+    op_id = await _create_operation({"op_date": "2026-07-20", "type": "расход", "amount": 450})
+    await queries.save_manual_capture_session(1, manual.AMOUNT_STEP, {})
+    base = {"chat": {"id": 1, "type": "private"}, "date": 1750000000}
+    message = Message.model_validate({
+        **base, "message_id": 600, "text": "540",
+        "from": {"id": 1, "is_bot": False, "first_name": "Test"},
+        "reply_to_message": {
+            **base, "message_id": target, "text": "✅ Записал: расход 450₽",
+            "from": {"id": 2, "is_bot": True, "first_name": "Bot"},
+        },
+    })
+
+    async def answer(*args, **kwargs):
+        return SimpleNamespace(message_id=601)
+
+    monkeypatch.setattr(Message, "answer", answer)
+    monkeypatch.setattr(Message, "reply", answer)
+    _install_model_output(monkeypatch, {"amount": 540})
+    await edit.router.propagate_event("message", message)
+    session = await queries.get_manual_capture_session(1)
+    assert Decimal(session["draft"]["amount"]) == 540
+    assert (await queries.get_operation(op_id))["amount"] == 450
+    assert not edit._pending_targets
