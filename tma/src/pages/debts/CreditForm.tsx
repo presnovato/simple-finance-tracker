@@ -7,16 +7,16 @@ import type { Debt } from '../../types'
 export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void }) {
   const [kind, setKind] = useState<'loan' | 'credit_card'>(debt?.kind ?? 'loan')
   const [cardTag, setCardTag] = useState(debt?.card_tag ?? '')
+  const [minimumPercent, setMinimumPercent] = useState(debt?.minimum_payment_percent ?? '')
   const [form, setForm] = useState({
     creditor: debt?.creditor ?? '',
     loan_name: debt?.loan_name ?? '',
     contract_ref: debt?.contract_ref ?? '',
     principal: debt?.principal ?? '',
     rate: debt?.rate ?? '',
-    next_payment_amount: debt?.min_payment
-      ?? (debt?.minimum_payment_percent ? '' : debt?.next_payment_amount)
-      ?? '',
-    minimum_payment_percent: debt?.minimum_payment_percent ?? '',
+    next_payment_amount: debt?.minimum_payment_percent
+      ? debt.min_payment ?? ''
+      : debt?.next_payment_amount ?? debt?.min_payment ?? '',
     opened_at: debt?.opened_at ?? '',
     next_payment_date: debt?.next_payment_date ?? '',
     priority: debt?.priority == null ? '' : String(debt.priority),
@@ -41,7 +41,7 @@ export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void
         ? {
           creditor: form.creditor,
           min_payment: form.next_payment_amount || null,
-          minimum_payment_percent: form.minimum_payment_percent || null,
+          minimum_payment_percent: minimumPercent || null,
           next_payment_date: form.next_payment_date || null,
         }
         : Object.fromEntries(
@@ -86,7 +86,7 @@ export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void
             <TKInput label="Текущий долг *" inputMode="decimal" value={form.principal} onChange={(value) => setForm({ ...form, principal: value.replace(',', '.') })} />
           )}
           <div className="debt-form-grid">
-            <TKInput label="Минимум, % от долга" inputMode="decimal" value={form.minimum_payment_percent} onChange={(value) => setForm({ ...form, minimum_payment_percent: value.replace(',', '.') })} />
+            <TKInput label="Минимум, % от долга" inputMode="decimal" value={minimumPercent} onChange={(value) => setMinimumPercent(value.replace(',', '.'))} />
             <TKInput label="Известная сумма минимума" inputMode="decimal" value={form.next_payment_amount} onChange={(value) => setForm({ ...form, next_payment_amount: value.replace(',', '.') })} />
           </div>
           <TKNativeField type="date" label="Ближайшая дата оплаты" value={form.next_payment_date} onChange={(value) => setForm({ ...form, next_payment_date: value })} />
