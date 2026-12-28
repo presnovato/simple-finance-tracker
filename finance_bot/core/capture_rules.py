@@ -1,0 +1,83 @@
+"""Тексты и форматирование захвата операций — общие для бота и TMA."""
+
+from decimal import ROUND_HALF_UP, Decimal
+
+from finance_bot.config import plural_ru
+
+SCREENSHOT_BATCH_SIZE = 20
+# Bot API не отдаёт getFile для файлов больше 20 МБ.
+MAX_TELEGRAM_FILE_BYTES = 20 * 1024 * 1024
+LLM_UNAVAILABLE_TEXT = (
+    "ИИ сейчас недоступен ({reason}). Сохранил черновик — ответь на это "
+    "сообщение суммой/категорией или используй /manual."
+)
+EMPTY_SCREENSHOT_TEXT = (
+    "🤷 Ничего не распознал на скриншоте — ни одной операции, ничего не записал.\n"
+    "Пришли другой скриншот (чётче и целиком) или ответь на это сообщение "
+    "суммой и категорией — например: «450 еда вне дома»."
+)
+EMPTY_SCREENSHOT_LIST_TEXT = (
+    "🤷 Ничего не распознал на скриншоте — ни одной операции, ничего не записал.\n"
+    "Пришли другой скриншот (чётче, целиком, без обрезки списка) или введи "
+    "траты текстом — например: «450 еда вне дома»."
+)
+UNSUPPORTED_FILE_TEXT = (
+    "⚠️ Такой файл не разберу — принимаю только PDF-чеки и картинки.\n\n"
+    "Что подойдёт:\n"
+    "• PDF-чек из банка (Сбер, Т-Банк, Альфа): открой чек в приложении "
+    "банка, сохрани файлом и пришли сюда;\n"
+    "• фото или скриншот чека — подойдёт и для ВТБ.\n\n"
+    "Word, Excel, архивы и другие документы не открываю. "
+    "Если чека нет — напиши трату текстом: «такси 450» или используй /manual."
+)
+BATCH_GONE_TEXT = "Этого списка уже нет. Пришли скриншот ещё раз."
+FILE_TOO_LARGE_TEXT = (
+    "⚠️ Файл больше 20 МБ — Telegram не отдаёт такие файлы боту. "
+    "Пришли чек меньшего размера."
+)
+PDF_CORRUPT_TEXT = (
+    "⚠️ PDF повреждён или не читается. Ничего не записал — пришли другой файл "
+    "или введи трату вручную."
+)
+REPEAT_FILE_TEXT = "Этот чек/скриншот уже присылали {first_seen}. Записать ещё раз?"
+
+
+def fmt_saved_amount(value: Decimal | int | float) -> str:
+    """Сумма сохранённой операции с копейками: 1250.50 → «1 250,50₽».
+
+    В отличие от ``core.dashboard.fmt_amount`` копейки не теряются: именно
+    эту сумму пользователь только что записал. Целые рубли идут без «,00».
+    """
+    amount = Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    formatted = f"{amount:,.2f}".replace(",", " ").replace(".", ",")
+    if formatted.endswith(",00"):
+        formatted = formatted[:-3]
+    return f"{formatted}₽"
+
+
+def confirmation_text(op: dict, duplicate: bool = False) -> str:
+    from finance_bot.core.dates import effective_today, format_day_month
+
+    amount = fmt_saved_amount(op["amount"])
+    if op["type"] == "перевод" and op.get("transfer_direction") == "in":
+        amount = f"+{amount}"
+    parts = [f"✅ Записал: {op['type']} {amount}"]
+    if op["type"] != "перевод" and op.get("category"):
+        parts[0] += f" · {op['category']}"
+    if op.get("date") and op["date"] != effective_today():
+        parts[0] += f" · за {format_day_month(op['date'])}"
+    if op.get("comment"):
+        parts.append(op["comment"])
+    if op.get("needs_review"):
+        parts.append("⚠️ Не уверен в разборе — проверь (reply, если что не так).")
+    if duplicate:
+        parts.append("❗Похоже на дубль — сегодня уже есть операция "
+                     "с такой суммой.")
+    return "\n".join(parts)
+
+
+def batch_result(saved: int) -> str:
+    if not saved:
+        return "Новых операций нет."
+    noun = plural_ru(saved, ("операцию", "операции", "операций"))
+    return f"Сохранил {saved} {noun}."

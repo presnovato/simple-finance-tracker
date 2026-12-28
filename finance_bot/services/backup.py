@@ -46,6 +46,7 @@ DISK_HEADROOM_BYTES = 50 * 1024 * 1024
 TMP_MAX_AGE_SECONDS = 3600
 
 LAST_AT_SETTING = "backup_last_at"
+NO_BACKUPS_TEXT = "📭 Бэкапов пока нет.\nСоздать сейчас: /backup сейчас"
 
 _ARCHIVE_RE = re.compile(r"finance_backup_(\d{4}-\d{2}-\d{2})\.db\.gz")
 _METADATA_RE = re.compile(r"finance_backup_(\d{4}-\d{2}-\d{2})\.json")
@@ -217,6 +218,68 @@ def _load_metadata(day: date) -> dict | None:
         return json.loads(metadata.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+
+
+def select_backup(
+    backups: list[StoredBackup], requested: date
+) -> tuple[StoredBackup | None, bool]:
+    """Выбирает копию за дату или ближайшую к ней (сначала более раннюю)."""
+    for stored in backups:
+        if stored.date == requested:
+            return stored, False
+    earlier = [stored for stored in backups if stored.date < requested]
+    if earlier:
+        return max(earlier, key=lambda stored: stored.date), True
+    later = [stored for stored in backups if stored.date > requested]
+    if later:
+        return min(later, key=lambda stored: stored.date), True
+    return None, False
+
+
+def format_backup_date(value: date) -> str:
+    return f"{value:%d.%m.%Y}"
+
+
+def format_backup_short(value: date) -> str:
+    return f"{value:%d.%m}"
+
+
+def backup_caption(
+    stored: StoredBackup, requested: date, *, nearest: bool
+) -> str:
+    from finance_bot.core.dates import TZ
+
+    created_local = stored.created_at.astimezone(TZ)
+    lines = []
+    if nearest:
+        lines.append(
+            f"За {format_backup_short(requested)} бэкапа нет — отправляю ближайший: "
+            f"{format_backup_short(stored.date)}."
+        )
+    lines.append(f"💾 Бэкап за {format_backup_date(stored.date)}")
+    lines.append(f"Создан: {created_local:%d.%m.%Y %H:%M} ({TZ.zone})")
+    lines.append(f"Размер: {format_size(stored.size_bytes)}")
+    lines.append(f"Операций: {stored.operations_count}")
+    lines.append(f"sha256: {stored.sha256[:12]}…")
+    return "\n".join(lines)
+
+
+def backup_json(stored: StoredBackup) -> dict:
+    return {
+        "date": stored.date.isoformat(),
+        "size_bytes": stored.size_bytes,
+        "size_label": format_size(stored.size_bytes),
+        "operations_count": stored.operations_count,
+        "created_at": stored.created_at.isoformat(),
+    }
+
+
+def oversize_text(stored: StoredBackup) -> str:
+    return (
+        f"⚠️ Бэкап за {format_backup_date(stored.date)} весит "
+        f"{format_size(stored.size_bytes)} — это больше лимита "
+        "Telegram 45 МБ, файлом не отправить. Забери его с Volume вручную."
+    )
 
 
 def list_backups() -> list[StoredBackup]:

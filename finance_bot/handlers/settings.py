@@ -23,18 +23,15 @@ BALANCE_LIMITATION = (
 
 @router.message(Command("remind"))
 async def cmd_remind(message: Message, command: CommandObject) -> None:
-    parsed = scheduler.parse_hhmm(command.args or "")
-    if parsed is None:
-        current = await queries.get_setting("reminder_time") or "21:00"
+    saved = await scheduler.update_reminder_time(command.args or "")
+    if saved is None:
+        current = await scheduler.get_reminder_time()
         await message.answer(
             f"Вечерний пинг сейчас в {current}.\n"
             "Поменять: /remind 22:30"
         )
         return
-    hour, minute = parsed
-    await queries.set_setting("reminder_time", f"{hour:02d}:{minute:02d}")
-    scheduler.reschedule(hour, minute)
-    await message.answer(f"⏰ Вечерний пинг теперь в {hour:02d}:{minute:02d}.")
+    await message.answer(f"⏰ Вечерний пинг теперь в {saved}.")
 
 
 @router.message(Command("balance"))

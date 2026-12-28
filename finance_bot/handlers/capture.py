@@ -2,7 +2,6 @@
 
 import logging
 from datetime import datetime, timedelta, timezone
-from decimal import ROUND_HALF_UP, Decimal
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Command
@@ -10,8 +9,19 @@ from aiogram.types import (CallbackQuery, InlineKeyboardButton,
                            InlineKeyboardMarkup, Message)
 from aiogram.utils.chat_action import ChatActionSender
 
-from finance_bot.config import plural_ru
-from finance_bot.core.dates import (effective_today, format_day_month,
+from finance_bot.core.capture_rules import (
+    BATCH_GONE_TEXT as _BATCH_GONE_TEXT,
+    EMPTY_SCREENSHOT_LIST_TEXT,
+    EMPTY_SCREENSHOT_TEXT,
+    LLM_UNAVAILABLE_TEXT,
+    MAX_TELEGRAM_FILE_BYTES,
+    SCREENSHOT_BATCH_SIZE,
+    UNSUPPORTED_FILE_TEXT,
+    batch_result as _batch_result,
+    confirmation_text,
+    fmt_saved_amount,
+)
+from finance_bot.core.dates import (effective_today,
                                     resolve_relative_date,
                                     split_explicit_date_prefix)
 from finance_bot.core.parsing import parse_quick_amount, validate_operation_date
@@ -31,39 +41,9 @@ logger = logging.getLogger(__name__)
 
 router = Router()
 
-SCREENSHOT_BATCH_SIZE = 20
-# Bot API не отдаёт getFile для файлов больше 20 МБ.
-MAX_TELEGRAM_FILE_BYTES = 20 * 1024 * 1024
 OPENROUTER_ALERT_SETTING = "openrouter_alert_at"
 OPENROUTER_ALERT_INTERVAL = timedelta(hours=6)
-LLM_UNAVAILABLE_TEXT = (
-    "ИИ сейчас недоступен ({reason}). Сохранил черновик — ответь на это "
-    "сообщение суммой/категорией или используй /manual."
-)
-EMPTY_SCREENSHOT_TEXT = (
-    "🤷 Ничего не распознал на скриншоте — ни одной операции, ничего не записал.\n"
-    "Пришли другой скриншот (чётче и целиком) или ответь на это сообщение "
-    "суммой и категорией — например: «450 еда вне дома»."
-)
-EMPTY_SCREENSHOT_LIST_TEXT = (
-    "🤷 Ничего не распознал на скриншоте — ни одной операции, ничего не записал.\n"
-    "Пришли другой скриншот (чётче, целиком, без обрезки списка) или введи "
-    "траты текстом — например: «450 еда вне дома»."
-)
 _awaiting_many_shot = False
-
-
-def fmt_saved_amount(value: Decimal | int | float) -> str:
-    """Сумма сохранённой операции с копейками: 1250.50 → «1 250,50₽».
-
-    В отличие от ``core.dashboard.fmt_amount`` копейки не теряются: именно
-    эту сумму пользователь только что записал. Целые рубли идут без «,00».
-    """
-    amount = Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    formatted = f"{amount:,.2f}".replace(",", " ").replace(".", ",")
-    if formatted.endswith(",00"):
-        formatted = formatted[:-3]
-    return f"{formatted}₽"
 
 
 def is_many_caption(caption: str | None) -> bool:
@@ -104,23 +84,6 @@ async def handle_llm_unavailable(
         await _alert_openrouter_once(message, error)
 
 
-def confirmation_text(op: dict, duplicate: bool = False) -> str:
-    amount = fmt_saved_amount(op["amount"])
-    if op["type"] == "перевод" and op.get("transfer_direction") == "in":
-        amount = f"+{amount}"
-    parts = [f"✅ Записал: {op['type']} {amount}"]
-    if op["type"] != "перевод" and op["category"]:
-        parts[0] += f" · {op['category']}"
-    if op.get("date") and op["date"] != effective_today():
-        parts[0] += f" · за {format_day_month(op['date'])}"
-    if op.get("comment"):
-        parts.append(op["comment"])
-    if op.get("needs_review"):
-        parts.append("⚠️ Не уверен в разборе — проверь (reply, если что не так).")
-    if duplicate:
-        parts.append("❗Похоже на дубль — сегодня уже есть операция "
-                     "с такой суммой.")
-    return "\n".join(parts)
 
 
 async def save_and_confirm(
@@ -328,13 +291,6 @@ async def save_many_and_confirm(
     return saved > 0
 
 
-def _batch_result(saved: int) -> str:
-    if not saved:
-        return "Новых операций нет."
-    noun = plural_ru(saved, ("операцию", "операции", "операций"))
-    return f"Сохранил {saved} {noun}."
-
-
 async def _save_batch(
     message: Message, items: list[dict], suspected: list[bool],
     source: str, chat_id: int, message_id: int,
@@ -371,7 +327,6 @@ async def _save_batch(
     return saved
 
 
-_BATCH_GONE_TEXT = "Этого списка уже нет. Пришли скриншот ещё раз."
 _EMPTY_KEYBOARD = InlineKeyboardMarkup(inline_keyboard=[])
 
 
@@ -733,17 +688,6 @@ async def on_photo(message: Message, bot: Bot) -> None:
         # Пустой снимок не запоминаем: пусть его можно прислать ещё раз
         # без вопроса «уже присылали».
         await queries.remember_capture_file(photo.file_unique_id)
-
-
-UNSUPPORTED_FILE_TEXT = (
-    "⚠️ Такой файл не разберу — принимаю только PDF-чеки и картинки.\n\n"
-    "Что подойдёт:\n"
-    "• PDF-чек из банка (Сбер, Т-Банк, Альфа): открой чек в приложении "
-    "банка, сохрани файлом и пришли сюда;\n"
-    "• фото или скриншот чека — подойдёт и для ВТБ.\n\n"
-    "Word, Excel, архивы и другие документы не открываю. "
-    "Если чека нет — напиши трату текстом: «такси 450» или используй /manual."
-)
 
 
 @router.message(F.document)

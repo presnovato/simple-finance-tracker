@@ -518,6 +518,24 @@ def reschedule(hour: int, minute: int) -> None:
         )
 
 
+async def get_reminder_time() -> str:
+    stored = await queries.get_setting("reminder_time") or DEFAULT_REMINDER_TIME
+    hour, minute = parse_hhmm(stored) or parse_hhmm(DEFAULT_REMINDER_TIME)
+    return f"{hour:02d}:{minute:02d}"
+
+
+async def update_reminder_time(value: str) -> str | None:
+    """Сохраняет время вечернего пинга и переносит задачу планировщика."""
+    parsed = parse_hhmm(value)
+    if parsed is None:
+        return None
+    hour, minute = parsed
+    normalized = f"{hour:02d}:{minute:02d}"
+    await queries.set_setting("reminder_time", normalized)
+    reschedule(hour, minute)
+    return normalized
+
+
 def shutdown() -> None:
     global _scheduler
     if _scheduler is not None:
