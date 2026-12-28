@@ -322,6 +322,11 @@ async def patch_personal_debt(
 
 
 def validate_ledger_patch(current: dict, changes: dict) -> None:
+    if (
+        changes.get("principal", current["principal"]) != current["principal"]
+        and current["balance"] == current["principal"] and "balance" not in changes
+    ):
+        raise DebtPaymentError("При изменении суммы долга укажите новый остаток")
     protected = {"direction", "principal", "balance", "opened_at", "status"}
     if current["ledger_locked"] and any(
         changes[key] != current[key] for key in protected.intersection(changes)

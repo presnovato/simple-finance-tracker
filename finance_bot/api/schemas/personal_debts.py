@@ -85,6 +85,13 @@ def personal_debt_patch(payload: object, current: dict) -> dict:
             raise ValidationError("неизвестный статус личного долга")
         result["status"] = data["status"]
     final_principal = result.get("principal", current["principal"])
+    if (
+        final_principal != current["principal"]
+        and current.get("ledger_locked") is False
+        and current["balance"] == current["principal"]
+    ):
+        result.setdefault("balance", final_principal)
+        result.setdefault("status", current["status"])
     final_balance = result.get("balance", current["balance"])
     if final_principal < final_balance:
         raise ValidationError("principal не может быть меньше текущего остатка")

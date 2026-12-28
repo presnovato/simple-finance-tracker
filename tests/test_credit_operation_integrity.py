@@ -1156,6 +1156,29 @@ async def test_personal_ledger_edit_delete_and_replay_guards(sqlite_database):
     assert not await queries.delete_personal_debt(other["id"])
 
 
+@pytest.mark.parametrize("principal", ["6000.00", "4000.00"])
+async def test_edit_opening_keeps_unpaid_balance_and_history_in_sync(sqlite_database, principal):
+    from finance_bot.services import mcp_personal_debts
+
+    await _set_anchor_amount("20000")
+    debt = await _advance_debt(cash_effect="already_in_balance")
+    changes = {"principal": principal}
+    preview = await mcp_personal_debts.update(
+        debt["id"], changes, idempotency_key="edit-opening-key", dry_run=True
+    )
+    async with TestClient(TestServer(create_app(AllowAuthenticator()))) as client:
+        response = await client.patch(f"/api/personal-debts/{debt['id']}", json=changes)
+        assert response.status == 200
+        updated = await response.json()
+    assert updated["balance"] == principal
+    assert preview["after"]["balance"] == principal
+    with pytest.raises(queries.DebtPaymentError, match="остаток"):
+        await queries.patch_personal_debt(debt["id"], {"principal": Decimal("7000")})
+    opening, = await queries.personal_debt_history(debt["id"])
+    assert opening["amount"] == Decimal(principal)
+    assert await _cash() == Decimal("20000")
+
+
 async def test_cancelled_personal_transfer_cannot_be_confirmed_by_replay(sqlite_database):
     debt = await _advance_debt(idempotency_key="opening")
     args = (debt["id"], date(2026, 11, 6), Decimal("1500"), "return-key")
