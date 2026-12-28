@@ -202,16 +202,24 @@ async def test_batch_over_twenty_saves_all_with_stable_indexes(
     assert {row["source_item_index"] for row in rows} == set(range(21))
 
 
-async def test_batch_over_limit_is_rejected_without_writes(
-    sqlite_database, monkeypatch
-):
+async def test_batch_over_hundred_keeps_all_indexes(sqlite_database, monkeypatch):
+    monkeypatch.setattr(capture.budget_service, "notify_after_new_expense", _noop)
     items = [_parsed(str(100 + index)) for index in range(101)]
     message = FakeMessage(message_id=54)
+    assert await capture.save_many_and_confirm(message, items, "бот-список")
+    rows = await queries.list_operations(limit=110)
+    assert {row["source_item_index"] for row in rows} == set(range(101))
 
-    await capture.save_many_and_confirm(message, items, "бот-список")
 
-    assert any("больше 100" in reply for reply in message.replies)
-    assert await queries.list_operations() == []
+async def test_unreadable_rows_keep_original_positions(sqlite_database, monkeypatch):
+    monkeypatch.setattr(capture.budget_service, "notify_after_new_expense", _noop)
+    message = FakeMessage(message_id=56)
+    unreadable = dict(_parsed(), amount=None)
+    assert not await capture.save_many_and_confirm(message, [unreadable], "бот-список")
+    assert message.replies == [capture.EMPTY_SCREENSHOT_LIST_TEXT]
+    assert await capture.save_many_and_confirm(message, [unreadable, _parsed()], "бот-список")
+    rows = await queries.list_operations()
+    assert [row["source_item_index"] for row in rows] == [1]
 
 
 async def test_api_idempotency_key_returns_stored_response(sqlite_database):

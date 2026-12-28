@@ -20,6 +20,7 @@ from finance_bot.core.subscriptions import (
     next_charge_after,
 )
 from finance_bot.database import queries
+from finance_bot.database.connection import get_pool
 from finance_bot.handlers import credit_cards, debts
 from finance_bot.handlers import manual
 from finance_bot.services import budget as budget_service
@@ -30,7 +31,6 @@ logger = logging.getLogger(__name__)
 
 router = Router()
 
-MAX_SCREENSHOT_OPERATIONS = 100
 SCREENSHOT_BATCH_SIZE = 20
 # Bot API не отдаёт getFile для файлов больше 20 МБ.
 MAX_TELEGRAM_FILE_BYTES = 20 * 1024 * 1024
@@ -129,6 +129,7 @@ async def save_and_confirm(
     source: str,
     *,
     check_duplicate: bool = True,
+    after_commit: list | None = None,
     context: str | None = None,
     source_item_index: int = 0,
     suspected_duplicate: bool = False,
@@ -197,15 +198,21 @@ async def save_and_confirm(
             InlineKeyboardButton(text="Оставить",
                                  callback_data=f"keep:{op_id}"),
         ]])
-    sent = await message.reply(
-        confirmation_text(op, duplicate=duplicate),
-        reply_markup=markup,
-    )
-    await queries.set_tg_message_id(op_id, sent.message_id)
-    if type_ == "расход":
-        await budget_service.notify_after_new_expense(
-            getattr(message, "bot", None), parsed["date"]
+    async def confirm():
+        sent = await message.reply(
+            confirmation_text(op, duplicate=duplicate),
+            reply_markup=markup,
         )
+        await queries.set_tg_message_id(op_id, sent.message_id)
+        if type_ == "расход":
+            await budget_service.notify_after_new_expense(
+                getattr(message, "bot", None), parsed["date"]
+            )
+
+    if after_commit is None:
+        await confirm()
+    else:
+        after_commit.append(confirm)
     return op_id
 
 
@@ -274,13 +281,12 @@ async def save_many_and_confirm(
     pdf: bool = False, source_message_id: int | None = None,
 ) -> bool:
     """True — если что-то сохранили; False — ждём подтверждения или отказ."""
-    if not parsed_items:
-        await message.reply(EMPTY_SCREENSHOT_LIST_TEXT)
+    if not any(not is_empty_parsed(item) for item in parsed_items):
+        await reply_empty_screenshot(message, source, many=True)
         return False
-    limit = 20 if pdf else MAX_SCREENSHOT_OPERATIONS
-    if len(parsed_items) > limit:
+    if pdf and len(parsed_items) > 20:
         await message.reply(
-            f"⚠️ На скриншоте больше {limit} операций. "
+            "⚠️ На скриншоте больше 20 операций. "
             "Раздели список на несколько снимков."
         )
         return False
@@ -315,6 +321,9 @@ async def save_many_and_confirm(
     saved = await _save_batch(
         message, parsed_items, suspected_items, source, message.chat.id, original_id
     )
+    if saved is None:
+        await message.reply("Не удалось записать операции. Пришли снимок ещё раз.")
+        return False
     await message.reply(_batch_result(saved))
     return saved > 0
 
@@ -329,18 +338,33 @@ def _batch_result(saved: int) -> str:
 async def _save_batch(
     message: Message, items: list[dict], suspected: list[bool],
     source: str, chat_id: int, message_id: int,
-) -> int:
+) -> int | None:
     saved = 0
-    for offset in range(0, len(items), SCREENSHOT_BATCH_SIZE):
-        for position, parsed in enumerate(
-            items[offset:offset + SCREENSHOT_BATCH_SIZE], start=offset
-        ):
-            if await _save_parsed_or_card(
-                message, parsed, source, check_duplicate=False,
-                source_item_index=position, suspected_duplicate=suspected[position],
-                source_chat_id=chat_id, source_message_id=message_id,
-            ):
-                saved += 1
+    after_commit = []
+    try:
+        async with get_pool().transaction():
+            for offset in range(0, len(items), SCREENSHOT_BATCH_SIZE):
+                for position, parsed in enumerate(
+                    items[offset:offset + SCREENSHOT_BATCH_SIZE], start=offset
+                ):
+                    if is_empty_parsed(parsed):
+                        continue
+                    if await _save_parsed_or_card(
+                        message, parsed, source, check_duplicate=False,
+                        source_item_index=position, suspected_duplicate=suspected[position],
+                        source_chat_id=chat_id, source_message_id=message_id,
+                        after_commit=after_commit,
+                    ):
+                        saved += 1
+    except Exception:
+        logger.exception("Не удалось сохранить пакет %s", message_id)
+        return None
+
+    for notify in after_commit:
+        try:
+            await notify()
+        except Exception:
+            logger.exception("Не удалось отправить подтверждение пакета %s", message_id)
     return saved
 
 
@@ -348,7 +372,7 @@ _BATCH_GONE_TEXT = "Этого списка уже нет. Пришли скри
 _EMPTY_KEYBOARD = InlineKeyboardMarkup(inline_keyboard=[])
 
 
-_CARD_POST_KEYS = ("source_chat_id", "source_message_id", "source_item_index")
+_CARD_POST_KEYS = ("source_chat_id", "source_message_id", "source_item_index", "after_commit")
 
 
 async def _try_post_parsed_card(
@@ -389,6 +413,10 @@ async def on_many_save(callback: CallbackQuery) -> None:
     saved = await _save_batch(
         callback.message, parsed_items, suspected_items, "бот-список", chat_id, message_id
     )
+    if saved is None:
+        _pending_batches[token] = batch
+        await callback.answer("Запись не удалась. Нажми «Сохранить всё» ещё раз.", show_alert=True)
+        return
     await callback.message.edit_text(
         _batch_result(saved),
         reply_markup=_EMPTY_KEYBOARD,

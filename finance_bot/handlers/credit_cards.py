@@ -2,6 +2,7 @@
 
 from datetime import date
 from decimal import Decimal
+from functools import partial
 
 from aiogram.types import InlineKeyboardMarkup, Message
 
@@ -122,12 +123,20 @@ async def try_post_parsed_card(
     source_chat_id: int | None = None,
     source_message_id: int | None = None,
     source_item_index: int | None = None,
+    after_commit: list | None = None,
 ) -> str:
     """Записывает покупку или погашение, которые уже разобрала модель.
 
     «skip» — эффекта карты нет или тег не назван, вызывающий пишет обычную операцию.
     «posted» — запись создана. «handled» — повтор или ошибка без новой записи.
     """
+    async def reject(text, **kwargs):
+        if after_commit is None:
+            await message.reply(text, **kwargs)
+        else:
+            after_commit.append(partial(message.reply, text, **kwargs))
+        return "handled"
+
     effect = parsed.get("card_effect")
     if parsed.get("needs_review") or effect not in {"purchase", "repayment"}:
         return "skip"
@@ -137,14 +146,12 @@ async def try_post_parsed_card(
         return "skip"
     card = await queries.find_credit_card(tag)
     if card is None:
-        await message.reply(_missing_card_text(tag), reply_markup=_missing_card_markup())
-        return "handled"
+        return await reject(_missing_card_text(tag), reply_markup=_missing_card_markup())
 
     amount = parsed.get("amount")
     op_date = parsed.get("date")
     if not isinstance(amount, Decimal) or amount <= 0 or not isinstance(op_date, date):
-        await message.reply("⚠️ Не разобрал сумму или дату операции по карте.")
-        return "handled"
+        return await reject("⚠️ Не разобрал сумму или дату операции по карте.")
     category = parsed.get("category")
     comment = parsed.get("comment")
     try:
@@ -167,28 +174,34 @@ async def try_post_parsed_card(
             source_item_index=0 if source_item_index is None else source_item_index,
         )
     except queries.DebtPaymentError as exc:
-        await message.reply(f"⚠️ {exc}")
-        return "handled"
+        return await reject(f"⚠️ {exc}")
     if replayed:
         return "handled"
 
     stored = await queries.get_debt(card["id"])
     balance = stored["balance"] if stored is not None else card["balance"]
     balance_text = _balance_with_kopecks(balance)
-    await budget_service.notify_after_new_expense(
-        getattr(message, "bot", None), op_date
-    )
-    if effect == "purchase":
-        category_part = f" · {category}" if isinstance(category, str) and category else ""
-        await message.reply(
-            f"✅ Покупка {amount}{category_part} по карте {card['creditor']}. "
-            "Свои деньги не списал, долг карты теперь "
-            f"{balance_text}."
+
+    async def confirm():
+        await budget_service.notify_after_new_expense(
+            getattr(message, "bot", None), op_date
         )
-        return "posted"
-    await message.reply(
-        f"✅ Погашение {amount} по карте {card['creditor']}. "
-        "Расходы и собственные деньги уменьшились на эту сумму. "
-        f"Долг карты теперь {balance_text}."
-    )
+        if effect == "purchase":
+            category_part = f" · {category}" if isinstance(category, str) and category else ""
+            await message.reply(
+                f"✅ Покупка {amount}{category_part} по карте {card['creditor']}. "
+                "Свои деньги не списал, долг карты теперь "
+                f"{balance_text}."
+            )
+            return
+        await message.reply(
+            f"✅ Погашение {amount} по карте {card['creditor']}. "
+            "Расходы и собственные деньги уменьшились на эту сумму. "
+            f"Долг карты теперь {balance_text}."
+        )
+
+    if after_commit is None:
+        await confirm()
+    else:
+        after_commit.append(confirm)
     return "posted"
