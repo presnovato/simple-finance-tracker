@@ -33,6 +33,13 @@ describe('buildUpcomingPayments', () => {
     ])
   })
 
+  it('keeps a calculated zero distinct from a missing card minimum', () => {
+    const [payment] = buildUpcomingPayments([
+      credit({ kind: 'credit_card', next_payment_amount: '0.00', minimum_payment_percent: '5.00' }),
+    ], [], '2026-09-14')
+    expect(payment.amount).toBe(0)
+  })
+
   it('does not invent a card payment amount from an unspecified minimum', () => {
     const [payment] = buildUpcomingPayments([
       credit({ kind: 'credit_card', next_payment_amount: null, min_payment: '5000.00' }),

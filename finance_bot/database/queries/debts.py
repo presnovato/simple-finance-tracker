@@ -80,6 +80,10 @@ async def list_debts(
 
 
 async def get_debt(debt_id: int) -> dict | None:
+    return _with_card_minimum(await _stored_debt(debt_id))
+
+
+async def _stored_debt(debt_id: int) -> dict | None:
     row = await get_pool().fetchrow(
         """
         SELECT d.*,
@@ -94,7 +98,7 @@ async def get_debt(debt_id: int) -> dict | None:
         """,
         debt_id,
     )
-    return _with_card_minimum(_row(row)) if row else None
+    return _row(row) if row else None
 
 
 async def set_debt_archived(debt_id: int, archived: bool) -> dict | None:

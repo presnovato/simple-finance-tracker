@@ -1484,3 +1484,24 @@ async def test_debt_write_audit_uses_entity_id_and_hides_values(
         assert "Сбер" not in line
         assert "сверка" not in line
         assert key not in line
+
+
+@pytest.mark.parametrize("minimum", [None, Decimal("500.00")])
+async def test_clear_card_percent_previews_stored_payment(
+    sqlite_database, write_enabled, today, minimum
+):
+    card = await queries.insert_debt(
+        creditor="Bank", principal=Decimal("1000"), rate=None, min_payment=minimum,
+        next_payment_amount=Decimal("700"), minimum_payment_percent=Decimal("5"),
+        priority=None, due_date=None, kind="credit_card", card_tag="bank",
+    )
+    args = {
+        "id": card["id"], "idempotency_key": "s26-clear-percent",
+        "expected": {"minimum_payment_percent": "5", "next_payment_amount": "50"},
+        "changes": {"minimum_payment_percent": None},
+    }
+    async with _client() as client:
+        preview = await _ok(client, "finance_update_debt", {**args, "dry_run": True})
+        updated = await _ok(client, "finance_update_debt", args)
+    assert preview["before"]["next_payment_amount"] == "50.00"
+    assert preview["after"]["next_payment_amount"] == updated["debt"]["next_payment_amount"] == "700.00"

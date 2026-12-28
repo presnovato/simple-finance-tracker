@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from finance_bot.api import schemas
 from finance_bot.api.routes.debts import _debt_with_forecast, debts_summary_data
 from finance_bot.database import queries
-from finance_bot.database.queries.debts import _next_payment_after, _with_card_minimum
+from finance_bot.database.queries.debts import _next_payment_after, _stored_debt, _with_card_minimum
 from finance_bot.services import budget as budget_service
 from finance_bot.services import mcp_operations
 from finance_bot.services.mcp_operations import (
@@ -215,9 +215,10 @@ async def _update(
 ) -> dict:
     if not _valid_id(debt_id):
         return _not_found()
-    current = await queries.get_debt(debt_id)
-    if current is None:
+    stored = await _stored_debt(debt_id)
+    if stored is None:
         return _not_found()
+    current = _with_card_minimum(stored.copy())
     try:
         if not isinstance(changes, dict):
             raise schemas.ValidationError("changes must be an object")
@@ -232,10 +233,7 @@ async def _update(
     except INPUT_ERRORS as exc:
         return _invalid(exc)
     if dry_run:
-        preview = {**current, **fields}
-        if current.get("minimum_payment_percent") and not preview.get("minimum_payment_percent"):
-            preview["next_payment_amount"] = fields.get("next_payment_amount", current.get("min_payment"))
-        _with_card_minimum(preview)
+        preview = _with_card_minimum({**stored, **fields})
         return {
             "dry_run": True,
             "updated": False,
