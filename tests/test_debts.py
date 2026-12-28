@@ -121,6 +121,21 @@ def test_payoff_curve_keeps_categories_separate_and_card_payoff_full():
     assert by_date["2027-01-05"]["loans_forecast"] == Decimal("69291.67")
 
 
+@pytest.mark.parametrize(("rate", "expected"), [
+    (Decimal("12"), Decimal("96000")),
+    (Decimal("0"), Decimal("95000")),
+    (None, None),
+])
+def test_loan_forecast_requires_known_rate(rate, expected):
+    points = debt_payoff_curve([{
+        "id": 1, "kind": "loan", "balance": Decimal("100000"),
+        "next_payment_date": date(2027, 1, 2), "min_payment": Decimal("5000"),
+        "rate": rate, "status": "active", "principal": Decimal("100000"),
+    }], date(2027, 1, 1), days=1)
+    assert points[1]["loans_actual"] == Decimal("100000")
+    assert points[2]["loans_forecast"] == expected
+
+
 def test_overdue_card_has_no_assumed_payoff():
     points = debt_payoff_curve([{
         "id": 1, "kind": "credit_card", "status": "active", "balance": Decimal("3000"),

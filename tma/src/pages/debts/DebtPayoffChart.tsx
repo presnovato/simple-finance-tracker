@@ -18,7 +18,7 @@ import { GREEN, PURPLE, type DebtChartPoint } from './debtTypes'
 
 const series = [
   { key: 'loans_actual', name: 'Кредиты · факт', color: GREEN, forecast: false },
-  { key: 'loans_forecast', name: 'Кредиты · прогноз', color: GREEN, forecast: true },
+  { key: 'loans_forecast', name: 'Кредиты · примерный прогноз', color: GREEN, forecast: true },
   { key: 'cards_actual', name: 'Кредитки · факт', color: PURPLE, forecast: false },
   { key: 'cards_forecast', name: 'Кредитки · прогноз', color: PURPLE, forecast: true },
 ] as const
@@ -53,7 +53,7 @@ export function DebtPayoffChart({ summary, loading, error, today }: {
               </span>
             ))}
           </div>
-          <div className="debt-chart" role="img" aria-label="Остаток кредитов и кредитных карт за 90 дней до сегодня и прогноз на 90 дней вперёд. Сплошные линии показывают факт, пунктирные — прогноз. Пропуски означают, что данных недостаточно.">
+          <div className="debt-chart" role="img" aria-label="Остаток кредитов и кредитных карт за 90 дней до сегодня и прогноз на 90 дней вперёд. Сплошные линии показывают факт, пунктирные — прогноз. Прогноз по кредитам примерный. Пропуски означают, что данных недостаточно.">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={points} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
                 <CartesianGrid vertical={false} stroke="#242834" strokeDasharray="3 6" />

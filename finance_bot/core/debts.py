@@ -287,7 +287,7 @@ def debt_payoff_curve(debts: list[dict], today: date, days: int = 90) -> list[di
             for debt in rows:
                 scheduled = next_dates[debt["id"]]
                 amount = debt.get("next_payment_amount") or debt.get("min_payment")
-                if scheduled is None or amount is None or amount <= 0:
+                if scheduled is None or amount is None or amount <= 0 or debt.get("rate") is None:
                     balances = {}
                     break
                 while scheduled <= today:

@@ -25,7 +25,7 @@ const summary: DebtSummary = {
 it('shows distinct accessible fact and forecast labels for loans and cards', () => {
   const html = renderToStaticMarkup(<DebtPayoffChart summary={summary} loading={false} error={undefined} today="2026-12-26" />)
   expect(html).toContain('Кредиты · факт')
-  expect(html).toContain('Кредиты · прогноз')
+  expect(html).toContain('Кредиты · примерный прогноз')
   expect(html).toContain('Кредитки · факт')
   expect(html).toContain('Кредитки · прогноз')
   expect(html).toContain('Сплошные линии показывают факт')
