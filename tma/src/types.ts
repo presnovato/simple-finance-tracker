@@ -399,3 +399,56 @@ export interface BalanceHistoryResponse {
   date_to: string
   items: BalanceHistoryPoint[]
 }
+
+export interface CaptureResponse {
+  status: string
+  saved?: boolean | number
+  message?: string
+  duplicate?: boolean
+  duplicate_id?: number | null
+  operation?: Operation
+  subscription?: Subscription
+  token?: string
+  suspected?: number
+  total?: number
+  first_seen?: string
+  draft?: Record<string, unknown>
+  details?: string[]
+}
+
+export interface HelpResponse {
+  text: string
+  commands: Array<{ name: string; description: string }>
+}
+
+export interface ReminderResponse {
+  time: string
+}
+
+export interface BackupItem {
+  date: string
+  size_bytes: number
+  size_label: string
+  operations_count: number
+  created_at: string
+}
+
+export interface BackupListResponse {
+  today: string
+  items: BackupItem[]
+}
+
+export interface ServiceActionResponse {
+  status: string
+  message?: string
+  error?: string
+  filename?: string
+  operations_count?: number
+  period?: string
+  format?: string
+  label?: string
+  caption?: string
+  requested_date?: string
+  nearest?: boolean
+  backup?: BackupItem
+}

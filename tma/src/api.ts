@@ -1,8 +1,13 @@
 import { telegramInitData } from './telegram'
 import type {
+  BackupListResponse,
   BudgetResponse,
   BudgetSettings,
+  CaptureResponse,
   ChargeSubscriptionResponse,
+  HelpResponse,
+  ReminderResponse,
+  ServiceActionResponse,
   Subscription,
   SubscriptionsResponse,
 } from './types'
@@ -13,6 +18,11 @@ export class ApiError extends Error {
   }
 }
 
+function errorMessage(payload: Record<string, unknown>, status: number): string {
+  if (status === 401) return 'Доступ запрещён. Открой приложение из Telegram под аккаунтом владельца.'
+  return String(payload.error || payload.message || 'Ошибка запроса')
+}
+
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers)
   headers.set('X-Telegram-Init-Data', telegramInitData())
@@ -21,7 +31,23 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   const response = await fetch(path, { ...options, headers })
   const payload = await response.json().catch(() => ({}))
   if (!response.ok) {
-    throw new ApiError(payload.error || 'Ошибка запроса', response.status, payload.current_balance)
+    throw new ApiError(errorMessage(payload, response.status), response.status, payload.current_balance)
+  }
+  return payload as T
+}
+
+async function apiUpload<T>(path: string, body: FormData, idempotencyKey: string): Promise<T> {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: {
+      'X-Telegram-Init-Data': telegramInitData(),
+      'Idempotency-Key': idempotencyKey,
+    },
+    body,
+  })
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    throw new ApiError(errorMessage(payload, response.status), response.status)
   }
   return payload as T
 }
@@ -260,6 +286,81 @@ export function listPersonalDebtHistory(id: number) {
   return api<import('./types').DebtHistoryPage>(
     `/api/personal-debts/${id}/payments`,
   )
+}
+
+export function captureText(text: string, key: string): Promise<CaptureResponse> {
+  return api<CaptureResponse>('/api/capture/text', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+    body: JSON.stringify({ text }),
+  })
+}
+
+export function captureFile(
+  file: File,
+  many: boolean,
+  forceRepeat: boolean,
+  key: string,
+): Promise<CaptureResponse> {
+  const body = new FormData()
+  body.append('file', file)
+  body.append('many', many ? '1' : '0')
+  body.append('force', forceRepeat ? '1' : '0')
+  return apiUpload<CaptureResponse>('/api/capture/file', body, key)
+}
+
+export function confirmCaptureBatch(
+  token: string,
+  action: 'save' | 'cancel',
+  key: string,
+): Promise<CaptureResponse> {
+  return api<CaptureResponse>(`/api/capture/batch/${encodeURIComponent(token)}`, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+    body: JSON.stringify({ action }),
+  })
+}
+
+export function getHelp(): Promise<HelpResponse> {
+  return api<HelpResponse>('/api/service/help')
+}
+
+export function getReminder(): Promise<ReminderResponse> {
+  return api<ReminderResponse>('/api/settings/reminder')
+}
+
+export function saveReminder(time: string): Promise<ReminderResponse> {
+  return api<ReminderResponse>('/api/settings/reminder', {
+    method: 'PUT',
+    body: JSON.stringify({ time }),
+  })
+}
+
+export function sendExport(
+  period: string,
+  format: string,
+  key: string,
+): Promise<ServiceActionResponse> {
+  return api<ServiceActionResponse>('/api/export/send', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+    body: JSON.stringify({ period, format }),
+  })
+}
+
+export function listBackups(): Promise<BackupListResponse> {
+  return api<BackupListResponse>('/api/backup')
+}
+
+export function sendBackup(
+  payload: { date?: string; now?: boolean },
+  key: string,
+): Promise<ServiceActionResponse> {
+  return api<ServiceActionResponse>('/api/backup/send', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+    body: JSON.stringify(payload),
+  })
 }
 
 export function requestKey(): string {

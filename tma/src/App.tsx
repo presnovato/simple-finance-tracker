@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { TKButton, TKProvider, TKSheet } from 'tg-mini-app-uikit'
+import { ServiceSheet } from './components/ServiceSheet'
 import { haptic } from './telegram'
 import type { HistoryPreset, UpcomingFocus } from './types'
 import { initialTab, type Tab } from './tab'
@@ -41,6 +42,7 @@ export default function App() {
   const [pendingCreateTab, setPendingCreateTab] = useState<Tab | null>(null)
   const [debtCreateChoice, setDebtCreateChoice] = useState(false)
   const [debtCreateKind, setDebtCreateKind] = useState<'credit' | 'personal'>('credit')
+  const [serviceOpen, setServiceOpen] = useState(false)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const overviewScroll = useRef(0)
   const returnFocus = useRef<HTMLElement | null>(null)
@@ -256,7 +258,7 @@ export default function App() {
         </div>
       </TKSheet>
 
-      <nav className="bottom-tabs bottom-tabs--four" aria-label="Разделы приложения">
+      <nav className="bottom-tabs bottom-tabs--five" aria-label="Разделы приложения">
         {tabs.map((item) => (
           <button
             key={item.id}
@@ -269,8 +271,29 @@ export default function App() {
             {item.label}
           </button>
         ))}
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => {
+            haptic()
+            setServiceOpen(true)
+          }}
+        >
+          <ServiceIcon />
+          Сервис
+        </button>
       </nav>
+      <ServiceSheet open={serviceOpen} onClose={() => setServiceOpen(false)} />
     </TKProvider>
+  )
+}
+
+function ServiceIcon() {
+  return (
+    <svg className="tab-icon" viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <circle cx="10" cy="10" r="2.6" />
+      <path d="M10 2.4v2M10 15.6v2M2.4 10h2M15.6 10h2M4.6 4.6l1.4 1.4M14 14l1.4 1.4M15.4 4.6 14 6M6 14l-1.4 1.4" strokeLinecap="round" />
+    </svg>
   )
 }
 

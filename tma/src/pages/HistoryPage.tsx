@@ -9,6 +9,7 @@ import {
 } from 'tg-mini-app-uikit'
 
 import { api, queryString } from '../api'
+import { CaptureSheet } from '../components/CaptureSheet'
 import { PageError } from '../components/PageState'
 import { formatDay, formatMoney } from '../format'
 import { haptic } from '../telegram'
@@ -75,6 +76,7 @@ export function HistoryPage({
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [editing, setEditing] = useState<Operation | null>(null)
   const [creating, setCreating] = useState(false)
+  const [captureOpen, setCaptureOpen] = useState(false)
   const [undo, setUndo] = useState<Operation[]>([])
   const requestVersion = useRef(0)
   const activeActions = useRef(new Set<number>())
@@ -303,6 +305,9 @@ export function HistoryPage({
           <h1 className="visually-hidden">История</h1>
         </div>
         <div className="page-heading-actions">
+          <TKButton size="sm" variant="tonal" onClick={() => setCaptureOpen(true)}>
+            Быстрый ввод
+          </TKButton>
           {onReturnToOverview && (
             <TKButton size="sm" variant="plain" onClick={onReturnToOverview}>
               К обзору
@@ -506,6 +511,16 @@ export function HistoryPage({
           onSaved={replaceItem}
         />
       </TKSheet>
+
+      <CaptureSheet
+        open={captureOpen}
+        onClose={() => setCaptureOpen(false)}
+        onSaved={refreshHistory}
+        onManual={() => {
+          setCaptureOpen(false)
+          setCreating(true)
+        }}
+      />
     </div>
   )
 }
