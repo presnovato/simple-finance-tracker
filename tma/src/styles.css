@@ -540,4 +540,21 @@ button { color: inherit; }
 .analytics-row-change.positive { color: var(--green); }
 .analytics-row-change.negative { color: var(--red, #ff7f8e); }
 .analytics-chart { overflow: hidden; border-radius: 14px; background: var(--tk-surface-2); }
+.cash-forecast-card { margin-bottom: 18px; }
+.cash-forecast-hint { margin: 5px 0 10px; color: var(--muted); font-size: 11px; line-height: 1.45; }
+.cash-forecast-switch, .cash-forecast-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.cash-forecast-chart { height: 220px; margin: 8px -4px; }
+.cash-forecast-summary { display: grid; grid-template-columns: 1fr auto; gap: 7px 12px; padding: 12px; border-radius: 12px; background: var(--tk-surface-2); font-size: 12px; }
+.cash-forecast-summary span { color: var(--tk-text-2); }
+.cash-forecast-controls, .cash-forecast-events { display: grid; gap: 7px; margin-top: 10px; }
+.cash-forecast-controls > div, .cash-forecast-events > div { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; }
+.cash-forecast-controls span, .cash-forecast-events span { color: var(--tk-text-2); }
+.cash-forecast-events h3 { margin: 0 0 2px; font-size: 13px; }
+.cash-forecast-form { display: grid; gap: 9px; margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.08); }
+.cash-forecast-form h3 { margin: 0; font-size: 14px; }
+.cash-forecast-form label { display: grid; gap: 5px; color: var(--tk-text-2); font-size: 12px; }
+.cash-forecast-form input:not([type="checkbox"]), .cash-forecast-form select { width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid rgba(255,255,255,.12); border-radius: 9px; background: var(--tk-surface-2); color: var(--tk-text); font: inherit; }
+.cash-forecast-income { display: grid; gap: 7px; padding: 10px; border-radius: 10px; background: var(--tk-surface-2); font-size: 12px; }
+.cash-forecast-income small { color: var(--muted); }
+.cash-forecast-transfer { color: var(--muted); font-size: 11px; }
 .debt-highlight { outline: 2px solid var(--tk-accent, #77e6b6); outline-offset: 3px; border-radius: 20px; transition: outline-color .3s ease; }

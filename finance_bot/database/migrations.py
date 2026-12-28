@@ -267,6 +267,49 @@ async def _migrate_nullable_weekly_budget_limits(
     )
 
 
+async def _migrate_cash_forecast(conn: aiosqlite.Connection) -> None:
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS cash_reserve (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          amount INTEGER NOT NULL CHECK (amount >= 0),
+          included_in_balance INTEGER NOT NULL CHECK (included_in_balance IN (0, 1)),
+          as_of_date TEXT NOT NULL,
+          updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S+00:00','now'))
+        )
+        """
+    )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS cash_forecast_income (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          expected_date TEXT NOT NULL,
+          amount INTEGER NOT NULL CHECK (amount > 0),
+          title TEXT NOT NULL,
+          operation_id INTEGER UNIQUE REFERENCES operations(id),
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S+00:00','now'))
+        )
+        """
+    )
+    await conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_cash_forecast_income_date "
+        "ON cash_forecast_income (expected_date)"
+    )
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS cash_reserve_transfers (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          idempotency_key TEXT NOT NULL UNIQUE,
+          op_date TEXT NOT NULL,
+          direction TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+          amount INTEGER NOT NULL CHECK (amount > 0),
+          operation_id INTEGER NOT NULL UNIQUE REFERENCES operations(id),
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S+00:00','now'))
+        )
+        """
+    )
+
+
 async def _migrate_source_idempotency(conn: aiosqlite.Connection) -> None:
     """Идемпотентность источника: колонки, уникальный индекс и новые таблицы."""
     for column, ddl in (
@@ -489,6 +532,7 @@ _MIGRATIONS = (
     (14, "card_repayment_expenses", _migrate_card_repayment_expenses),
     (15, "credit_card_minimums", _migrate_credit_card_minimums),
     (16, "personal_debt_ledger", _migrate_personal_debt_ledger),
+    (17, "cash_forecast", _migrate_cash_forecast),
 )
 
 

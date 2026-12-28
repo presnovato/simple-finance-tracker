@@ -6,6 +6,7 @@ from . import (
     analytics,
     balance,
     budget,
+    cash_forecast,
     categories,
     crypto,
     debts,
@@ -24,6 +25,7 @@ def setup_routes(app: web.Application) -> None:
     upcoming.register(app)
     analytics.register(app)
     budget.register(app)
+    cash_forecast.register(app)
     operations.register(app)
     crypto.register(app)
     categories.register(app)

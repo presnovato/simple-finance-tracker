@@ -99,6 +99,49 @@ export function getBalanceHistory(dateFrom: string, dateTo: string) {
   )
 }
 
+export type CashForecast = {
+  today: string
+  history_days: number
+  forecast_days: number
+  free_balance: string | null
+  reserve: string | null
+  reserve_included_in_balance: boolean
+  daily_norm: string | null
+  points: Array<{ date: string; ordinary: string | null; saving: string | null }>
+  history: Array<{ date: string; free: string | null; reserve: string | null }>
+  incomes: Array<{ id: number; date: string; amount: string; title: string; operation_id: number | null }>
+  obligations: Array<{ date: string; amount: string; title: string; kind: string }>
+  transfers: Array<{ id: number; date: string; direction: 'in' | 'out'; amount: string }>
+}
+
+export function getCashForecast() {
+  return api<CashForecast>('/api/cash-forecast')
+}
+
+export function saveCashReserve(amount: string, includedInBalance: boolean) {
+  return api<{ amount: string; included_in_balance: boolean }>('/api/cash-forecast/reserve', {
+    method: 'PUT', body: JSON.stringify({ amount, included_in_balance: includedInBalance }),
+  })
+}
+
+export function transferCashReserve(direction: 'in' | 'out', amount: string, key: string) {
+  return api<{ replayed: boolean }>('/api/cash-forecast/reserve/transfers', {
+    method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ direction, amount }),
+  })
+}
+
+export function addExpectedIncome(date: string, amount: string, title: string) {
+  return api<CashForecast['incomes'][number]>('/api/cash-forecast/incomes', {
+    method: 'POST', body: JSON.stringify({ date, amount, title }),
+  })
+}
+
+export function linkExpectedIncome(incomeId: number, operationId: number) {
+  return api<{ linked: boolean }>(`/api/cash-forecast/incomes/${incomeId}/link`, {
+    method: 'POST', body: JSON.stringify({ operation_id: operationId }),
+  })
+}
+
 export function getBudgetSettings(): Promise<BudgetSettings> {
   return api<BudgetSettings>('/api/budget/settings')
 }
