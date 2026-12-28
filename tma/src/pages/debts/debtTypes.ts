@@ -13,7 +13,14 @@ export type DebtTarget = { kind: 'credit'; debt: Debt } | { kind: 'personal'; de
 export type DebtLoadSection = 'credits' | 'summary' | 'personal'
 export type DueTone = 'overdue' | 'today' | 'soon'
 export type DueStatus = { label: string; tone: DueTone }
-export type DebtChartPoint = { month: string; balance: string; value: number; label: string }
+export type DebtChartPoint = {
+  date: string
+  loans_actual: string | null
+  cards_actual: string | null
+  loans_forecast: string | null
+  cards_forecast: string | null
+  label: string
+}
 export type UpcomingPayment = {
   key: string
   title: string

@@ -7,6 +7,7 @@ import pytest
 from finance_bot.api.schemas._common import ValidationError
 from finance_bot.api.schemas.debts import debt_adjust
 from finance_bot.core.debts import (
+    debt_payoff_curve,
     debt_curve,
     forecast_closure_date,
     match_records,
@@ -91,6 +92,85 @@ def test_progress_and_monthly_curve():
         {"month": "2026-05", "balance": Decimal("85000")},
         {"month": "2026-06", "balance": Decimal("75000")},
     ]
+
+
+def test_payoff_curve_keeps_categories_separate_and_card_payoff_full():
+    today = date(2026, 12, 26)
+    history = [{
+        "id": 1, "pay_date": date(2026, 12, 20), "kind": "payment",
+        "principal_amount": Decimal("1000"), "amount": Decimal("1000"),
+    }]
+    points = debt_payoff_curve([
+        {"id": 1, "kind": "loan", "status": "active", "principal": Decimal("71000"),
+         "balance": Decimal("70000"), "opened_at": date(2026, 1, 1),
+         "next_payment_date": date(2027, 1, 5), "next_payment_amount": Decimal("1000"),
+         "rate": Decimal("5"), "history": history},
+        {"id": 2, "kind": "credit_card", "status": "active", "principal": Decimal("20000"),
+         "balance": Decimal("12345.67"), "opened_at": date(2026, 1, 1),
+         "next_payment_date": date(2027, 1, 5), "history": []},
+    ], today)
+    by_date = {point["date"]: point for point in points}
+    assert len(points) == 181
+    assert points[0]["date"] == "2026-09-27"
+    assert points[-1]["date"] == "2027-03-26"
+    assert by_date["2026-12-26"]["loans_actual"] == Decimal("70000")
+    assert by_date["2026-12-26"]["cards_actual"] == Decimal("12345.67")
+    assert by_date["2026-12-19"]["loans_actual"] == Decimal("71000")
+    assert by_date["2027-01-04"]["cards_forecast"] == Decimal("12345.67")
+    assert by_date["2027-01-05"]["cards_forecast"] == Decimal("0")
+    assert by_date["2027-01-05"]["loans_forecast"] == Decimal("69291.67")
+
+
+@pytest.mark.parametrize(("rate", "expected"), [
+    (Decimal("12"), Decimal("96000")),
+    (Decimal("0"), Decimal("95000")),
+    (None, None),
+])
+def test_loan_forecast_requires_known_rate(rate, expected):
+    points = debt_payoff_curve([{
+        "id": 1, "kind": "loan", "balance": Decimal("100000"),
+        "next_payment_date": date(2027, 1, 2), "min_payment": Decimal("5000"),
+        "rate": rate, "status": "active", "principal": Decimal("100000"),
+    }], date(2027, 1, 1), days=1)
+    assert points[1]["loans_actual"] == Decimal("100000")
+    assert points[2]["loans_forecast"] == expected
+
+
+def test_overdue_card_has_no_assumed_payoff():
+    points = debt_payoff_curve([{
+        "id": 1, "kind": "credit_card", "status": "active", "balance": Decimal("3000"),
+        "principal": Decimal("3000"), "next_payment_date": date(2026, 12, 20),
+    }], date(2026, 12, 28), days=1)
+    assert points[1]["cards_actual"] == Decimal("3000")
+    assert points[2]["cards_forecast"] is None
+
+
+def test_loan_schedule_returns_to_day_31_after_february():
+    points = debt_payoff_curve([{
+        "id": 1, "kind": "loan", "status": "active", "balance": Decimal("3000"),
+        "principal": Decimal("3000"), "next_payment_date": date(2027, 1, 31),
+        "payment_day": 31, "min_payment": Decimal("500"), "rate": Decimal("0"),
+    }], date(2027, 1, 10))
+    by_day = {p["date"]: p["loans_forecast"] for p in points}
+    assert by_day["2027-02-28"] == by_day["2027-03-30"] == Decimal("2000")
+    assert by_day["2027-03-31"] == Decimal("1500")
+
+
+def test_payoff_curve_leaves_unknown_history_and_forecasts_as_gaps():
+    today = date(2026, 12, 26)
+    points = debt_payoff_curve([{
+        "id": 1, "kind": "loan", "status": "active", "principal": Decimal("100000"),
+        "balance": Decimal("70000"), "opened_at": date(2026, 1, 1),
+        "next_payment_date": None, "history": [{
+            "id": 4, "pay_date": date(2026, 11, 1), "kind": "payment",
+            "principal_amount": None,
+        }],
+    }], today)
+    by_date = {point["date"]: point for point in points}
+    assert by_date["2026-10-31"]["loans_actual"] is None
+    assert by_date["2026-11-01"]["loans_actual"] is None
+    assert by_date["2026-12-26"]["loans_actual"] == Decimal("70000")
+    assert by_date["2026-12-27"]["loans_forecast"] is None
 
 
 def test_card_adjustment_schema_allows_balance_above_principal():

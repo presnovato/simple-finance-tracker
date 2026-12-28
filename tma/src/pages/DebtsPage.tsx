@@ -1,14 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
-import {
   TKButton,
   TKCard,
   TKEmptyState,
@@ -28,8 +19,7 @@ import {
   getUpcoming,
 } from '../api'
 import { ConfirmSheet } from '../components/ConfirmSheet'
-import { PageLoading } from '../components/PageState'
-import { formatMoney, shiftMonth, todayMonth } from '../format'
+import { formatMoney } from '../format'
 import { haptic } from '../telegram'
 import type {
   Debt,
@@ -43,6 +33,7 @@ import type {
 import { AdjustForm } from './debts/AdjustForm'
 import { ArchiveForm } from './debts/ArchiveForm'
 import { CreditCard } from './debts/CreditCard'
+import { DebtPayoffChart } from './debts/DebtPayoffChart'
 import { CreditForm } from './debts/CreditForm'
 import { DebtActions } from './debts/DebtActions'
 import { HistoryContent } from './debts/HistoryContent'
@@ -55,7 +46,6 @@ import {
   GREEN,
   SHEET_SWITCH_DELAY_MS,
   type CreditScope,
-  type DebtChartPoint,
   type DebtLoadSection,
   type DebtTarget,
   type PersonalScope,
@@ -63,9 +53,7 @@ import {
 import {
   buildUpcomingPayments,
   errorMessage,
-  formatChartAxis,
   formatPercent,
-  monthLabel,
   rejectedMessages,
   targetTitle,
 } from './debts/debtHelpers'
@@ -255,47 +243,12 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
     return totals
   }, { owedToMe: 0, iOwe: 0 }), [openPersonal, closedPersonal])
   const netBalance = personalTotals.owedToMe - personalTotals.iOwe
-  const chartData = useMemo<DebtChartPoint[]>(() => {
-    const actualCurve = summary?.curve ?? []
-    if (actualCurve.length >= 2) {
-      return actualCurve.map((point) => ({
-        ...point,
-        value: Number(point.balance),
-        label: monthLabel(point.month),
-      }))
-    }
-
-    const currentBalance = Number(summary?.total_balance ?? 0) - Number(summary?.card_balance ?? 0)
-    const monthlyPayment = activeCredits.filter((debt) => debt.kind !== 'credit_card').reduce((total, debt) => (
-      total + Math.max(0, Number(debt.next_payment_amount ?? debt.min_payment ?? 0))
-    ), 0)
-    if (!Number.isFinite(currentBalance) || currentBalance <= 0 || monthlyPayment <= 0) return []
-
-    return Array.from({ length: 7 }, (_, index) => {
-      const balance = Math.max(0, currentBalance - monthlyPayment * index)
-      const month = shiftMonth(todayMonth(), index)
-      return {
-        month,
-        balance: String(balance),
-        value: balance,
-        label: monthLabel(month),
-      }
-    })
-  }, [activeCredits, summary])
-  const chartIsProjection = (summary?.curve.length ?? 0) < 2 && chartData.length > 0
+  const activeTotalMismatch = summary !== null && !sectionLoading.credits && !sectionLoading.summary && !sectionErrors.credits &&
+    Math.abs(activeCredits.reduce((total, debt) => total + Number(debt.balance), 0) - Number(summary.total_balance)) >= 0.01
   const upcomingPayments = useMemo(
     () => buildUpcomingPayments(activeCredits, [], effectiveToday || undefined),
     [activeCredits, effectiveToday],
   )
-  const hasAnyLoadedData = Boolean(summary)
-    || activeCredits.length > 0
-    || closedCredits.length > 0
-    || archivedCredits.length > 0
-    || openPersonal.length > 0
-    || closedPersonal.length > 0
-    || archivedPersonal.length > 0
-  const initialLoading = loading && !hasAnyLoadedData
-
   const refresh = useCallback(() => {
     haptic('medium')
     void load()
@@ -340,10 +293,6 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
           Часть данных не загрузилась
         </TKNoticeBar>
       )}
-      {initialLoading ? (
-        <PageLoading label="Собираю долги" />
-      ) : (
-        <>
           <section className="debt-section" aria-label="Кредиты">
             <TKSegmented
               full
@@ -357,41 +306,18 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
               onChange={(value) => setCreditScope(value as CreditScope)}
             />
 
+            {creditScope === 'active' && <DebtPayoffChart summary={summary} loading={sectionLoading.summary} error={sectionErrors.summary} today={effectiveToday} />}
+            {creditScope === 'active' && activeTotalMismatch && (
+              <TKNoticeBar tone="orange">Сумма активных записей не совпадает со сводкой. Проверь список кредитов; долги не изменены.</TKNoticeBar>
+            )}
+            {sectionErrors.summary && <TKNoticeBar tone="red">Не удалось загрузить сводку: {sectionErrors.summary}</TKNoticeBar>}
             {sectionErrors.credits && <TKNoticeBar tone="red">Не удалось загрузить часть кредитов: {sectionErrors.credits}</TKNoticeBar>}
             {sectionLoading.credits ? (
               <div className="debt-inline-loading"><TKSpinner label="Загружаю кредиты" /></div>
             ) : (
               <>
-                {creditScope === 'active' && sectionLoading.summary && (
-                  <div className="debt-inline-loading"><TKSpinner label="Загружаю сводку" /></div>
-                )}
-                {sectionErrors.summary && <TKNoticeBar tone="red">Не удалось загрузить сводку: {sectionErrors.summary}</TKNoticeBar>}
                 {creditScope === 'active' && summary && activeCredits.length > 0 && (
                   <TKCard className="debt-total-card">
-                    {creditScope === 'active' && chartData.length > 0 && (
-                      <div className="debt-total-chart">
-                        <div className="card-heading">
-                          <div>
-                            <span className="eyebrow">{chartIsProjection ? 'Проекция' : 'Динамика'}</span>
-                            <h3>{chartIsProjection ? 'Снижение при текущих платежах' : 'Снижение общего долга'}</h3>
-                          </div>
-                        </div>
-                        <div className="debt-chart" aria-label="График снижения долга">
-                          <ResponsiveContainer width="100%" height="100%">
-                            <LineChart data={chartData} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
-                              <CartesianGrid vertical={false} stroke="#242834" strokeDasharray="3 6" />
-                              <XAxis dataKey="label" tick={{ fill: '#777e90', fontSize: 10 }} axisLine={false} tickLine={false} />
-                              <YAxis tick={{ fill: '#777e90', fontSize: 10 }} tickFormatter={formatChartAxis} axisLine={false} tickLine={false} width={70} />
-                              <Tooltip
-                                contentStyle={{ background: '#171a22', border: '1px solid #2d3240', borderRadius: 12 }}
-                                formatter={(value) => [formatMoney(Number(value)), 'Остаток']}
-                              />
-                              <Line type="monotone" dataKey="value" stroke={GREEN} strokeWidth={3} dot={{ r: 3 }} activeDot={{ r: 5 }} />
-                            </LineChart>
-                          </ResponsiveContainer>
-                        </div>
-                      </div>
-                    )}
                     <div className="debt-total-copy">
                       <div>
                         <strong>{formatMoney(summary.total_balance)}</strong>
@@ -510,9 +436,6 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
               />
             )}
           </section>
-        </>
-      )}
-
       <TKSheet open={creating || Boolean(editingCredit)} onClose={() => { setCreating(false); setEditingCredit(null) }} title={editingCredit ? 'Редактировать кредит' : 'Новый кредит'}>
         <CreditForm debt={editingCredit ?? undefined} onSaved={() => { setCreating(false); setEditingCredit(null); refresh() }} />
       </TKSheet>

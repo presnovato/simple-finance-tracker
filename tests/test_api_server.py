@@ -162,26 +162,14 @@ async def test_debts_summary_serializes_decimal_values(monkeypatch):
         return [
             {
                 "id": 1, "creditor": "Сбер", "principal": Decimal("100000"),
-                "balance": Decimal("70000"), "status": "active",
+                "balance": Decimal("70000"), "status": "active", "kind": "loan",
+                "opened_at": date(2026, 1, 1),
             }
         ]
 
-    async def payments():
-        return [
-            {
-                "pay_date": date(2026, 6, 1),
-                "amount": Decimal("15000"),
-                "principal_amount": Decimal("10000"),
-            },
-            {
-                "pay_date": date(2026, 7, 1),
-                "amount": Decimal("25000"),
-                "principal_amount": Decimal("20000"),
-            },
-        ]
-
     monkeypatch.setattr("finance_bot.database.queries.list_debts", debt_rows)
-    monkeypatch.setattr("finance_bot.database.queries.list_debt_payments", payments)
+    monkeypatch.setattr("finance_bot.database.queries.debt_history", _empty_debt_history)
+    monkeypatch.setattr("finance_bot.api.routes.debts.effective_today", lambda: date(2026, 7, 21))
     client = TestClient(TestServer(create_app(AllowAuthenticator())))
     await client.start_server()
     try:
@@ -192,9 +180,11 @@ async def test_debts_summary_serializes_decimal_values(monkeypatch):
         assert payload["total_balance"] == "70000.00"
         assert payload["total_paid"] == "30000.00"
         assert payload["progress"] == "30.00"
-        assert payload["curve"][-1] == {
-            "month": "2026-07", "balance": "70000.00"
-        }
+        assert len(payload["curve"]) == 181
+        today = next(point for point in payload["curve"] if point["date"] == "2026-07-21")
+        assert today["loans_actual"] == "70000.00"
+        assert today["cards_actual"] is None
+        assert today["loans_forecast"] is None
     finally:
         await client.close()
 
@@ -203,14 +193,12 @@ async def test_debts_summary_uses_current_body_balance_for_progress(monkeypatch)
     async def debt_rows(_status=None):
         return [{
             "id": 1, "creditor": "Сбер", "principal": Decimal("100000"),
-            "balance": Decimal("80000"), "status": "active",
+            "balance": Decimal("80000"), "status": "active", "kind": "loan",
+            "opened_at": date(2026, 1, 1),
         }]
 
-    async def payments():
-        return [{"pay_date": date(2026, 9, 1), "amount": Decimal("5000")}]
-
     monkeypatch.setattr("finance_bot.database.queries.list_debts", debt_rows)
-    monkeypatch.setattr("finance_bot.database.queries.list_debt_payments", payments)
+    monkeypatch.setattr("finance_bot.database.queries.debt_history", _empty_debt_history)
     client = TestClient(TestServer(create_app(AllowAuthenticator())))
     await client.start_server()
     try:
@@ -220,6 +208,41 @@ async def test_debts_summary_uses_current_body_balance_for_progress(monkeypatch)
         assert payload["total_balance"] == "80000.00"
         assert payload["total_paid"] == "20000.00"
         assert payload["progress"] == "20.00"
+    finally:
+        await client.close()
+
+
+async def _empty_debt_history(_debt_id):
+    return []
+
+
+async def test_debts_summary_excludes_closed_records_from_active_totals(monkeypatch):
+    async def debt_rows(_status=None):
+        return [
+            {"id": 1, "principal": Decimal("72000"), "balance": Decimal("72000"), "status": "active", "kind": "loan"},
+            {"id": 2, "principal": Decimal("48000"), "balance": Decimal("48000"), "status": "active", "kind": "credit_card"},
+            {"id": 3, "principal": Decimal("15000"), "balance": Decimal("15000"), "status": "closed", "kind": "loan"},
+        ]
+
+    async def history(_id):
+        return []
+
+    monkeypatch.setattr("finance_bot.database.queries.list_debts", debt_rows)
+    monkeypatch.setattr("finance_bot.database.queries.debt_history", history)
+    monkeypatch.setattr("finance_bot.api.routes.debts.effective_today", lambda: date(2026, 12, 26))
+    client = TestClient(TestServer(create_app(AllowAuthenticator())))
+    await client.start_server()
+    try:
+        response = await client.get("/api/debts/summary")
+        payload = await response.json()
+        assert payload["total_balance"] == "120000.00"
+        assert payload["card_balance"] == "48000.00"
+        assert payload["active_count"] == 2
+        assert payload["closed_count"] == 1
+        today = next(point for point in payload["curve"] if point["date"] == "2026-12-26")
+        assert today["loans_actual"] == "72000.00"
+        assert today["cards_actual"] == "48000.00"
+        assert today["loans_forecast"] is None
     finally:
         await client.close()
 

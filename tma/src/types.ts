@@ -217,7 +217,13 @@ export interface DebtSummary {
   progress: string
   active_count: number
   closed_count: number
-  curve: Array<{ month: string; balance: string }>
+  curve: Array<{
+    date: string
+    loans_actual: string | null
+    cards_actual: string | null
+    loans_forecast: string | null
+    cards_forecast: string | null
+  }>
 }
 
 export type PersonalDebtDirection = 'owed_to_me' | 'i_owe'
