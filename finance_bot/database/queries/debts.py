@@ -4,10 +4,10 @@
 изменений.
 """
 
-from calendar import monthrange
 from datetime import date
 from decimal import ROUND_CEILING, Decimal
 
+from finance_bot.core.debts import add_months
 from finance_bot.core.debts import estimate_principal as estimate_debt_principal
 from finance_bot.database.connection import get_pool
 
@@ -25,15 +25,6 @@ def _with_card_minimum(debt: dict | None) -> dict | None:
     return debt
 
 
-def _advance_month(value: date, payment_day: int | None = None) -> date:
-    """Сдвигает ежемесячную дату, не ломаясь на коротких месяцах."""
-    month_index = value.year * 12 + value.month
-    year, month_zero = divmod(month_index, 12)
-    month = month_zero + 1
-    day = payment_day or value.day
-    return date(year, month, min(day, monthrange(year, month)[1]))
-
-
 def _next_payment_after(
     debt: dict, payment_type: str, pay_date: date,
 ) -> date | None:
@@ -42,9 +33,9 @@ def _next_payment_after(
         return scheduled
     if payment_type == "early":
         if pay_date < scheduled:
-            return _advance_month(scheduled, debt.get("payment_day"))
+            return add_months(scheduled, payment_day=debt.get("payment_day"))
         return scheduled
-    return _advance_month(scheduled, debt.get("payment_day"))
+    return add_months(scheduled, payment_day=debt.get("payment_day"))
 
 
 class DebtPaymentError(ValueError):

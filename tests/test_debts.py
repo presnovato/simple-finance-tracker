@@ -121,6 +121,26 @@ def test_payoff_curve_keeps_categories_separate_and_card_payoff_full():
     assert by_date["2027-01-05"]["loans_forecast"] == Decimal("69291.67")
 
 
+def test_overdue_card_has_no_assumed_payoff():
+    points = debt_payoff_curve([{
+        "id": 1, "kind": "credit_card", "status": "active", "balance": Decimal("3000"),
+        "principal": Decimal("3000"), "next_payment_date": date(2026, 12, 20),
+    }], date(2026, 12, 28), days=1)
+    assert points[1]["cards_actual"] == Decimal("3000")
+    assert points[2]["cards_forecast"] is None
+
+
+def test_loan_schedule_returns_to_day_31_after_february():
+    points = debt_payoff_curve([{
+        "id": 1, "kind": "loan", "status": "active", "balance": Decimal("3000"),
+        "principal": Decimal("3000"), "next_payment_date": date(2027, 1, 31),
+        "payment_day": 31, "min_payment": Decimal("500"), "rate": Decimal("0"),
+    }], date(2027, 1, 10))
+    by_day = {p["date"]: p["loans_forecast"] for p in points}
+    assert by_day["2027-02-28"] == by_day["2027-03-30"] == Decimal("2000")
+    assert by_day["2027-03-31"] == Decimal("1500")
+
+
 def test_payoff_curve_leaves_unknown_history_and_forecasts_as_gaps():
     today = date(2026, 12, 26)
     points = debt_payoff_curve([{

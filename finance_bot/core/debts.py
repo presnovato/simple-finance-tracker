@@ -142,11 +142,11 @@ def parse_debt_intent_response(raw: str, default_date: date) -> dict:
     }
 
 
-def _add_months(value: date, months: int) -> date:
+def add_months(value: date, months: int = 1, *, payment_day: int | None = None) -> date:
     month_index = value.year * 12 + value.month - 1 + months
     year, month_zero = divmod(month_index, 12)
     month = month_zero + 1
-    return date(year, month, min(value.day, monthrange(year, month)[1]))
+    return date(year, month, min(payment_day or value.day, monthrange(year, month)[1]))
 
 
 def forecast_closure_date(
@@ -168,7 +168,7 @@ def forecast_closure_date(
         return None
     months = int((balance / average).to_integral_value(rounding=ROUND_CEILING))
     anchor = max(today, positive[-1][0])
-    return _add_months(anchor, months)
+    return add_months(anchor, months)
 
 
 def repaid_principal(principal: Decimal, balance: Decimal) -> Decimal:
@@ -291,7 +291,7 @@ def debt_payoff_curve(debts: list[dict], today: date, days: int = 90) -> list[di
                     balances = {}
                     break
                 while scheduled <= today:
-                    scheduled = _add_months(scheduled, 1)
+                    scheduled = add_months(scheduled, payment_day=debt.get("payment_day") or debt["next_payment_date"].day)
                 next_dates[debt["id"]] = scheduled
             if not balances:
                 continue
@@ -301,17 +301,17 @@ def debt_payoff_curve(debts: list[dict], today: date, days: int = 90) -> list[di
                     scheduled = next_dates[debt["id"]]
                     if day == scheduled and balances[debt["id"]] > 0:
                         amount = debt.get("next_payment_amount") or debt["min_payment"]
-                        interest = (balances[debt["id"]] * (debt.get("rate") or ZERO) / Decimal("1200")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                        balances[debt["id"]] = max(ZERO, balances[debt["id"]] - max(ZERO, amount - interest))
-                        next_dates[debt["id"]] = _add_months(scheduled, 1)
+                        balance = balances[debt["id"]]
+                        balances[debt["id"]] -= estimate_principal(amount, balance, debt.get("rate"))
+                        next_dates[debt["id"]] = add_months(scheduled, payment_day=debt.get("payment_day") or debt["next_payment_date"].day)
                 points[day][forecast_key] = sum(balances.values(), ZERO)
         else:
-            if any(debt.get("next_payment_date") is None for debt in rows):
+            if any((debt.get("next_payment_date") or date.min) < today and debt["balance"] > 0 for debt in rows):
                 continue
             for offset in range(1, days + 1):
                 day = today + timedelta(days=offset)
                 points[day][forecast_key] = sum(
-                    (ZERO if debt["next_payment_date"] <= day else debt["balance"] for debt in rows),
+                    (ZERO if not debt["balance"] or debt["next_payment_date"] <= day else debt["balance"] for debt in rows),
                     ZERO,
                 )
     return list(points.values())

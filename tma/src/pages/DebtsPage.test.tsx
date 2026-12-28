@@ -16,6 +16,9 @@ const summary: DebtSummary = {
   curve: [{
     date: '2026-12-26', loans_actual: '72000.00', cards_actual: '48000.00',
     loans_forecast: null, cards_forecast: null,
+  }, {
+    date: '2026-12-27', loans_actual: null, cards_actual: null,
+    loans_forecast: '72000.00', cards_forecast: '48000.00',
   }],
 }
 
@@ -31,4 +34,12 @@ it('shows distinct accessible fact and forecast labels for loans and cards', () 
 it('keeps the chart in loading and empty states', () => {
   expect(renderToStaticMarkup(<DebtPayoffChart summary={null} loading={true} error={undefined} today="" />)).toContain('Загружаю график погашения')
   expect(renderToStaticMarkup(<DebtPayoffChart summary={{ ...summary, active_count: 0, curve: [] }} loading={false} error={undefined} today="" />)).toContain('Нет активных кредитов и кредитных карт.')
+})
+
+it('shows only the available card fact when the schedule and loan are absent', () => {
+  const card = { ...summary, curve: [{ ...summary.curve[0], loans_actual: null }] }
+  const html = renderToStaticMarkup(<DebtPayoffChart summary={card} loading={false} error={undefined} today="2026-12-26" />)
+  expect(html).toContain('Кредитки · факт')
+  expect(html).not.toContain('Кредиты ·')
+  expect(html).not.toContain('Кредитки · прогноз')
 })
