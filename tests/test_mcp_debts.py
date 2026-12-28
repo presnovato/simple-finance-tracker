@@ -67,7 +67,7 @@ WRITE_NAMES = [
 ]
 DEBT_PATCH_FIELDS = {
     "creditor", "loan_name", "contract_ref", "principal", "rate",
-    "min_payment", "next_payment_amount", "opened_at", "next_payment_date",
+    "min_payment", "minimum_payment_percent", "next_payment_amount", "opened_at", "next_payment_date",
     "priority", "due_date", "maturity_date", "status",
 }
 
@@ -969,6 +969,7 @@ async def test_adjust_credit_card_matches_statement_with_one_adjustment(
 ):
     await _set_anchor()
     card = await _card("Альфа", "альфа", "1000.00")
+    await queries.patch_debt(card["id"], {"minimum_payment_percent": Decimal("5")})
     async with _client() as client:
         before_snapshot = await _ok(client, "finance_get_snapshot")
         arguments = {
@@ -986,6 +987,7 @@ async def test_adjust_credit_card_matches_statement_with_one_adjustment(
         assert preview["adjusted"] is False
         assert preview["before"]["balance"] == "1000.00"
         assert preview["after"]["balance"] == "2500.50"
+        assert preview["after"]["next_payment_amount"] == "126.00"
         assert preview["before"]["status"] == "active"
         assert preview["after"]["status"] == "active"
         assert preview["difference"] == "1500.50"
@@ -997,6 +999,7 @@ async def test_adjust_credit_card_matches_statement_with_one_adjustment(
         adjusted = await _ok(client, "finance_adjust_debt_balance", arguments)
         assert adjusted["adjusted"] is True
         assert adjusted["debt"]["balance"] == "2500.50"
+        assert adjusted["debt"]["next_payment_amount"] == "126.00"
         assert adjusted["debt"]["status"] == "active"
         assert adjusted["difference"] == "1500.50"
         assert await _operations() == []

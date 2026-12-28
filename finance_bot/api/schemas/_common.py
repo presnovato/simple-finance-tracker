@@ -104,8 +104,8 @@ def _rate(value: object) -> Decimal | None:
 
 def _percentage(value: object) -> Decimal | None:
     result = _rate(value)
-    if result is not None and result > 100:
-        raise ValidationError("minimum_payment_percent должен быть от 0 до 100")
+    if result is not None and not 0 < result <= 100:
+        raise ValidationError("Укажи процент от 0,01 до 100")
     return result
 
 

@@ -303,10 +303,13 @@ async def test_credit_card_minimum_is_dynamic_and_reused_by_upcoming(sqlite_data
     bundle = await upcoming_service.get_upcoming_bundle(date(2026, 12, 28))
     assert next(item["amount"] for item in bundle["items"] if item["kind"] == "debt") == Decimal("618.00")
 
-    await queries.adjust_debt_balance(
+    for archived in (True, False):
+        result = await queries.set_debt_archived(card["id"], archived)
+        assert result["next_payment_amount"] == Decimal("618.00")
+    adjusted = await queries.adjust_debt_balance(
         card["id"], Decimal("1000.00"), date(2026, 12, 28), "exact amount"
     )
-    assert (await queries.get_debt(card["id"]))["next_payment_amount"] == Decimal("50.00")
+    assert adjusted["next_payment_amount"] == Decimal("50.00")
     await queries.adjust_debt_balance(
         card["id"], Decimal("4000.00"), date(2026, 12, 28), "test update"
     )

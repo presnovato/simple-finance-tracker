@@ -24,6 +24,7 @@ def _with_card_minimum(debt: dict | None) -> dict | None:
         ).quantize(Decimal("1"), rounding=ROUND_CEILING).quantize(Decimal("0.01"))
     return debt
 
+
 def _advance_month(value: date, payment_day: int | None = None) -> date:
     """Сдвигает ежемесячную дату, не ломаясь на коротких месяцах."""
     month_index = value.year * 12 + value.month
@@ -101,7 +102,7 @@ async def set_debt_archived(debt_id: int, archived: bool) -> dict | None:
         "UPDATE debts SET archived = ? WHERE id = ? RETURNING *",
         int(archived), debt_id,
     )
-    return _row(row) if row else None
+    return _with_card_minimum(_row(row)) if row else None
 
 
 async def delete_debt(debt_id: int) -> bool:
@@ -581,4 +582,4 @@ async def adjust_debt_balance(
             )
             if row is None:
                 raise RuntimeError("SQLite не вернул обновлённый кредит")
-            return _row(row)
+            return _with_card_minimum(_row(row))

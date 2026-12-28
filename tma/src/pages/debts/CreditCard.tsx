@@ -37,6 +37,9 @@ export function CreditCard({
               <span>{formatDay(debt.next_payment_date)} · {debt.next_payment_amount ? formatMoney(debt.next_payment_amount) : 'Сумма не указана'}</span>
             </span>
           )}
+          {debt.minimum_payment_percent != null
+            ? <span>Минимум — {formatPercent(debt.minimum_payment_percent)}% от долга</span>
+            : debt.next_payment_amount != null && <span>Минимум указан вручную</span>}
           {!debt.next_payment_date && debt.next_payment_amount && (
             <span>Минимальный платёж: {formatMoney(debt.next_payment_amount)}</span>
           )}

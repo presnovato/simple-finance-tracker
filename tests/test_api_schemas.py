@@ -238,6 +238,9 @@ def test_credit_card_terms_validate_percentage_and_keep_manual_fallback():
             "kind": "credit_card", "creditor": "Bank", "card_tag": "bank",
             "principal": "100", "minimum_payment_percent": "NaN",
         })
+    for invalid in ("0", "0.004", "-1"):
+        with pytest.raises(ValidationError):
+            debt_patch({"minimum_payment_percent": invalid}, {"kind": "credit_card"})
     with pytest.raises(ValidationError):
         debt_patch({"minimum_payment_percent": "5"}, {"kind": "loan"})
 

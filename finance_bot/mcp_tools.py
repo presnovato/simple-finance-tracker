@@ -454,6 +454,10 @@ _DEBT_PATCH_PROPERTIES = {
         "type": ["string", "null"],
         "description": "Annual interest rate as a string, e.g. \"12.50\", or null.",
     },
+    "minimum_payment_percent": {
+        "type": ["string", "null"],
+        "description": "Credit cards only. Percent of current debt (0.01 to 100), rounded up to whole rubles. Null restores the manual minimum.",
+    },
     "min_payment": {
         "type": ["string", "null"],
         "description": "Minimum payment as a money string, or null.",
@@ -953,6 +957,7 @@ WRITE_TOOLS = [
                     "type": ["string", "null"],
                     "description": "Annual interest rate as a string, or null.",
                 },
+                "minimum_payment_percent": _DEBT_PATCH_PROPERTIES["minimum_payment_percent"],
                 "min_payment": {
                     "type": ["string", "null"],
                     "description": "Minimum payment as a money string, or null.",
