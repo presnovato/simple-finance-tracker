@@ -36,8 +36,8 @@ async def _legacy_database(path, *, ambiguous=False):
           (3, '2026-12-03', 'перевод', 70000, 'BTC transfer unrelated', 'out', 'manual');
         INSERT INTO crypto_holdings VALUES (1, 'BTC', '0.7', '2026-12-03');
         INSERT INTO crypto_transactions VALUES
-          (10, 'BTC', '1', 10000, '2026-12-01', 1, 'purchase'),
-          (11, 'BTC', '-0.3', 3000, '2026-12-02', 2, 'sale');
+          (10, 'BTC', '1', 1000000, '2026-12-01', 1, 'purchase'),
+          (11, 'BTC', '-0.3', 300000, '2026-12-02', 2, 'sale');
         INSERT INTO settings (key, value) VALUES
           ('crypto_overview_visible', '0'), ('other_setting', 'keep');
         INSERT INTO balance_snapshots (snapshot_date, amount)
@@ -112,6 +112,59 @@ async def test_remove_crypto_migration_preserves_unlinked_data_and_backup(tmp_pa
         assert backup.execute("SELECT COUNT(*) FROM operations").fetchone() == (3,)
 
 
+async def test_wrong_database_does_not_drop_unrelated_crypto_table(tmp_path):
+    async with aiosqlite.connect(tmp_path / "other.db") as conn:
+        await conn.execute("CREATE TABLE crypto_holdings (name TEXT)")
+        await conn.execute("INSERT INTO crypto_holdings VALUES ('unrelated')")
+        await conn.commit()
+        await conn.executescript(BASE_SCHEMA)
+        with pytest.raises(RuntimeError, match="Unexpected crypto"):
+            await _run_migrations(conn)
+        assert await conn.execute_fetchall("SELECT * FROM crypto_holdings") == [("unrelated",)]
+
+
+async def test_deleted_trade_cleanup_and_snapshot_restore(tmp_path):
+    path = tmp_path / "legacy.db"
+    conn = await _legacy_database(path)
+    try:
+        await conn.execute("UPDATE crypto_holdings SET quantity='0.8'")
+        await conn.execute("""
+            INSERT INTO operations (id, op_date, type, amount, transfer_direction, source, deleted_at)
+            VALUES (4, '2026-12-03', 'перевод', 500, 'out', 'tma-крипта', '2026-12-04')
+        """)
+        await conn.commit()
+        await _run_migrations(conn, path, had_data=True)
+        await _run_migrations(conn, path, had_data=True)
+        assert await conn.execute_fetchall("SELECT id FROM operations") == [(3,)]
+    finally:
+        await conn.close()
+    snapshot, = (tmp_path / "backups").glob("pre-migration-v17-*.db")
+    with sqlite3.connect(snapshot) as backup, sqlite3.connect(tmp_path / "restored.db") as restored:
+        backup.backup(restored)
+        assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert restored.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert restored.execute("SELECT quantity FROM crypto_holdings").fetchone() == ("0.8",)
+        assert restored.execute("SELECT id FROM operations ORDER BY id").fetchall() == [(1,), (2,), (3,), (4,)]
+
+
+@pytest.mark.parametrize("change", [
+    "UPDATE crypto_transactions SET operation_id=3 WHERE id=10",
+    "UPDATE operations SET amount=123 WHERE id=1",
+    "UPDATE operations SET transfer_direction='in' WHERE id=1",
+    "DELETE FROM crypto_transactions WHERE id=10",
+])
+async def test_inconsistent_ruble_links_stop_cleanup(tmp_path, change):
+    conn = await _legacy_database(tmp_path / "legacy.db")
+    try:
+        await conn.execute(change)
+        await conn.commit()
+        with pytest.raises(RuntimeError, match="Ambiguous crypto"):
+            await _run_migrations(conn)
+        assert await conn.execute_fetchall("SELECT count(*) FROM operations") == [(3,)]
+    finally:
+        await conn.close()
+
+
 @pytest.mark.parametrize("ambiguous", ["duplicate", "other_reference"])
 async def test_remove_crypto_migration_aborts_ambiguous_links(tmp_path, ambiguous):
     path = tmp_path / f"{ambiguous}.db"
@@ -124,7 +177,7 @@ async def test_remove_crypto_migration_aborts_ambiguous_links(tmp_path, ambiguou
         ) == [(1,), (2,), (3,)]
         assert await conn.execute_fetchall(
             "SELECT id FROM crypto_transactions ORDER BY id"
-        ) == [(10,), (11,), (12,)] if ambiguous == "duplicate" else [(10,), (11,)]
+        ) == ([(10,), (11,), (12,)] if ambiguous == "duplicate" else [(10,), (11,)])
         assert await conn.execute_fetchall(
             "SELECT version FROM schema_migrations WHERE version = 17"
         ) == []
