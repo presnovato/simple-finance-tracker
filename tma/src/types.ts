@@ -381,7 +381,7 @@ export interface CategoryComparison {
 }
 
 export interface CategoryComparisonResponse {
-  month: string | null
+  month: string
   period_start: string
   period_end: string
   previous_start: string

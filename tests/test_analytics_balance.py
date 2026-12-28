@@ -135,67 +135,6 @@ async def test_balance_history_endpoint_rejects_long_period():
         await client.close()
 
 
-async def test_category_comparison_range_endpoint(monkeypatch):
-    calls = []
-
-    async def categories(start, end):
-        calls.append((start, end))
-        if start == date(2026, 9, 1):
-            return [
-                {"category": "Еда дома", "total": Decimal("1000")},
-                {"category": "Досуг", "total": Decimal("500")},
-            ]
-        return [{"category": "Еда дома", "total": Decimal("400")}]
-
-    monkeypatch.setattr("finance_bot.database.queries.expenses_by_category", categories)
-    client = TestClient(TestServer(create_app(AllowAuthenticator())))
-    await client.start_server()
-    try:
-        response = await client.get(
-            "/api/analytics/categories?date_from=2026-09-01&date_to=2026-09-12"
-        )
-        assert response.status == 200
-        payload = await response.json()
-        assert payload["month"] is None
-        assert payload["period_start"] == "2026-09-01"
-        assert payload["period_end"] == "2026-09-12"
-        assert payload["previous_start"] == "2026-08-20"
-        assert payload["previous_end"] == "2026-08-31"
-        assert calls == [
-            (date(2026, 9, 1), date(2026, 9, 12)),
-            (date(2026, 8, 20), date(2026, 8, 31)),
-        ]
-        by_name = {item["category"]: item for item in payload["categories"]}
-        assert by_name["Еда дома"]["current"] == "1000.00"
-        assert by_name["Еда дома"]["previous"] == "400.00"
-        response = await client.get(
-            "/api/analytics/categories?date_from=2026-08-30&date_to=2026-09-03"
-        )
-        payload = await response.json()
-        assert payload["month"] is None
-        assert payload["period_start"] == "2026-08-30"
-        assert payload["period_end"] == "2026-09-03"
-    finally:
-        await client.close()
-
-
-async def test_category_comparison_range_validation():
-    client = TestClient(TestServer(create_app(AllowAuthenticator())))
-    await client.start_server()
-    try:
-        for query in (
-            "date_from=2026-09-01",
-            "date_to=2026-09-12",
-            "date_from=2026-09-12&date_to=2026-09-01",
-            "date_from=2026-13-01&date_to=2026-13-02",
-            "date_from=2000-01-01&date_to=2026-01-01",
-        ):
-            response = await client.get(f"/api/analytics/categories?{query}")
-            assert response.status == 400, query
-    finally:
-        await client.close()
-
-
 async def test_category_comparison_endpoint(monkeypatch):
     async def categories(start, end):
         if start == date(2026, 9, 1):

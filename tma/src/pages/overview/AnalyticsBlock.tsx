@@ -21,11 +21,9 @@ import type {
 } from '../../types'
 import {
   categoryHistoryPreset,
-  comparisonPeriodKey,
-  comparisonPeriodQuery,
+  comparisonMonth,
   formatDayLabel,
   todayIsoDate,
-  type ComparisonPeriodMode,
 } from './overviewHelpers'
 
 const HISTORY_DAYS = 90
@@ -63,9 +61,7 @@ function initialOpen(): boolean {
 interface Props {
   refreshToken: number
   month: string
-  periodMode: ComparisonPeriodMode
-  periodStart: string
-  periodEnd: string
+  periodMode: 'anchor' | 'month'
   selectedCategory: string | null
   onOpenHistory: (preset: HistoryPreset) => void
 }
@@ -74,8 +70,6 @@ export function AnalyticsBlock({
   refreshToken,
   month,
   periodMode,
-  periodStart,
-  periodEnd,
   selectedCategory,
   onOpenHistory,
 }: Props) {
@@ -85,7 +79,7 @@ export function AnalyticsBlock({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const requests = useRef(createLatestRequest())
-  const periodKey = comparisonPeriodKey(periodMode, month, periodStart, periodEnd)
+  const compareMonth = comparisonMonth(periodMode, month)
 
   useEffect(() => {
     if (!open) return
@@ -97,7 +91,7 @@ export function AnalyticsBlock({
     const to = todayIsoDate()
     const from = shiftDays(to, -(HISTORY_DAYS - 1))
     Promise.all([
-      getCategoryComparison(comparisonPeriodQuery(periodMode, month, periodStart, periodEnd)),
+      compareMonth ? getCategoryComparison(compareMonth) : null,
       getBalanceHistory(from, to),
     ])
       .then(([nextComparison, nextCash]) => {
@@ -112,10 +106,7 @@ export function AnalyticsBlock({
         if (requests.current.isCurrent(token)) setLoading(false)
       })
     return () => { requests.current.invalidate() }
-    // periodKey captures every period input; the raw fields are read from the
-    // closure only when the period actually changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, periodKey, refreshToken])
+  }, [open, compareMonth, refreshToken])
 
   const categories = comparison?.categories ?? []
   const cashSeries = cash ? buildCashSeries(cash.date_from, cash.date_to, cash.items) : []
@@ -131,7 +122,7 @@ export function AnalyticsBlock({
       >
         <span className="category-disclosure-copy">
           <span className="eyebrow">Аналитика</span>
-          <span className="category-disclosure-title">Сравнение и деньги на руках</span>
+          <span className="category-disclosure-title">{compareMonth ? 'Сравнение и деньги на руках' : 'Деньги на руках'}</span>
         </span>
         <span className="category-disclosure-summary">
           <TKIcon
@@ -147,101 +138,100 @@ export function AnalyticsBlock({
         <div className="analytics-content">
           {loading && <TKSpinner label="Считаю аналитику" />}
           {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
-          {!loading && !error && comparison && (
-            <>
-              <section className="analytics-section">
-                <div className="analytics-section-heading">
-                  <h3>Расходы по категориям к прошлому периоду</h3>
-                  <p className="analytics-hint">
-                    {formatDay(comparison.period_start)} — {formatDay(comparison.period_end)}
-                    {' · '}сравнение с {formatDay(comparison.previous_start)} — {formatDay(comparison.previous_end)}
-                  </p>
-                </div>
-                {categories.length === 0 && (
-                  <p className="category-breakdown-empty">В выбранном периоде расходов нет.</p>
-                )}
-                {categories.map((item) => {
-                  const change = Number(item.change)
-                  const selected = selectedCategory === item.category
-                  return (
-                    <button
-                      type="button"
-                      className={`analytics-row${selected ? ' is-selected' : ''}`}
-                      key={item.category}
-                      aria-current={selected ? 'true' : undefined}
-                      onClick={() => onOpenHistory(categoryHistoryPreset(
-                        item.category,
-                        comparison.period_start,
-                        comparison.period_end,
-                      ))}
-                    >
-                      <span className="analytics-row-label">{item.category}</span>
-                      <span className="analytics-row-values">
-                        <strong>{formatMoney(item.current)}</strong>
-                        <span>было {formatMoney(item.previous)}</span>
-                      </span>
-                      <span className={`analytics-row-change ${change > 0 ? 'negative' : change < 0 ? 'positive' : ''}`}>
-                        {item.appeared
-                          ? 'появилась'
-                          : `${change > 0 ? '+' : ''}${formatMoney(item.change)}${item.percent !== null ? ` · ${item.percent}%` : ''}`}
-                      </span>
-                    </button>
-                  )
-                })}
-              </section>
-
-              <section className="analytics-section">
-                <h3>Деньги на руках</h3>
+          {!loading && !error && compareMonth && comparison?.month === compareMonth && (
+            <section className="analytics-section">
+              <div className="analytics-section-heading">
+                <h3>Расходы по категориям к прошлому периоду</h3>
                 <p className="analytics-hint">
-                  Только счета и наличные; долги не входят. Разрывы — дни без снимка.
+                  {formatDay(comparison.period_start)} — {formatDay(comparison.period_end)}
+                  {' · '}сравнение с {formatDay(comparison.previous_start)} — {formatDay(comparison.previous_end)}
                 </p>
-                {hasCash ? (
-                  <div
-                    className="analytics-chart"
-                    role="img"
-                    aria-label="Деньги на руках за последние 90 дней"
+              </div>
+              {categories.length === 0 && (
+                <p className="category-breakdown-empty">В выбранном периоде расходов нет.</p>
+              )}
+              {categories.map((item) => {
+                const change = Number(item.change)
+                const selected = selectedCategory === item.category
+                return (
+                  <button
+                    type="button"
+                    className={`analytics-row${selected ? ' is-selected' : ''}`}
+                    key={item.category}
+                    aria-current={selected ? 'true' : undefined}
+                    onClick={() => onOpenHistory(categoryHistoryPreset(
+                      item.category,
+                      comparison.period_start,
+                      comparison.period_end,
+                    ))}
                   >
-                    <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={cashSeries} margin={{ top: 12, right: 10, left: 0, bottom: 0 }}>
-                        <CartesianGrid vertical={false} stroke="#242834" strokeDasharray="3 6" />
-                        <XAxis
-                          dataKey="date"
-                          tickFormatter={formatPeriodAxisDay}
-                          tick={{ fill: '#777e90', fontSize: 11 }}
-                          axisLine={false}
-                          tickLine={false}
-                          minTickGap={28}
-                        />
-                        <YAxis
-                          tick={{ fill: '#777e90', fontSize: 11 }}
-                          axisLine={false}
-                          tickLine={false}
-                          width={60}
-                        />
-                        <Tooltip
-                          contentStyle={{ background: '#171a22', border: '1px solid #2d3240', borderRadius: 12 }}
-                          labelFormatter={(label) => formatDayLabel(String(label))}
-                          formatter={(value) => [formatMoney(String(value)), 'Деньги на руках']}
-                        />
-                        <Line
-                          type="monotone"
-                          dataKey="amountValue"
-                          stroke={CASH_CHART}
-                          strokeWidth={2}
-                          dot={false}
-                          connectNulls={false}
-                          isAnimationActive={false}
-                        />
-                      </LineChart>
-                    </ResponsiveContainer>
-                  </div>
-                ) : (
-                  <p className="category-breakdown-empty">
-                    История начнёт накапливаться с момента включения функции.
-                  </p>
-                )}
-              </section>
-            </>
+                    <span className="analytics-row-label">{item.category}</span>
+                    <span className="analytics-row-values">
+                      <strong>{formatMoney(item.current)}</strong>
+                      <span>было {formatMoney(item.previous)}</span>
+                    </span>
+                    <span className={`analytics-row-change ${change > 0 ? 'negative' : change < 0 ? 'positive' : ''}`}>
+                      {item.appeared
+                        ? 'появилась'
+                        : `${change > 0 ? '+' : ''}${formatMoney(item.change)}${item.percent !== null ? ` · ${item.percent}%` : ''}`}
+                    </span>
+                  </button>
+                )
+              })}
+            </section>
+          )}
+          {!loading && !error && cash && (
+            <section className="analytics-section">
+              {compareMonth && <h3>Деньги на руках</h3>}
+              <p className="analytics-hint">
+                Только счета и наличные; долги не входят. Разрывы — дни без снимка.
+              </p>
+              {hasCash ? (
+                <div
+                  className="analytics-chart"
+                  role="img"
+                  aria-label="Деньги на руках за последние 90 дней"
+                >
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={cashSeries} margin={{ top: 12, right: 10, left: 0, bottom: 0 }}>
+                      <CartesianGrid vertical={false} stroke="#242834" strokeDasharray="3 6" />
+                      <XAxis
+                        dataKey="date"
+                        tickFormatter={formatPeriodAxisDay}
+                        tick={{ fill: '#777e90', fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                        minTickGap={28}
+                      />
+                      <YAxis
+                        tick={{ fill: '#777e90', fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                        width={60}
+                      />
+                      <Tooltip
+                        contentStyle={{ background: '#171a22', border: '1px solid #2d3240', borderRadius: 12 }}
+                        labelFormatter={(label) => formatDayLabel(String(label))}
+                        formatter={(value) => [formatMoney(String(value)), 'Деньги на руках']}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="amountValue"
+                        stroke={CASH_CHART}
+                        strokeWidth={2}
+                        dot={false}
+                        connectNulls={false}
+                        isAnimationActive={false}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <p className="category-breakdown-empty">
+                  История начнёт накапливаться с момента включения функции.
+                </p>
+              )}
+            </section>
           )}
         </div>
       )}

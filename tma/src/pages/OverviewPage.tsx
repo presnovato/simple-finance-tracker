@@ -296,8 +296,6 @@ export function OverviewPage({
                 refreshToken={summaryRefresh}
                 month={summary.month}
                 periodMode={summary.period_mode}
-                periodStart={summary.period_start}
-                periodEnd={summary.period_end}
                 selectedCategory={selectedCategory}
                 onOpenHistory={openDrilldown}
               />

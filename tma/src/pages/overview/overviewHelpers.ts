@@ -100,26 +100,6 @@ export function isDateInPeriod(date: string, periodStart: string, periodEnd: str
   return date >= periodStart && date <= periodEnd
 }
 
-export type ComparisonPeriodMode = 'anchor' | 'month'
-
-export function comparisonPeriodQuery(
-  mode: ComparisonPeriodMode,
-  month: string,
-  periodStart: string,
-  periodEnd: string,
-): { month: string } | { dateFrom: string; dateTo: string; sinceAnchor: true } {
-  return mode === 'anchor'
-    ? { dateFrom: periodStart, dateTo: periodEnd, sinceAnchor: true }
-    : { month }
-}
-
-export function comparisonPeriodKey(
-  mode: ComparisonPeriodMode,
-  month: string,
-  periodStart: string,
-  periodEnd: string,
-): string {
-  return mode === 'anchor'
-    ? `range:${periodStart}:${periodEnd}`
-    : `month:${month}`
+export function comparisonMonth(mode: 'anchor' | 'month', month: string): string | null {
+  return mode === 'month' ? month : null
 }

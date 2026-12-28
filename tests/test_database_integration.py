@@ -7,7 +7,6 @@ import pytest
 
 from aiohttp.test_utils import make_mocked_request
 
-from finance_bot.api.routes.analytics import category_comparison
 from finance_bot.api.routes.operations import operations
 from finance_bot.services.balance import set_anchor
 from finance_bot.core.balance import movement_totals
@@ -172,8 +171,6 @@ async def test_period_aggregates_start_after_balance_anchor_timestamp(sqlite_dat
     for suffix, expected in [("", "800.00"), ("&since_anchor=true", "300.00")]:
         result = await operations(make_mocked_request("GET", day + suffix))
         assert json.loads(result.text)["totals"]["expense"] == expected
-    comparison = await category_comparison(make_mocked_request("GET", "/?" + period))
-    assert json.loads(comparison.text)["categories"][0]["current"] == "400.00"
 
     assert totals["expense"] == Decimal("400.00")
     assert categories == [{"category": "Еда дома", "total": Decimal("400.00")}]

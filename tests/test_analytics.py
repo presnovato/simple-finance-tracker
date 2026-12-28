@@ -5,7 +5,6 @@ import pytest
 
 from finance_bot.core.analytics import (average_daily, average_daily_expense,
                                          daily_series, parse_month,
-                                         range_comparison_periods,
                                          rolling_chart_bounds)
 
 
@@ -51,29 +50,3 @@ def test_rolling_chart_window_starts_at_anchor_until_it_is_full():
     assert rolling_chart_bounds(date(2026, 7, 1), date(2026, 8, 15)) == (
         date(2026, 7, 16), date(2026, 8, 15)
     )
-
-
-def test_range_comparison_uses_previous_period_of_equal_length():
-    assert range_comparison_periods(
-        date(2026, 9, 1), date(2026, 9, 30)
-    ) == (
-        date(2026, 9, 1), date(2026, 9, 30),
-        date(2026, 8, 2), date(2026, 8, 31),
-    )
-    assert range_comparison_periods(
-        date(2026, 9, 7), date(2026, 9, 10)
-    ) == (
-        date(2026, 9, 7), date(2026, 9, 10),
-        date(2026, 9, 3), date(2026, 9, 6),
-    )
-    assert range_comparison_periods(
-        date(2026, 9, 7), date(2026, 9, 7)
-    ) == (
-        date(2026, 9, 7), date(2026, 9, 7),
-        date(2026, 9, 6), date(2026, 9, 6),
-    )
-
-
-def test_range_comparison_rejects_reversed_period():
-    with pytest.raises(ValueError):
-        range_comparison_periods(date(2026, 9, 10), date(2026, 9, 7))
