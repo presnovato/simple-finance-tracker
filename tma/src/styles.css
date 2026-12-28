@@ -12,6 +12,7 @@
   --purple: #9f8cff;
   --yellow: #ffca6a;
   --red: #ff7f8e;
+  --page-max: 780px;
 }
 
 * { box-sizing: border-box; }
@@ -25,14 +26,22 @@ body {
 }
 button, input, select, textarea { font: inherit; }
 button { color: inherit; }
+:is(button, a, input, select, textarea, summary, [role="button"], [role="tab"], [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
 
 .app-shell { height: 100dvh; min-height: 0; display: flex; flex-direction: column; overflow: hidden; overscroll-behavior-y: contain; }
 .app-content { min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior-y: contain; }
+.app-panel { min-width: 0; }
+.app-panel[hidden] { display: none; }
+.app-panel:focus { outline: none; }
 .page {
-  width: min(100%, 780px);
+  width: min(100%, var(--page-max));
   margin: 0 auto;
   padding: calc(24px + env(safe-area-inset-top)) 16px 24px;
 }
+.app-shell--overview { --page-max: 780px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .page-heading, .panel-title, .day-heading, .category-label, .sheet-header {
   display: flex;
@@ -320,7 +329,7 @@ button { color: inherit; }
 .bottom-tabs button { display: grid; min-height: 44px; min-width: 0; gap: 3px; place-items: center; padding: 6px 3px; border: 0; border-radius: 14px; background: transparent; color: var(--tk-text-2); font-size: clamp(11px, 3vw, 12px); white-space: nowrap; }
 .bottom-tabs .tab-icon { display: block; width: 20px; height: 20px; }
 .bottom-tabs button.active { background: var(--tk-accent-12); color: var(--tk-accent); }
-.add-fab { position: relative; z-index: 1; align-self: flex-end; flex: 0 0 auto; display: grid; width: 50px; height: 50px; margin: 4px max(16px, calc((100vw - 780px) / 2 + env(safe-area-inset-right))) 8px 0; place-items: center; border: 0; border-radius: 50%; background: var(--green); color: #0b0d12; box-shadow: 0 8px 24px rgba(0,0,0,.32); }
+.add-fab { position: relative; z-index: 1; align-self: flex-end; flex: 0 0 auto; display: grid; width: 50px; height: 50px; margin: 4px max(16px, calc((100vw - var(--page-max)) / 2 + env(safe-area-inset-right))) 8px 0; place-items: center; border: 0; border-radius: 50%; background: var(--green); color: #0b0d12; box-shadow: 0 8px 24px rgba(0,0,0,.32); }
 .app-shell:has([aria-modal="true"]) .add-fab { opacity: 0; pointer-events: none; }
 .add-fab svg { width: 25.2px; height: 25.2px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .add-choice-list { display: grid; gap: 10px; padding-bottom: 8px; }
@@ -546,3 +555,71 @@ button { color: inherit; }
 .cash-forecast-income small { color: var(--muted); }
 .cash-forecast-transfer { color: var(--muted); font-size: 11px; }
 .debt-highlight { outline: 2px solid var(--tk-accent, #77e6b6); outline-offset: 3px; border-radius: 20px; transition: outline-color .3s ease; }
+
+/* S31: wide-screen analytics and keyboard-friendly selection */
+.overview-workspace { display: grid; min-width: 0; gap: 18px; }
+.overview-column { display: grid; min-width: 0; gap: 18px; align-content: start; }
+.overview-column > * { min-width: 0; }
+.overview-column :is(.overview-budget-card, .overview-budget-loading, .upcoming-payments-card, .overview-chart-card, .cash-forecast-card, .category-breakdown-card, .analytics-card) { margin-bottom: 0; }
+.analytics-chart { height: 190px; }
+.analytics-section-heading { display: grid; gap: 4px; }
+.analytics-row {
+  width: 100%;
+  padding: 10px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.analytics-row:hover { background: rgba(255,255,255,.025); }
+.analytics-row.is-selected, .category-breakdown-row.is-selected {
+  background: rgba(119,230,182,.07);
+  box-shadow: inset 3px 0 0 var(--green);
+}
+.analytics-row-label { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.35; }
+.category-breakdown-values { align-items: flex-start; }
+.category-breakdown-label { flex: 1; align-items: flex-start; }
+.category-breakdown-swatch { margin-top: 4px; }
+.category-breakdown-values b { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
+.rhythm-day-selectors {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  margin: 4px -4px 0;
+  padding: 2px 4px 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #3c4251 transparent;
+}
+.rhythm-day-selectors::-webkit-scrollbar { height: 6px; }
+.rhythm-day-selectors::-webkit-scrollbar-track { background: transparent; }
+.rhythm-day-selectors::-webkit-scrollbar-thumb { border-radius: 99px; background: #3c4251; }
+.rhythm-day-selectors button {
+  flex: 0 0 auto;
+  min-width: 40px;
+  min-height: 34px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.rhythm-day-selectors button.is-selected { border-color: var(--green); background: rgba(119,230,182,.1); color: var(--tk-text); }
+.rhythm-day-selectors button:disabled { opacity: .35; cursor: default; }
+.rhythm-day-selectors button:focus-visible { outline-offset: 1px; }
+
+@media (min-width: 1100px) {
+  .app-shell--overview { --page-max: 1360px; }
+  .overview-page { padding-right: 24px; padding-left: 24px; }
+  .overview-page .summary-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .overview-page .metric-value { font-size: clamp(20px, 2.2vw, 26px); }
+  .overview-workspace { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+  .overview-page .bar-chart { height: clamp(240px, 21vw, 300px); }
+  .overview-page .analytics-chart { height: 260px; }
+  .overview-page .cash-forecast-chart { height: 260px; }
+  .overview-page .budget-daily-chart { height: 190px; }
+}

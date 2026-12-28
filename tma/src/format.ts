@@ -27,12 +27,13 @@ export function formatShortDay(value: string): string {
   )
 }
 
-const PERIOD_AXIS_DAYS = new Set([1, 6, 11, 16, 21, 26])
-
 export function formatPeriodAxisDay(value: string | number): string {
   const dateValue = String(value)
-  const day = Number(dateValue.slice(-2))
-  return PERIOD_AXIS_DAYS.has(day) ? formatShortDay(dateValue) : ''
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue)) return dateValue
+  return new Intl.DateTimeFormat('ru-RU', {
+    day: 'numeric',
+    month: 'short',
+  }).format(new Date(`${dateValue}T12:00:00`)).replace('.', '')
 }
 
 export function monthTitle(value: string): string {

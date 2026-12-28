@@ -1,4 +1,4 @@
-"""Аналитика: сравнение категорий по месяцам (spec 06)."""
+"""Аналитика: сравнение категорий по месяцам и произвольным периодам."""
 
 from datetime import date
 from decimal import Decimal
@@ -6,23 +6,26 @@ from decimal import Decimal
 from aiohttp import web
 
 from finance_bot.api import schemas
-from finance_bot.core.analytics import comparison_periods, parse_month
+from finance_bot.core.analytics import (
+    comparison_periods,
+    parse_month,
+    range_comparison_periods,
+)
 from finance_bot.core.dates import effective_today
 from finance_bot.database import queries
 
 from ._common import _error
 
+MAX_COMPARISON_DAYS = 3660
 
-async def category_comparison_payload(
-    month: object | None = None, *, today: date | None = None
+
+async def _category_comparison_payload(
+    month_label: str,
+    cur_start: date,
+    cur_end: date,
+    prev_start: date,
+    prev_end: date,
 ) -> dict:
-    today = today or effective_today()
-    month = month if month is not None else today.strftime("%Y-%m")
-    start, end = parse_month(month)
-
-    cur_start, cur_end, prev_start, prev_end = comparison_periods(
-        start, end, today
-    )
     current_rows = await queries.expenses_by_category(cur_start, cur_end)
     previous_rows = await queries.expenses_by_category(prev_start, prev_end)
     current = {row["category"]: row["total"] for row in current_rows}
@@ -48,7 +51,7 @@ async def category_comparison_payload(
     categories.sort(key=lambda item: Decimal(item["current"]), reverse=True)
 
     return {
-        "month": month,
+        "month": month_label,
         "period_start": cur_start.isoformat(),
         "period_end": cur_end.isoformat(),
         "previous_start": prev_start.isoformat(),
@@ -57,13 +60,63 @@ async def category_comparison_payload(
     }
 
 
+async def category_comparison_payload(
+    month: object | None = None, *, today: date | None = None
+) -> dict:
+    today = today or effective_today()
+    month = month if month is not None else today.strftime("%Y-%m")
+    start, end = parse_month(month)
+
+    cur_start, cur_end, prev_start, prev_end = comparison_periods(
+        start, end, today
+    )
+    return await _category_comparison_payload(
+        month, cur_start, cur_end, prev_start, prev_end
+    )
+
+
+async def category_comparison_range_payload(
+    date_from: date, date_to: date
+) -> dict:
+    cur_start, cur_end, prev_start, prev_end = range_comparison_periods(
+        date_from, date_to
+    )
+    return await _category_comparison_payload(
+        date_from.strftime("%Y-%m"),
+        cur_start,
+        cur_end,
+        prev_start,
+        prev_end,
+    )
+
+
+def _requested_range(request: web.Request) -> tuple[date, date] | None:
+    raw_from = request.query.get("date_from")
+    raw_to = request.query.get("date_to")
+    if raw_from is None and raw_to is None:
+        return None
+    if not raw_from or not raw_to:
+        raise schemas.ValidationError("нужны оба параметра date_from и date_to")
+    date_from = schemas.iso_date(raw_from)
+    date_to = schemas.iso_date(raw_to)
+    if date_from > date_to:
+        raise schemas.ValidationError("начало периода не может быть позже конца")
+    if (date_to - date_from).days + 1 > MAX_COMPARISON_DAYS:
+        raise schemas.ValidationError("период сравнения слишком длинный")
+    return date_from, date_to
+
+
 async def category_comparison(request: web.Request) -> web.Response:
     try:
-        payload = await category_comparison_payload(
-            request.query.get("month") or None,
-            today=effective_today(),
-        )
-    except ValueError as exc:
+        requested_range = _requested_range(request)
+        if requested_range is not None:
+            payload = await category_comparison_range_payload(*requested_range)
+        else:
+            payload = await category_comparison_payload(
+                request.query.get("month") or None,
+                today=effective_today(),
+            )
+    except (schemas.ValidationError, ValueError) as exc:
         return _error(str(exc))
     return web.json_response(payload)
 

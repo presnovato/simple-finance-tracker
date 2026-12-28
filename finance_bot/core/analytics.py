@@ -30,6 +30,18 @@ def comparison_periods(
     return month_start, current_end, previous_start, previous_end
 
 
+def range_comparison_periods(
+    start: date, end: date
+) -> tuple[date, date, date, date]:
+    """Периоды сравнения для произвольного интервала равной длины."""
+    if start > end:
+        raise ValueError("начало периода не может быть позже конца")
+    length = (end - start).days + 1
+    previous_end = start - timedelta(days=1)
+    previous_start = previous_end - timedelta(days=length - 1)
+    return start, end, previous_start, previous_end
+
+
 def parse_month(value: str) -> tuple[date, date]:
     """Преобразует YYYY-MM в границы календарного месяца."""
     if not isinstance(value, str) or re.fullmatch(r"\d{4}-\d{2}", value) is None:

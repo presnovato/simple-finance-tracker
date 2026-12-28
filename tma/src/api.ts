@@ -87,9 +87,19 @@ export function getUpcoming(includeContext = false): Promise<import('./types').U
   return api<import('./types').UpcomingResponse>(`/api/upcoming${includeContext ? '?include_context=1' : ''}`)
 }
 
-export function getCategoryComparison(month: string) {
+export interface CategoryComparisonQuery {
+  month?: string
+  dateFrom?: string
+  dateTo?: string
+}
+
+export function getCategoryComparison(period: CategoryComparisonQuery) {
   return api<import('./types').CategoryComparisonResponse>(
-    `/api/analytics/categories${queryString({ month })}`,
+    `/api/analytics/categories${queryString({
+      month: period.month,
+      date_from: period.dateFrom,
+      date_to: period.dateTo,
+    })}`,
   )
 }
 

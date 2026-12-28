@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   CartesianGrid,
   Line,
@@ -11,16 +11,26 @@ import {
 import { TKCard, TKIcon, TKNoticeBar, TKSpinner } from 'tg-mini-app-uikit'
 
 import { getBalanceHistory, getCategoryComparison } from '../../api'
-import { formatMoney, formatPeriodAxisDay } from '../../format'
+import { formatDay, formatMoney, formatPeriodAxisDay } from '../../format'
+import { createLatestRequest } from '../../latestRequest'
 import type {
   BalanceHistoryPoint,
   BalanceHistoryResponse,
   CategoryComparisonResponse,
+  HistoryPreset,
 } from '../../types'
-import { formatDayLabel, todayIsoDate } from './overviewHelpers'
+import {
+  categoryHistoryPreset,
+  comparisonPeriodKey,
+  comparisonPeriodQuery,
+  formatDayLabel,
+  todayIsoDate,
+  type ComparisonPeriodMode,
+} from './overviewHelpers'
 
 const HISTORY_DAYS = 90
 const CASH_CHART = '#68b8ff'
+const WIDE_QUERY = '(min-width: 1100px)'
 
 function shiftDays(iso: string, days: number): string {
   const [year, month, day] = iso.split('-').map(Number)
@@ -43,30 +53,67 @@ function buildCashSeries(
   return series
 }
 
-export function AnalyticsBlock({ month }: { month: string }) {
-  const [open, setOpen] = useState(false)
+function initialOpen(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false
+  }
+  return window.matchMedia(WIDE_QUERY).matches
+}
+
+interface Props {
+  month: string
+  periodMode: ComparisonPeriodMode
+  periodStart: string
+  periodEnd: string
+  selectedCategory: string | null
+  onOpenHistory: (preset: HistoryPreset) => void
+}
+
+export function AnalyticsBlock({
+  month,
+  periodMode,
+  periodStart,
+  periodEnd,
+  selectedCategory,
+  onOpenHistory,
+}: Props) {
+  const [open, setOpen] = useState(initialOpen)
   const [comparison, setComparison] = useState<CategoryComparisonResponse | null>(null)
   const [cash, setCash] = useState<BalanceHistoryResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const requests = useRef(createLatestRequest())
+  const periodKey = comparisonPeriodKey(periodMode, month, periodStart, periodEnd)
 
   useEffect(() => {
     if (!open) return
-    let active = true
+    const token = requests.current.next()
     setLoading(true)
     setError('')
+    setComparison(null)
+    setCash(null)
     const to = todayIsoDate()
     const from = shiftDays(to, -(HISTORY_DAYS - 1))
-    Promise.all([getCategoryComparison(month), getBalanceHistory(from, to)])
+    Promise.all([
+      getCategoryComparison(comparisonPeriodQuery(periodMode, month, periodStart, periodEnd)),
+      getBalanceHistory(from, to),
+    ])
       .then(([nextComparison, nextCash]) => {
-        if (!active) return
+        if (!requests.current.isCurrent(token)) return
         setComparison(nextComparison)
         setCash(nextCash)
       })
-      .catch((reason: Error) => active && setError(reason.message))
-      .finally(() => active && setLoading(false))
-    return () => { active = false }
-  }, [open, month])
+      .catch((reason: Error) => {
+        if (requests.current.isCurrent(token)) setError(reason.message)
+      })
+      .finally(() => {
+        if (requests.current.isCurrent(token)) setLoading(false)
+      })
+    return () => { requests.current.invalidate() }
+    // periodKey captures every period input; the raw fields are read from the
+    // closure only when the period actually changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, periodKey])
 
   const categories = comparison?.categories ?? []
   const cashSeries = cash ? buildCashSeries(cash.date_from, cash.date_to, cash.items) : []
@@ -98,17 +145,34 @@ export function AnalyticsBlock({ month }: { month: string }) {
         <div className="analytics-content">
           {loading && <TKSpinner label="Считаю аналитику" />}
           {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
-          {!loading && !error && (
+          {!loading && !error && comparison && (
             <>
               <section className="analytics-section">
-                <h3>Расходы по категориям к прошлому периоду</h3>
+                <div className="analytics-section-heading">
+                  <h3>Расходы по категориям к прошлому периоду</h3>
+                  <p className="analytics-hint">
+                    {formatDay(comparison.period_start)} — {formatDay(comparison.period_end)}
+                    {' · '}сравнение с {formatDay(comparison.previous_start)} — {formatDay(comparison.previous_end)}
+                  </p>
+                </div>
                 {categories.length === 0 && (
-                  <p className="category-breakdown-empty">В выбранном месяце расходов нет.</p>
+                  <p className="category-breakdown-empty">В выбранном периоде расходов нет.</p>
                 )}
                 {categories.map((item) => {
                   const change = Number(item.change)
+                  const selected = selectedCategory === item.category
                   return (
-                    <div className="analytics-row" key={item.category}>
+                    <button
+                      type="button"
+                      className={`analytics-row${selected ? ' is-selected' : ''}`}
+                      key={item.category}
+                      aria-current={selected ? 'true' : undefined}
+                      onClick={() => onOpenHistory(categoryHistoryPreset(
+                        item.category,
+                        comparison.period_start,
+                        comparison.period_end,
+                      ))}
+                    >
                       <span className="analytics-row-label">{item.category}</span>
                       <span className="analytics-row-values">
                         <strong>{formatMoney(item.current)}</strong>
@@ -119,7 +183,7 @@ export function AnalyticsBlock({ month }: { month: string }) {
                           ? 'появилась'
                           : `${change > 0 ? '+' : ''}${formatMoney(item.change)}${item.percent !== null ? ` · ${item.percent}%` : ''}`}
                       </span>
-                    </div>
+                    </button>
                   )
                 })}
               </section>
@@ -130,23 +194,27 @@ export function AnalyticsBlock({ month }: { month: string }) {
                   Только счета и наличные; долги не входят. Разрывы — дни без снимка.
                 </p>
                 {hasCash ? (
-                  <div className="analytics-chart" style={{ height: 180 }}>
+                  <div
+                    className="analytics-chart"
+                    role="img"
+                    aria-label="Деньги на руках за последние 90 дней"
+                  >
                     <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={cashSeries} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
+                      <LineChart data={cashSeries} margin={{ top: 12, right: 10, left: 0, bottom: 0 }}>
                         <CartesianGrid vertical={false} stroke="#242834" strokeDasharray="3 6" />
                         <XAxis
                           dataKey="date"
                           tickFormatter={formatPeriodAxisDay}
-                          tick={{ fill: '#777e90', fontSize: 10 }}
+                          tick={{ fill: '#777e90', fontSize: 11 }}
                           axisLine={false}
                           tickLine={false}
-                          minTickGap={24}
+                          minTickGap={28}
                         />
                         <YAxis
-                          tick={{ fill: '#777e90', fontSize: 10 }}
+                          tick={{ fill: '#777e90', fontSize: 11 }}
                           axisLine={false}
                           tickLine={false}
-                          width={52}
+                          width={60}
                         />
                         <Tooltip
                           contentStyle={{ background: '#171a22', border: '1px solid #2d3240', borderRadius: 12 }}

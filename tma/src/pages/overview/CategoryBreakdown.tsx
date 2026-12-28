@@ -3,6 +3,7 @@ import { TKCard, TKIcon, TKProgress } from 'tg-mini-app-uikit'
 
 import { formatMoney } from '../../format'
 import type { HistoryPreset, Summary } from '../../types'
+import { categoryHistoryPreset } from './overviewHelpers'
 
 const COLORS = ['#77e6b6', '#9f8cff', '#ffca6a', '#ff7f8e', '#68b8ff', '#c7e36d']
 
@@ -12,12 +13,18 @@ export function CategoryBreakdown({
   open,
   onToggle,
   onOpenHistory,
+  periodStart,
+  periodEnd,
+  selectedCategory,
 }: {
   categories: Summary['categories']
   total: number
   open: boolean
   onToggle: () => void
   onOpenHistory: (preset: HistoryPreset) => void
+  periodStart: string
+  periodEnd: string
+  selectedCategory: string | null
 }) {
   const chartCategories = categories
     .filter((category) => Number(category.total) > 0)
@@ -84,12 +91,18 @@ export function CategoryBreakdown({
             {categories.map((category, index) => {
               const percent = total ? Number(category.total) / total * 100 : 0
               const color = COLORS[index % COLORS.length]
+              const selected = selectedCategory === category.category
               return (
                 <button
                   key={category.category}
                   type="button"
-                  className="category-breakdown-row"
-                  onClick={() => onOpenHistory({ category: category.category })}
+                  className={`category-breakdown-row${selected ? ' is-selected' : ''}`}
+                  aria-current={selected ? 'true' : undefined}
+                  onClick={() => onOpenHistory(categoryHistoryPreset(
+                    category.category,
+                    periodStart,
+                    periodEnd,
+                  ))}
                 >
                   <span className="category-breakdown-values">
                     <span className="category-breakdown-label">

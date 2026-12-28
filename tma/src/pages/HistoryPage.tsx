@@ -33,6 +33,7 @@ interface Props {
   pendingCreate?: boolean
   onPendingCreateHandled?: () => void
   onReturnToBudget?: () => void
+  onReturnToOverview?: () => void
 }
 
 const TYPE_OPTIONS = [
@@ -49,6 +50,7 @@ export function HistoryPage({
   pendingCreate = false,
   onPendingCreateHandled,
   onReturnToBudget,
+  onReturnToOverview,
 }: Props) {
   const [items, setItems] = useState<Operation[]>([])
   const [categories, setCategories] = useState<Categories>({ expense: [], income: [], archived_expense: [] })
@@ -300,6 +302,11 @@ export function HistoryPage({
           <h1 className="visually-hidden">История</h1>
         </div>
         <div className="page-heading-actions">
+          {onReturnToOverview && (
+            <TKButton size="sm" variant="plain" onClick={onReturnToOverview}>
+              К обзору
+            </TKButton>
+          )}
           {onReturnToBudget && (
             <TKButton size="sm" variant="plain" onClick={onReturnToBudget}>
               К бюджету недели
