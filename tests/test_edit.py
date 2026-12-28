@@ -14,6 +14,7 @@ async def test_reply_to_uncertain_capture_uses_saved_pending_context(monkeypatch
         caption=None,
     )
     message = SimpleNamespace(
+        from_user=None,
         reply_to_message=reply,
         text="1947р Расход Прочее",
         reply=lambda *_args, **_kwargs: None,
@@ -69,6 +70,7 @@ def _reply_message(text: str, message_id: int = 77):
         return SimpleNamespace(message_id=900)
 
     message = SimpleNamespace(
+        from_user=None,
         reply_to_message=SimpleNamespace(
             message_id=message_id, text="подтверждение", caption=None
         ),
@@ -178,7 +180,7 @@ async def test_correction_confirmation_keeps_kopecks(monkeypatch):
             "transfer_direction": None,
         }
 
-    async def update(_op_id, _payload):
+    async def update(_op_id, _payload, *, expected):
         return None
 
     async def set_message(_op_id, _message_id):

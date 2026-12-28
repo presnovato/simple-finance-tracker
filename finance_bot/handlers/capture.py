@@ -820,6 +820,10 @@ async def on_text(message: Message) -> None:
     clear_list_mode()
     if await manual.handle_text(message):
         return
+    from finance_bot.handlers import edit as edit_handler
+    if edit_handler.is_explicit_correction(message.text):
+        await edit_handler.offer_correction_targets(message)
+        return
     today = effective_today()
     quick_amount = parse_quick_amount(message.text)
     if quick_amount is not None:
