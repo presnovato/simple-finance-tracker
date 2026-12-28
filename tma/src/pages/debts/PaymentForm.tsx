@@ -25,13 +25,14 @@ export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [idempotencyKey] = useState(paymentKey)
+  const isPersonal = target.kind === 'personal'
   const saveLabel = target.kind === 'credit'
     ? `Записать платёж · остаток ${formatMoney(balanceAfterPrincipal(balance, principalAmount))}`
-    : 'Записать платёж'
+    : target.debt.direction === 'owed_to_me' ? 'Записать возврат' : 'Записать погашение'
 
   const submit = async () => {
     if (!amount || Number(amount) <= 0) {
-      setError('Укажи сумму платежа')
+      setError(isPersonal ? 'Укажи сумму возврата' : 'Укажи сумму платежа')
       return
     }
     if (target.kind !== 'credit' && Number(amount) > Number(balance)) {
@@ -76,7 +77,7 @@ export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: 
     <div className="debt-form">
       <p className="sheet-hint">{targetTitle(target)} · остаток {target.kind === 'credit' ? 'тела ' : ''}{formatMoney(balance)}.</p>
       <TKInput
-        label="Сумма платежа"
+        label={isPersonal ? 'Сумма возврата' : 'Сумма платежа'}
         inputMode="decimal"
         value={amount}
         onChange={(value) => {
@@ -98,7 +99,7 @@ export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: 
               setPrincipalAmount(balance)
             }
           }}
-        >Весь остаток тела</TKButton>
+        >{isPersonal ? 'Весь остаток' : 'Весь остаток тела'}</TKButton>
       </div>
       {target.kind === 'credit' && (
         <>
@@ -133,7 +134,11 @@ export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: 
         onChange={(checked) => setCashEffect(checked ? 'already_in_balance' : 'movement')}
       />
       {cashEffect === 'already_in_balance' && (
-        <p className="sheet-hint">Запишет платёж в историю, но не создаст расход. Тело уменьшится только на указанную часть.</p>
+        <p className="sheet-hint">
+          {isPersonal
+            ? 'Запишет возврат в историю, но не создаст перевод и не изменит свои деньги.'
+            : 'Запишет платёж в историю, но не создаст расход. Тело уменьшится только на указанную часть.'}
+        </p>
       )}
       {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
       <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>{saveLabel}</TKButton>

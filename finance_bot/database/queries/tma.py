@@ -19,6 +19,11 @@ from .cards import (
     _sync_card_movement, _sync_linked_credit_payment,
 )
 from .debts import DebtPaymentError
+from .personal_debts import (
+    _reapply_voided_personal_debt,
+    _release_linked_personal_debt,
+    _sync_linked_personal_debt,
+)
 
 from ._common import (
     _db_value, _period_clause, _row, _rows, _transaction, from_cents,
@@ -312,6 +317,7 @@ async def patch_operation(
                     return None
                 await _sync_linked_credit_payment(conn, op_id, updates)
                 await _sync_card_movement(conn, op_id, updates)
+                await _sync_linked_personal_debt(conn, op_id, updates)
                 result = _row(row)
                 if dry_run:
                     raise _DryRunRollback(result)
@@ -368,6 +374,7 @@ async def soft_delete_operation(op_id: int) -> dict | None:
                 return None
             await _release_linked_credit_payments(conn, op_id, void=True)
             await _release_card_movement(conn, op_id)
+            await _release_linked_personal_debt(conn, op_id)
             return _row(row)
 
 
@@ -387,4 +394,5 @@ async def restore_operation(op_id: int) -> dict | None:
                 return None
             await _reapply_voided_credit_payments(conn, op_id)
             await _reapply_card_movement(conn, op_id)
+            await _reapply_voided_personal_debt(conn, op_id)
             return _row(row)

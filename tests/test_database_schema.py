@@ -67,7 +67,9 @@ def test_sqlite_schema_is_idempotent_and_complete():
             "PRAGMA table_info(personal_debt_payments)"
         )
     }
-    assert "cash_effect" in personal_debt_payment_columns
+    assert {
+        "cash_effect", "kind", "direction", "voided",
+    } <= personal_debt_payment_columns.keys()
 
     indexes = {
         row[0]
@@ -81,6 +83,7 @@ def test_sqlite_schema_is_idempotent_and_complete():
         "idx_debt_payments_debt_id",
         "idx_personal_debts_status",
         "idx_personal_debt_payments_debt_id",
+        "idx_personal_debt_payments_operation",
         "idx_subscriptions_status_next_charge",
         "idx_crypto_transactions_date",
         "idx_weekly_budget_week_categories",

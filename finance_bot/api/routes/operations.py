@@ -49,9 +49,12 @@ async def operations_payload(
     )
     has_more = len(rows) > PAGE_SIZE
     rows = rows[:PAGE_SIZE]
-    annotations = await queries.card_annotations([row["id"] for row in rows])
+    ids = [row["id"] for row in rows]
+    annotations = await queries.card_annotations(ids)
+    debt_annotations = await queries.personal_debt_annotations(ids)
     for row in rows:
         row.update(annotations.get(row["id"], {}))
+        row.update(debt_annotations.get(row["id"], {}))
     next_cursor = schemas.encode_cursor(rows[-1]["op_date"], rows[-1]["id"]) \
         if has_more and rows else None
     totals = await queries.operations_totals(
@@ -75,6 +78,16 @@ async def operations_payload(
             "transfer": schemas.money_string(totals["transfer"]),
         },
     }
+
+
+async def annotated_operation_json(operation: dict) -> dict:
+    op_id = operation["id"]
+    result = dict(operation)
+    result.update((await queries.card_annotations([op_id])).get(op_id, {}))
+    result.update(
+        (await queries.personal_debt_annotations([op_id])).get(op_id, {})
+    )
+    return schemas.operation_json(result)
 
 
 async def operations(request: web.Request) -> web.Response:
@@ -170,7 +183,7 @@ async def patch_operation(request: web.Request) -> web.Response:
         return _error(str(exc), 409)
     if updated is None:
         return _error("операция не найдена", 404)
-    return web.json_response(schemas.operation_json(updated))
+    return web.json_response(await annotated_operation_json(updated))
 
 
 async def confirm_operation(request: web.Request) -> web.Response:
@@ -181,7 +194,7 @@ async def confirm_operation(request: web.Request) -> web.Response:
     operation = await queries.confirm_operation(op_id)
     if operation is None:
         return _error("операция не найдена", 404)
-    return web.json_response(schemas.operation_json(operation))
+    return web.json_response(await annotated_operation_json(operation))
 
 
 async def delete_operation(request: web.Request) -> web.Response:
@@ -209,7 +222,7 @@ async def restore_operation(request: web.Request) -> web.Response:
         return _error(str(exc), 409)
     if operation is None:
         return _error("операция не найдена", 404)
-    return web.json_response(schemas.operation_json(operation))
+    return web.json_response(await annotated_operation_json(operation))
 
 
 def register(app: web.Application) -> None:

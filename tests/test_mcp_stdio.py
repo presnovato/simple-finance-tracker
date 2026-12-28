@@ -307,7 +307,11 @@ async def test_stdio_proxies_personal_debt_reads_and_writes(
             request_id=4,
         )
         fetched = await asyncio.to_thread(stdio.handle, get_message)
-        assert fetched["result"]["structuredContent"]["payments"] == []
+        payments = fetched["result"]["structuredContent"]["payments"]
+        assert len(payments) == 1
+        assert payments[0]["kind"] == "advance"
+        assert payments[0]["direction"] == "out"
+        assert payments[0]["cash_effect"] == "already_in_balance"
 
         pool = connection.get_pool()
         operations = await pool.fetchrow("SELECT count(*) AS count FROM operations")

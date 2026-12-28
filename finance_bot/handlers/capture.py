@@ -446,8 +446,11 @@ async def on_many_cancel(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
-_REVERSED_LINKS = ("платёж по кредиту", "операция кредитной карты")
-_UNREVERSED_LINKS = ("личный долг", "возврат личного долга", "крипто-операция")
+_REVERSED_LINKS = (
+    "платёж по кредиту", "операция кредитной карты", "личный долг",
+    "возврат личного долга",
+)
+_UNREVERSED_LINKS = ("крипто-операция",)
 
 
 def undo_markup(op_id: int) -> InlineKeyboardMarkup:
@@ -522,7 +525,11 @@ async def on_keep(callback: CallbackQuery) -> None:
 @router.callback_query(F.data.startswith("undo:"))
 async def on_undo(callback: CallbackQuery) -> None:
     op_id = int(callback.data.split(":")[1])
-    restored = await queries.restore_operation(op_id)
+    try:
+        restored = await queries.restore_operation(op_id)
+    except queries.DebtPaymentError as exc:
+        await callback.answer(str(exc), show_alert=True)
+        return
     if restored is None:
         await callback.answer("Не нашёл удалённую операцию", show_alert=True)
         return

@@ -30,6 +30,10 @@ def _money(value) -> str:
     return f"{formatted}₽"
 
 
+def _personal_key(message: Message) -> str:
+    return f"tg:personal:{message.chat.id}:{message.message_id}"
+
+
 def _remember_pending(
     kind: str, intent: dict, message: Message, candidates: list[dict],
 ) -> str:
@@ -37,6 +41,7 @@ def _remember_pending(
     _pending_choices[token] = {
         "kind": kind,
         "intent": dict(intent),
+        "key": _personal_key(message) if kind == "personal" else None,
         "message_id": getattr(message, "message_id", None),
         "candidates": [dict(row) for row in candidates],
     }
@@ -226,19 +231,20 @@ async def _personal_new(message: Message, intent: dict) -> None:
     direction_text = "мне должны" if intent["direction"] == "owed_to_me" \
         else "я должен"
     comment = intent["comment"] or f"Личный долг: {intent['person']}"
-    operation_id = await _insert_operation(
-        intent, type_="перевод", category=None, comment=comment,
-        needs_review=intent["needs_review"],
-        transfer_direction="out" if intent["direction"] == "owed_to_me" else "in",
-    )
-    await queries.insert_personal_debt(
-        person=intent["person"], direction=intent["direction"],
-        principal=intent["amount"], opened_at=intent["date"],
-        due_date=intent["due_date"], comment=comment, operation_id=operation_id,
-    )
+    try:
+        debt = await queries.insert_personal_debt(
+            person=intent["person"], direction=intent["direction"],
+            principal=intent["amount"], opened_at=intent["date"],
+            due_date=intent["due_date"], comment=comment, operation_id=None,
+            cash_effect="movement", source="бот-долг", needs_review=intent["needs_review"],
+            idempotency_key=_personal_key(message),
+        )
+    except queries.DebtPaymentError as exc:
+        await message.reply(f"⚠️ Не записал долг: {exc}.")
+        return
     await _reply_and_link(
         message,
-        operation_id,
+        debt["operation_id"],
         f"✅ Записал личный долг: {intent['person']} · {direction_text} · "
         f"{_money(intent['amount'])}",
     )
@@ -271,29 +277,30 @@ async def _personal_repay(message: Message, intent: dict) -> None:
         )
         return
 
-    operation_id = await _insert_operation(
-        intent, type_="перевод", category=None, comment=comment,
-        needs_review=intent["needs_review"],
-        transfer_direction=(
-            "in" if intent.get("direction") == "owed_to_me" else "out"
-        ),
-    )
-    debt = await queries.record_personal_debt_payment(
-        matches[0]["id"], operation_id, intent["date"], intent["amount"]
-    )
-    if debt is None:
-        await _reply_and_link(
-            message, operation_id,
-            "⚠️ Перевод записан, но личный долг не удалось обновить.",
+    try:
+        result = await queries.create_personal_debt_payment(
+            matches[0]["id"], intent["date"], intent["amount"],
+            idempotency_key=_personal_key(message),
+            cash_effect="movement", comment=comment, source="бот-долг",
+            needs_review=intent["needs_review"],
+            return_operation_details=True,
+        )
+    except queries.DebtPaymentError as exc:
+        await message.reply(
+            f"⚠️ Возврат {_money(intent['amount'])} не записан: {exc}."
         )
         return
+    if result is None:
+        await message.reply("⚠️ Личный долг не найден.")
+        return
+    debt = result["debt"]
     text = (
         f"✅ Записал возврат: {_money(intent['amount'])}\n"
         f"{debt['person']}: осталось {_money(debt['balance'])}"
     )
     if debt["status"] == "closed":
         text += "\n🎉 Личный долг закрыт."
-    await _reply_and_link(message, operation_id, text)
+    await _reply_and_link(message, result["operation_id"], text)
 
 
 async def try_handle_debt_message(message: Message, today) -> bool:
@@ -416,25 +423,36 @@ async def choose_personal_debt(callback: CallbackQuery) -> None:
              if row["id"] == int(debt_text)),
             None,
         )
-        if chosen and chosen.get("direction") in {"owed_to_me", "i_owe"}:
+        if not chosen:
+            await callback.answer("Выбор устарел", show_alert=True)
+            return
+        if chosen.get("direction") in {"owed_to_me", "i_owe"}:
             intent["direction"] = chosen["direction"]
-        operation_id = await _insert_pending_personal(intent)
+        comment = intent["comment"] or (
+            f"Возврат долга: {intent['person'] or 'без имени'}"
+        )
         try:
-            debt = await queries.record_personal_debt_payment(
-                int(debt_text), operation_id, intent["date"], intent["amount"]
+            result = await queries.create_personal_debt_payment(
+                int(debt_text), intent["date"], intent["amount"],
+                idempotency_key=pending["key"],
+                cash_effect="movement", comment=comment, source="бот-долг",
+                needs_review=intent["needs_review"],
+                return_operation_details=True,
             )
-        except queries.DebtPaymentError:
-            debt = None
-        if debt is None:
+        except queries.DebtPaymentError as exc:
             if callback.message is not None:
-                await queries.set_tg_message_id(
-                    operation_id, callback.message.message_id
-                )
                 await callback.message.edit_text(
-                    "⚠️ Перевод записан, но личный долг не удалось обновить."
+                    f"⚠️ Возврат {_money(intent['amount'])} не записан: {exc}."
                 )
+            await callback.answer(str(exc), show_alert=True)
+            return
+        if result is None:
+            if callback.message is not None:
+                await callback.message.edit_text("⚠️ Личный долг не найден.")
             await callback.answer("Личный долг не найден", show_alert=True)
             return
+        debt = result["debt"]
+        operation_id = result["operation_id"]
         await queries.confirm_operation(operation_id)
         if callback.message is not None:
             await queries.set_tg_message_id(
@@ -455,9 +473,14 @@ async def choose_personal_debt(callback: CallbackQuery) -> None:
     if operation is None:
         await callback.answer("Операция не найдена", show_alert=True)
         return
-    debt = await queries.record_personal_debt_payment(
-        int(debt_text), operation["id"], operation["op_date"], operation["amount"]
-    )
+    try:
+        debt = await queries.record_personal_debt_payment(
+            int(debt_text), operation["id"], operation["op_date"],
+            operation["amount"],
+        )
+    except queries.DebtPaymentError as exc:
+        await callback.answer(str(exc), show_alert=True)
+        return
     if debt is None:
         await callback.answer("Личный долг не найден", show_alert=True)
         return

@@ -1,5 +1,5 @@
 import { formatDay, formatMoney } from '../../format'
-import type { Debt, PersonalDebt } from '../../types'
+import type { Debt, DebtHistoryEntry, PersonalDebt, PersonalDebtDirection } from '../../types'
 import type { DebtChartPoint, DebtTarget, DueStatus, UpcomingPayment } from './debtTypes'
 
 
@@ -137,6 +137,62 @@ export function personalSubtitle(debt: PersonalDebt): string {
   if (debt.comment) pieces.push(debt.comment)
   if (isStale(debt)) pieces.push('требует внимания')
   return pieces.join(' · ')
+}
+
+export function personalDebtHistoryTitle(
+  item: DebtHistoryEntry,
+  direction: PersonalDebtDirection,
+): string {
+  if (item.kind === 'advance') {
+    const outgoing = item.direction
+      ? item.direction === 'out'
+      : direction === 'owed_to_me'
+    return outgoing ? 'Выдал в долг' : 'Взял в долг'
+  }
+  if (item.kind === 'payment') {
+    const incoming = item.direction
+      ? item.direction === 'in'
+      : direction === 'owed_to_me'
+    return incoming ? 'Получил возврат' : 'Вернул долг'
+  }
+  return item.kind === 'adjustment' ? 'Корректировка остатка' : 'Операция по долгу'
+}
+
+export function personalDebtHistorySubtitle(item: DebtHistoryEntry): string {
+  const flow = item.direction === 'out' ? 'исходящий перевод' : 'входящий перевод'
+  const parts = [formatDay(item.pay_date), flow]
+  if (item.cash_effect === 'already_in_balance') parts.push('уже учтено в балансе')
+  return parts.join(' · ')
+}
+
+export function personalDebtTotalLabel(direction: PersonalDebtDirection): string {
+  return direction === 'owed_to_me' ? 'Выдано всего' : 'Взято всего'
+}
+
+export function personalDebtCreatePayload(
+  form: Record<string, string>,
+  cashEffect: 'movement' | 'already_in_balance',
+  submissionKey: string,
+): Record<string, string> {
+  return {
+    ...Object.fromEntries(Object.entries(form).filter(([, value]) => value !== '')),
+    cash_effect: cashEffect,
+    idempotency_key: submissionKey,
+  }
+}
+
+export function personalDebtAdvancePayload(
+  amount: string,
+  date: string,
+  cashEffect: 'movement' | 'already_in_balance',
+  submissionKey: string,
+): Record<string, string> {
+  return {
+    amount,
+    date,
+    cash_effect: cashEffect,
+    idempotency_key: submissionKey,
+  }
 }
 
 export function todayIso(): string {

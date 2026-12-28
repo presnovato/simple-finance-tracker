@@ -157,6 +157,9 @@ async def _operation_result(arguments: dict) -> dict:
     if operation is None:
         raise _ToolError(TOOL_NOT_FOUND)
     operation.update((await queries.card_annotations([op_id])).get(op_id, {}))
+    operation.update(
+        (await queries.personal_debt_annotations([op_id])).get(op_id, {})
+    )
     deleted = operation["deleted_at"] is not None
     result = _mcp_json_value(operation)
     result["links"] = await queries.operation_links(op_id)

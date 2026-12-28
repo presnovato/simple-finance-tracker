@@ -46,6 +46,7 @@ from .operations import (
     transfer_direction,
 )
 from .personal_debts import (
+    personal_debt_advance,
     personal_debt_create,
     personal_debt_patch,
 )
@@ -83,6 +84,7 @@ __all__ = [
     "operation_json",
     "CategoryConflict",
     "operation_patch",
+    "personal_debt_advance",
     "personal_debt_create",
     "personal_debt_patch",
     "query_bool",

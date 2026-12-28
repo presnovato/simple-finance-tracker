@@ -136,10 +136,18 @@ CREATE TABLE IF NOT EXISTS personal_debt_payments (
   amount           INTEGER NOT NULL,
   cash_effect      TEXT    NOT NULL DEFAULT 'movement'
                    CHECK (cash_effect IN ('movement','already_in_balance')),
-  idempotency_key  TEXT
+  idempotency_key  TEXT,
+  kind             TEXT    NOT NULL DEFAULT 'payment'
+                   CHECK (kind IN ('advance','payment')),
+  direction        TEXT    NOT NULL DEFAULT 'in'
+                   CHECK (direction IN ('in','out')),
+  voided           INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_personal_debt_payments_debt_id
   ON personal_debt_payments (personal_debt_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_personal_debt_payments_operation
+  ON personal_debt_payments (operation_id)
+  WHERE operation_id IS NOT NULL;
 
 -- Подписки — состояние регулярных списаний, а не поток операций.
 CREATE TABLE IF NOT EXISTS subscriptions (

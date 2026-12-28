@@ -6,7 +6,8 @@ import pytest
 from finance_bot.core.balance import (calculate_cash_on_hand,
                                       calculate_period_balance,
                                       format_cash_amount, movement_totals,
-                                      parse_anchor_amount)
+                                      parse_anchor_amount,
+                                      personal_debt_transfer_direction)
 
 
 def _ts(day: date, hour: int) -> datetime:
@@ -103,6 +104,17 @@ def test_transfer_directions_change_balance_except_self():
     assert calculate_period_balance(
         Decimal("100"), Decimal("30"), Decimal("0"), Decimal("0")
     ) == Decimal("70.00")
+
+
+def test_personal_debt_transfer_direction_follows_debt_direction():
+    assert personal_debt_transfer_direction("owed_to_me", "advance") == "out"
+    assert personal_debt_transfer_direction("owed_to_me", "payment") == "in"
+    assert personal_debt_transfer_direction("i_owe", "advance") == "in"
+    assert personal_debt_transfer_direction("i_owe", "payment") == "out"
+    with pytest.raises(ValueError):
+        personal_debt_transfer_direction("friend", "advance")
+    with pytest.raises(ValueError):
+        personal_debt_transfer_direction("owed_to_me", "other")
 
 
 def test_debt_transfers_stay_in_cash_but_can_be_excluded_from_delta():

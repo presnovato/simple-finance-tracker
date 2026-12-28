@@ -16,6 +16,7 @@ from finance_bot.api.schemas import (
     money,
     operation_create,
     operation_patch,
+    personal_debt_advance,
     personal_debt_create,
     personal_debt_patch,
     charge_request,
@@ -251,6 +252,14 @@ def test_personal_debt_schemas_validate_direction_and_balance():
     }, date(2026, 7, 21))
     assert created["opened_at"] == date(2026, 7, 21)
     assert created["operation_id"] is None
+    assert created["cash_effect"] == "movement"
+    assert created["idempotency_key"] is None
+    manual = personal_debt_create({
+        "person": "Вася", "direction": "i_owe", "principal": "5000",
+        "cash_effect": "already_in_balance", "idempotency_key": "key-1",
+    }, date(2026, 7, 21))
+    assert manual["cash_effect"] == "already_in_balance"
+    assert manual["idempotency_key"] == "key-1"
     current = {"principal": Decimal("5000"), "balance": Decimal("5000")}
     assert personal_debt_patch({"balance": "2000"}, current) == {
         "balance": Decimal("2000.00")
@@ -259,6 +268,37 @@ def test_personal_debt_schemas_validate_direction_and_balance():
         personal_debt_create({
             "person": "Вася", "direction": "unknown", "principal": "5000"
         }, date(2026, 7, 21))
+    with pytest.raises(ValidationError):
+        personal_debt_create({
+            "person": "Вася", "direction": "owed_to_me", "principal": "5000",
+            "cash_effect": "cash",
+        }, date(2026, 7, 21))
+
+
+def test_personal_debt_advance_schema_validates_amount_and_effect():
+    assert personal_debt_advance({
+        "amount": "5000",
+        "date": "2026-07-21",
+        "idempotency_key": "key-advance",
+        "cash_effect": "movement",
+    }, date(2026, 7, 20)) == {
+        "amount": Decimal("5000.00"),
+        "date": date(2026, 7, 21),
+        "idempotency_key": "key-advance",
+        "cash_effect": "movement",
+    }
+    default = personal_debt_advance({"amount": "10"}, date(2026, 7, 20))
+    assert default["date"] == date(2026, 7, 20)
+    assert default["cash_effect"] == "movement"
+    for payload in (
+        {"amount": "0"},
+        {"amount": "-1"},
+        {"amount": "10", "cash_effect": "cash"},
+        {"amount": "10", "date": "bad"},
+        {"amount": "10", "extra": 1},
+    ):
+        with pytest.raises(ValidationError):
+            personal_debt_advance(payload, date(2026, 7, 20))
 
 
 def test_subscription_schemas_keep_period_and_date_contract():

@@ -37,7 +37,7 @@ DATE_COLUMNS = {
     "anchor_date", "next_charge", "week_start", "week_end", "snapshot_date",
 }
 TS_COLUMNS = {"created_at", "deleted_at", "updated_at"}
-BOOL_COLUMNS = {"needs_review", "archived", "voided"}
+BOOL_COLUMNS = {"needs_review", "archived", "voided", "ledger_locked"}
 DECIMAL_TEXT_COLUMNS = {"quantity", "quantity_delta"}
 
 

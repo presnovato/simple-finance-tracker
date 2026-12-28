@@ -8,6 +8,17 @@ from finance_bot.config import MAX_ABS_AMOUNT
 MONEY_STEP = Decimal("0.01")
 
 
+def personal_debt_transfer_direction(debt_direction: str, kind: str) -> str:
+    """Направление перевода для выдачи или возврата личного долга."""
+    if debt_direction not in {"owed_to_me", "i_owe"}:
+        raise ValueError("неизвестное направление долга")
+    if kind not in {"advance", "payment"}:
+        raise ValueError("неизвестный вид операции личного долга")
+    if debt_direction == "owed_to_me":
+        return "out" if kind == "advance" else "in"
+    return "in" if kind == "advance" else "out"
+
+
 def parse_anchor_amount(value: str) -> Decimal:
     normalized = value.strip().replace(" ", "").replace(" ", "").replace(",", ".")
     try:

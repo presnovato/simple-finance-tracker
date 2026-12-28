@@ -24,10 +24,9 @@ export function DebtActions({
     ? target.debt.status === 'active'
     : target.debt.status === 'open'
   const archived = target.debt.archived
-  const historyCount = target.kind === 'credit'
-    ? target.debt.history_count
-    : target.debt.payment_count
-  const hasHistory = historyCount == null || historyCount > 0
+  const hasHistory = target.kind === 'credit'
+    ? target.debt.history_count == null || target.debt.history_count > 0
+    : target.debt.ledger_locked !== false
 
   return (
     <div className="debt-action-sheet">

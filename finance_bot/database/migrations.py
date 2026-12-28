@@ -394,6 +394,84 @@ async def _migrate_credit_card_minimums(conn: aiosqlite.Connection) -> None:
     )
 
 
+async def _migrate_personal_debt_ledger(conn: aiosqlite.Connection) -> None:
+    """Журнал личного долга: выдачи и возвраты с направлением и отменой."""
+    await _ensure_column(
+        conn,
+        "personal_debt_payments",
+        "kind",
+        "kind TEXT NOT NULL DEFAULT 'payment' "
+        "CHECK (kind IN ('advance','payment'))",
+    )
+    await _ensure_column(
+        conn,
+        "personal_debt_payments",
+        "direction",
+        "direction TEXT NOT NULL DEFAULT 'in' CHECK (direction IN ('in','out'))",
+    )
+    await _ensure_column(
+        conn,
+        "personal_debt_payments",
+        "voided",
+        "voided INTEGER NOT NULL DEFAULT 0",
+    )
+    await conn.execute(
+        """
+        UPDATE personal_debt_payments
+        SET direction = CASE
+          WHEN EXISTS (
+            SELECT 1 FROM personal_debts d
+            WHERE d.id = personal_debt_payments.personal_debt_id
+              AND d.direction = 'owed_to_me'
+          ) THEN 'in'
+          ELSE 'out'
+        END
+        WHERE kind = 'payment'
+        """
+    )
+    await conn.execute(
+        """
+        INSERT INTO personal_debt_payments (
+          personal_debt_id, operation_id, pay_date, amount, cash_effect,
+          idempotency_key, kind, direction, voided
+        )
+        SELECT d.id,
+               CASE
+                 WHEN d.operation_id IS NOT NULL AND NOT EXISTS (
+                   SELECT 1 FROM personal_debt_payments p2
+                   WHERE p2.operation_id = d.operation_id
+                 ) THEN d.operation_id
+                 ELSE NULL
+               END,
+               d.opened_at,
+               d.principal,
+               CASE
+                 WHEN d.operation_id IS NOT NULL AND NOT EXISTS (
+                   SELECT 1 FROM personal_debt_payments p2
+                   WHERE p2.operation_id = d.operation_id
+                 ) THEN 'movement'
+                 ELSE 'already_in_balance'
+               END,
+               NULL,
+               'advance',
+               CASE WHEN d.direction = 'owed_to_me' THEN 'out' ELSE 'in' END,
+               0
+        FROM personal_debts d
+        WHERE d.principal > 0
+          AND NOT EXISTS (
+            SELECT 1 FROM personal_debt_payments p
+            WHERE p.personal_debt_id = d.id AND p.kind = 'advance'
+          )
+        """
+    )
+    await conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS "
+        "idx_personal_debt_payments_operation "
+        "ON personal_debt_payments (operation_id) "
+        "WHERE operation_id IS NOT NULL"
+    )
+
+
 _MIGRATIONS = (
     (1, "legacy_columns", _migrate_legacy_columns),
     (2, "indexes_after_columns", _migrate_indexes),
@@ -410,6 +488,7 @@ _MIGRATIONS = (
     (13, "loan_payment_schedule", _migrate_loan_payment_schedule),
     (14, "card_repayment_expenses", _migrate_card_repayment_expenses),
     (15, "credit_card_minimums", _migrate_credit_card_minimums),
+    (16, "personal_debt_ledger", _migrate_personal_debt_ledger),
 )
 
 

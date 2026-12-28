@@ -544,9 +544,13 @@ async def test_tma_personal_debt_payment_can_skip_cash_operation(sqlite_database
     assert result["balance"] == Decimal("60.00")
     assert await queries.list_operations(op_date=date(2026, 7, 26)) == []
     history = await queries.personal_debt_history(debt["id"])
-    assert len(history) == 1
+    assert len(history) == 2
+    assert [row["kind"] for row in history] == ["payment", "advance"]
     assert history[0]["operation_id"] is None
     assert history[0]["cash_effect"] == "already_in_balance"
+    assert history[0]["direction"] == "in"
+    assert history[1]["amount"] == Decimal("100.00")
+    assert history[1]["direction"] == "out"
 
 
 async def test_debt_delete_is_allowed_without_history_and_blocked_after_history(
@@ -670,15 +674,20 @@ async def test_remaining_query_surface_and_pragmas(sqlite_database):
         comment="до зарплаты",
         operation_id=None,
     )
-    payment_operation_id = await _insert_expense("25", category="Финансовые обязательства")
+    payment_operation_id = await queries.insert_operation(
+        date(2026, 7, 26), "перевод", Decimal("25"), None, "долг", None,
+        "test", False, transfer_direction="out",
+    )
     paid = await queries.record_personal_debt_payment(
         personal["id"],
         payment_operation_id,
         date(2026, 7, 26),
         Decimal("25"),
     )
-    patched_personal = await queries.patch_personal_debt(
-        personal["id"], {"balance": Decimal("0")}
+    with pytest.raises(queries.DebtPaymentError):
+        await queries.patch_personal_debt(personal["id"], {"balance": Decimal("0")})
+    patched_personal = await queries.create_personal_debt_payment(
+        personal["id"], date(2026, 7, 26), Decimal("50")
     )
     assert paid is not None
     assert paid["balance"] == Decimal("50.00")
@@ -1038,6 +1047,7 @@ async def test_schema_migration_history_is_recorded(sqlite_database):
         {"version": 13, "name": "loan_payment_schedule"},
         {"version": 14, "name": "card_repayment_expenses"},
         {"version": 15, "name": "credit_card_minimums"},
+        {"version": 16, "name": "personal_debt_ledger"},
     ]
 
 
