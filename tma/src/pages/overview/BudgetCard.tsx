@@ -15,7 +15,6 @@ import { TKButton, TKCard, TKProgress } from 'tg-mini-app-uikit'
 import { formatDay, formatMoney, formatShortDay } from '../../format'
 import type { BudgetResponse, HistoryPreset } from '../../types'
 import {
-  budgetCategoryHistoryPreset,
   budgetDailySeries,
   budgetRemainingLabel,
   budgetStatusColor,
@@ -30,7 +29,6 @@ export function BudgetCard({
   budget,
   onConfigure,
   onSelectWeek,
-  onOpenHistory,
 }: {
   budget: BudgetResponse
   onConfigure: () => void
@@ -157,24 +155,6 @@ export function BudgetCard({
                   <AppIcon name="chevronRight" size={18} />
                 </button>
               </div>
-              {(() => {
-                const day = budget.daily.find((item) => item.date === activeDate) ?? budget.daily[0]
-                if (!day) return null
-                return (
-                  <div className="budget-daily-categories" aria-live="polite">
-                    {day.categories.length ? day.categories.map((item) => (
-                      <button
-                        type="button"
-                        key={item.category ?? 'uncategorized'}
-                        onClick={() => onOpenHistory(budgetCategoryHistoryPreset(day.date, item.category))}
-                      >
-                        <span>{item.category || 'Без категории'}</span>
-                        <strong>{formatMoney(item.spent)}</strong>
-                      </button>
-                    )) : <span>Нет расходов в выбранных категориях</span>}
-                  </div>
-                )
-              })()}
             </section>
           )}
 
@@ -196,7 +176,7 @@ export function BudgetCard({
               <div className="budget-value-row budget-overall-main">
                 <span className="budget-overall-label">Остаток</span>
                 <span className="budget-overall-value">
-                  <strong>{formatMoney(overall.remaining)}</strong>
+                  <strong>{formatMoney(overall.remaining)} из {formatMoney(overall.limit)}</strong>
                   {hasCategories && (
                     <AppIcon
                       name="chevronDown"
@@ -208,7 +188,7 @@ export function BudgetCard({
               </div>
               <div className="budget-value-row budget-subvalue">
                 <span>Потрачено</span>
-                <strong>{formatMoney(overall.spent)} из {formatMoney(overall.limit)}</strong>
+                <strong>{formatMoney(overall.spent)}</strong>
               </div>
               {outsideValue !== null && (
                 <div className="budget-value-row budget-subvalue">
@@ -244,10 +224,10 @@ export function BudgetCard({
                     <strong>
                       {category.limit
                         ? `${formatMoney(category.spent)} из ${formatMoney(category.limit)}`
-                        : `${formatMoney(category.spent)} · без отдельного лимита`}
+                        : formatMoney(category.spent)}
                     </strong>
                   </div>
-                  {category.limit ? (
+                  {category.limit && (
                     <>
                       <div className="budget-value-row budget-subvalue">
                         <span>{category.percent}%</span>
@@ -263,10 +243,6 @@ export function BudgetCard({
                         }}
                       />
                     </>
-                  ) : (
-                    <div className="budget-value-row budget-subvalue">
-                      <span>Отдельный лимит не задан</span>
-                    </div>
                   )}
                 </div>
               ))}

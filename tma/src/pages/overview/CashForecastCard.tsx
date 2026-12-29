@@ -7,7 +7,7 @@ import {
   CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, ResponsiveContainer,
   Tooltip, XAxis, YAxis,
 } from 'recharts'
-import { TKButton, TKCard, TKNoticeBar, TKSpinner } from 'tg-mini-app-uikit'
+import { TKButton, TKCard, TKNoticeBar, TKSheet, TKSpinner } from 'tg-mini-app-uikit'
 
 import {
   addExpectedIncome, getCashForecast, linkExpectedIncome,
@@ -107,10 +107,13 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
 
   return (
     <TKCard className="cash-forecast-card">
-      <button type="button" className="category-disclosure-trigger" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <div className="category-disclosure-trigger">
         <span className="category-disclosure-title">Факт и прогноз денег</span>
-        <AppIcon name="chevronDown" size={20} className={`disclosure-icon${open ? ' is-open' : ''}`} />
-      </button>
+        <button type="button" className="app-icon-button" aria-label="Настроить прогноз" aria-haspopup="dialog"
+          disabled={!data} onClick={() => setOpen(true)}>
+          <AppIcon name="edit" />
+        </button>
+      </div>
       {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
       {error && <TKButton size="sm" variant="surface" loading={busy} onClick={() => void save()}>Повторить загрузку</TKButton>}
       {!data && !error && <TKSpinner label="Загружаю прогноз" />}
@@ -131,49 +134,49 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
             </LineChart>
           </ResponsiveContainer>
         </div>}
-        <div hidden={!open}>
         <div className="cash-forecast-summary">
           <span>Свободно сейчас</span><strong>{data.free_balance === null ? '—' : formatMoney(data.free_balance)}</strong>
           <span>Заначка и брони</span><strong>{data.reserve === null ? '—' : formatMoney(data.reserve)}</strong>
           <span>Минимум{minimum && ' · ' + formatFullDate(minimum.date)}</span><strong>{minimum ? formatMoney(minimum.value) : '—'}</strong>
           <span>Через 30 дней</span><strong>{end ? formatMoney(end) : '—'}</strong>
         </div>
-        <section className="cash-forecast-form" aria-label="Настройка резерва">
-          <h3>Заначка и брони</h3>
-          {data.reserve === null ? <>
-            <label>Текущий резерв<input inputMode="decimal" value={reserve} onChange={(event) => setReserve(event.target.value)} placeholder="0.00" /></label>
-            <label>Резерв входит в «Деньги на руках»?<select value={included} onChange={(event) => setIncluded(event.target.value as 'yes' | 'no' | '')}><option value="">Выбери вариант</option><option value="yes">Да, вычти его из свободных денег</option><option value="no">Нет, остаток указан отдельно</option></select></label>
-            <TKButton size="sm" loading={busy} disabled={included === '' || !reserve} onClick={initializeReserve}>Сохранить остаток</TKButton>
-          </> : <div className="reserve-balance">
-            <label>Новый остаток<input inputMode="decimal" value={reserve} onChange={(event) => setReserve(event.target.value)} placeholder={formatMoney(data.reserve)} /></label>
-            <TKButton size="sm" loading={busy} disabled={!reserve.trim()} onClick={() => transfer('set')}>Сохранить</TKButton>
-          </div>}
-          {data.reserve !== null && <div className="cash-forecast-actions">
-            <label>Сумма перевода<input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" /></label>
-            <TKButton size="sm" loading={busy} disabled={!amount} onClick={() => transfer('in')}>В резерв</TKButton>
-            <TKButton size="sm" variant="surface" loading={busy} disabled={!amount} onClick={() => transfer('out')}>Из резерва</TKButton>
-          </div>}
-          {data.transfers.slice(-5).reverse().map((item) => <small className="cash-forecast-transfer" key={item.id}>{formatFullDate(item.date)} · {item.direction === 'in' ? 'Пополнение' : 'Вывод'} · {formatMoney(item.amount)}</small>)}
-        </section>
-        <section className="cash-forecast-form" aria-label="Ожидаемое поступление">
-          <h3>Ожидаемые поступления</h3>
-          <label>Название<input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={120} /></label>
-          <label>Поступление
-            <select value={monthly ? 'monthly' : 'once'} onChange={(event) => setMonthly(event.target.value === 'monthly')}>
-              <option value="once">Разовое</option>
-              <option value="monthly">Ежемесячное</option>
-            </select>
-          </label>
-          <DateField label={monthly ? 'Первое поступление' : 'Дата'} value={incomeDate} onChange={setIncomeDate} />
-          <label>Сумма<input inputMode="decimal" value={incomeAmount} onChange={(event) => setIncomeAmount(event.target.value)} /></label>
-          <TKButton size="sm" loading={busy} disabled={!title || !incomeAmount} onClick={createIncome}>Добавить поступление</TKButton>
-          {data.incomes.map((income) => <div className="cash-forecast-income" key={income.id}>
-            <span>{formatFullDate(income.date)} · {income.title} · {formatMoney(income.amount)}{income.monthly && ' · ежемесячно'}</span>
-            {income.operation_id ? <small>Связано с операцией #{income.operation_id}</small> : <label>Операция дохода №<input inputMode="numeric" value={linkIds[income.id] ?? ''} onChange={(event) => setLinkIds((current) => ({ ...current, [income.id]: event.target.value }))} /></label>}
-            {!income.operation_id && <TKButton size="sm" variant="surface" loading={busy} disabled={!linkIds[income.id]} onClick={() => void save(() => linkExpectedIncome(income.id, Number(linkIds[income.id])))}>Связать с фактом</TKButton>}
-          </div>)}
-        </section>
-        </div>
+        <TKSheet open={open} onClose={() => setOpen(false)} title="Настройки прогноза">
+          <section className="cash-forecast-form" aria-label="Настройка резерва">
+            <h3>Заначка и брони</h3>
+            {data.reserve === null ? <>
+              <label>Текущий резерв<input inputMode="decimal" value={reserve} onChange={(event) => setReserve(event.target.value)} placeholder="0.00" /></label>
+              <label>Резерв входит в «Деньги на руках»?<select value={included} onChange={(event) => setIncluded(event.target.value as 'yes' | 'no' | '')}><option value="">Выбери вариант</option><option value="yes">Да, вычти его из свободных денег</option><option value="no">Нет, остаток указан отдельно</option></select></label>
+              <TKButton size="sm" loading={busy} disabled={included === '' || !reserve} onClick={initializeReserve}>Сохранить остаток</TKButton>
+            </> : <div className="reserve-balance">
+              <label>Новый остаток<input inputMode="decimal" value={reserve} onChange={(event) => setReserve(event.target.value)} placeholder={formatMoney(data.reserve)} /></label>
+              <TKButton size="sm" loading={busy} disabled={!reserve.trim()} onClick={() => transfer('set')}>Сохранить</TKButton>
+            </div>}
+            {data.reserve !== null && <div className="cash-forecast-actions">
+              <label>Сумма перевода<input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" /></label>
+              <TKButton size="sm" loading={busy} disabled={!amount} onClick={() => transfer('in')}>В резерв</TKButton>
+              <TKButton size="sm" variant="surface" loading={busy} disabled={!amount} onClick={() => transfer('out')}>Из резерва</TKButton>
+            </div>}
+            {data.transfers.slice(-5).reverse().map((item) => <small className="cash-forecast-transfer" key={item.id}>{formatFullDate(item.date)} · {item.direction === 'in' ? 'Пополнение' : 'Вывод'} · {formatMoney(item.amount)}</small>)}
+          </section>
+          <section className="cash-forecast-form" aria-label="Ожидаемое поступление">
+            <h3>Ожидаемые поступления</h3>
+            <label>Название<input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={120} /></label>
+            <label>Поступление
+              <select value={monthly ? 'monthly' : 'once'} onChange={(event) => setMonthly(event.target.value === 'monthly')}>
+                <option value="once">Разовое</option>
+                <option value="monthly">Ежемесячное</option>
+              </select>
+            </label>
+            <DateField label={monthly ? 'Первое поступление' : 'Дата'} value={incomeDate} onChange={setIncomeDate} />
+            <label>Сумма<input inputMode="decimal" value={incomeAmount} onChange={(event) => setIncomeAmount(event.target.value)} /></label>
+            <TKButton size="sm" loading={busy} disabled={!title || !incomeAmount} onClick={createIncome}>Добавить поступление</TKButton>
+            {data.incomes.map((income) => <div className="cash-forecast-income" key={income.id}>
+              <span>{formatFullDate(income.date)} · {income.title} · {formatMoney(income.amount)}{income.monthly && ' · ежемесячно'}</span>
+              {income.operation_id ? <small>Связано с операцией #{income.operation_id}</small> : <label>Операция дохода №<input inputMode="numeric" value={linkIds[income.id] ?? ''} onChange={(event) => setLinkIds((current) => ({ ...current, [income.id]: event.target.value }))} /></label>}
+              {!income.operation_id && <TKButton size="sm" variant="surface" loading={busy} disabled={!linkIds[income.id]} onClick={() => void save(() => linkExpectedIncome(income.id, Number(linkIds[income.id])))}>Связать с фактом</TKButton>}
+            </div>)}
+          </section>
+        </TKSheet>
       </>}
     </TKCard>
   )

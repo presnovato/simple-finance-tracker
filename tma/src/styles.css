@@ -92,6 +92,7 @@ button { color: inherit; }
 .budget-overall, .budget-category-only { display: grid; gap: 8px; margin-top: 12px; padding: 13px; border-radius: 14px; background: var(--tk-surface-2); }
 .budget-status-exceeded .budget-overall-value { color: var(--red); }
 .budget-overall-clickable { cursor: pointer; }
+.budget-overall-clickable:focus { outline: none; }
 .budget-overall-clickable:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .budget-overall-value { display: flex; align-items: center; gap: 7px; }
 .budget-overall-value svg { flex: none; color: var(--tk-text-2); transition: transform .18s ease; }
@@ -103,6 +104,7 @@ button { color: inherit; }
 .budget-subvalue strong { color: inherit; font-size: 11px; }
 .budget-value-row { font-size: 12px; }
 .budget-value-row strong { font-size: 13px; white-space: nowrap; }
+.budget-overall-value strong { white-space: normal; text-align: right; }
 .budget-category-only { margin-top: 12px; color: var(--muted); font-size: 11px; }
 .budget-category-only strong { color: var(--green); font-size: 15px; }
 .budget-category-list { display: grid; gap: 10px; margin-top: 12px; }
@@ -113,18 +115,15 @@ button { color: inherit; }
 .budget-heading-actions { display: flex; flex: none; gap: 2px; }
 /* The first point sits over the first day, after the arrow and half a day cell. */
 .budget-daily { --arrow: 32px; --inset: calc(var(--arrow) + (100% - 2 * var(--arrow)) / 14); }
-.budget-daily-chart { height: 166px; margin-inline: calc(var(--inset) - 40px) var(--inset); }
+.budget-daily { -webkit-tap-highlight-color: transparent; }
+.budget-daily-chart { height: 205px; margin-inline: calc(var(--inset) - 40px) var(--inset); }
+.budget-daily-chart :focus, .budget-daily-selectors button:focus { outline: none; }
 .budget-daily-chart :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .budget-daily-selectors { display: grid; grid-template-columns: var(--arrow) repeat(7, minmax(0, 1fr)) var(--arrow); }
 .budget-daily-selectors button:disabled { opacity: .35; cursor: default; }
 .budget-daily-selectors button { display: grid; place-items: center; margin-inline: 1px; min-width: 0; min-height: 40px; padding: 4px 1px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
 .budget-daily-selectors button.is-selected { border-color: var(--green); background: rgba(119,230,182,.1); color: var(--tk-text); }
-.budget-daily-selectors button:focus-visible, .budget-daily-categories button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
-.budget-daily-categories { display: grid; gap: 1px; margin-top: 5px; }
-.budget-daily-categories button { display: flex; min-height: 34px; justify-content: space-between; gap: 12px; padding: 6px 0; border: 0; background: transparent; color: var(--green); font-size: 11px; text-align: left; cursor: pointer; }
-.budget-daily-categories button + button { border-top: 1px solid var(--line); }
-.budget-daily-categories button strong { color: var(--tk-text); }
-.budget-daily-categories > span { padding: 7px 0; color: var(--muted); font-size: 11px; }
+.budget-daily-selectors button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .budget-settings-form { display: grid; gap: 14px; padding-bottom: 8px; }
 .budget-settings-loading { display: grid; min-height: 220px; place-items: center; }
 .budget-settings-list { display: grid; gap: 10px; }
@@ -528,6 +527,8 @@ button.category-disclosure-trigger { cursor: pointer; }
 .analytics-row-change.positive { color: var(--green); }
 .analytics-row-change.negative { color: var(--red, #ff7f8e); }
 .cash-forecast-card { margin-bottom: 18px; }
+.cash-forecast-card .app-icon-button { margin: -10px -12px -10px 0; }
+.cash-forecast-form:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
 .reserve-balance, .cash-forecast-actions { display: grid; align-items: end; gap: 8px; grid-template-columns: minmax(0, 1fr) auto; }
 .cash-forecast-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .cash-forecast-actions label { grid-column: 1 / -1; }
@@ -607,5 +608,5 @@ button.category-disclosure-trigger { cursor: pointer; }
   .overview-page .bar-chart { height: clamp(240px, 21vw, 300px); }
   .overview-page .analytics-chart { height: 260px; }
   .overview-page .cash-forecast-chart { height: 260px; }
-  .overview-page .budget-daily-chart { height: 190px; }
+  .overview-page .budget-daily-chart { height: 230px; }
 }

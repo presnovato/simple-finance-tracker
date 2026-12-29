@@ -106,7 +106,6 @@ export function RhythmChart({
                 name="Расход"
                 fill="var(--red)"
                 radius={[5, 5, 2, 2]}
-                minPointSize={2}
                 onClick={handleBarClick}
               />
               <Bar
@@ -114,7 +113,6 @@ export function RhythmChart({
                 name="Доход"
                 fill="var(--green)"
                 radius={[5, 5, 2, 2]}
-                minPointSize={2}
                 onClick={handleBarClick}
               />
             </ComposedChart>
