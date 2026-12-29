@@ -1,9 +1,9 @@
 import { useRef, type PointerEvent, type RefObject } from 'react'
 import { TKCell, TKEmptyState, TKListGroup, TKSpinner } from 'tg-mini-app-uikit'
 
-import { formatDay, formatMoney } from '../../format'
+import { formatDay, formatMoney, formatRubles } from '../../format'
 import type { Operation } from '../../types'
-import { calculateDayTotals, compareOperations, dayNetTone, formatDayNet } from './historyHelpers'
+import { calculateDayTotals, compareOperations } from './historyHelpers'
 import { finishHistorySwipe, type SwipeStart } from './historySwipe'
 
 const EXPENSE = '#ff7f8e'
@@ -40,6 +40,7 @@ export function HistoryGroups({
       {[...groups.entries()].map(([opDate, operations]) => {
         const dayTotals = calculateDayTotals(operations)
         const dayNet = dayTotals.income - dayTotals.expense
+        const tone = dayNet >= 0.5 ? 'positive' : dayNet <= -0.5 ? 'negative' : ''
         return (
           <div className="history-group" key={opDate}>
             <TKListGroup
@@ -47,8 +48,8 @@ export function HistoryGroups({
               title={(
                 <span className="history-day-title">
                   <strong>{formatDay(opDate)}</strong>
-                  <span className={`history-day-net ${dayNetTone(dayNet)}`}>
-                    {formatDayNet(dayNet)}
+                  <span className={`history-day-net ${tone}`}>
+                    {tone === 'positive' && '+'}{formatRubles(dayNet)}
                   </span>
                 </span>
               )}

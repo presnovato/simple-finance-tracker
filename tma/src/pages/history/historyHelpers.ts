@@ -1,4 +1,3 @@
-import { formatRubles } from '../../format'
 import type { Categories, Operation } from '../../types'
 
 export function historyCategoryChips(
@@ -40,19 +39,4 @@ export function calculateDayTotals(operations: Pick<Operation, 'amount' | 'type'
     },
     { expense: 0, income: 0, transfer: 0 },
   )
-}
-
-function roundedDayNet(value: number): number {
-  return Math.round(value)
-}
-
-export function formatDayNet(value: number): string {
-  const rounded = roundedDayNet(value)
-  if (rounded === 0) return formatRubles(0)
-  return `${rounded > 0 ? '+' : ''}${formatRubles(rounded)}`
-}
-
-export function dayNetTone(value: number): '' | 'positive' | 'negative' {
-  const rounded = roundedDayNet(value)
-  return rounded > 0 ? 'positive' : rounded < 0 ? 'negative' : ''
 }
