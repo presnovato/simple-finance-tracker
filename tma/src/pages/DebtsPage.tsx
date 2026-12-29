@@ -46,7 +46,6 @@ import {
   EMPTY_SECTION_LOADING,
   GREEN,
   SHEET_SWITCH_DELAY_MS,
-  type CreditScope,
   type DebtLoadSection,
   type DebtTarget,
   type PersonalScope,
@@ -62,7 +61,7 @@ import { MetricTile } from './overview/MetricTile'
 import { isUpcomingFocus, resolveUpcomingFocus } from './upcomingFocus'
 
 
-export function DebtsPage({ focus, createRequest, createKind }: { focus?: UpcomingFocus | null; createRequest: number; createKind: 'credit' | 'personal' }) {
+export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | null; createRequest: number }) {
   const [activeCredits, setActiveCredits] = useState<Debt[]>([])
   const [closedCredits, setClosedCredits] = useState<Debt[]>([])
   const [archivedCredits, setArchivedCredits] = useState<Debt[]>([])
@@ -71,7 +70,7 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
   const [closedPersonal, setClosedPersonal] = useState<PersonalDebt[]>([])
   const [archivedPersonal, setArchivedPersonal] = useState<PersonalDebt[]>([])
   const [direction, setDirection] = useState<PersonalDebtDirection>('owed_to_me')
-  const [creditScope, setCreditScope] = useState<CreditScope>('active')
+  const [section, setSection] = useState<DebtTarget['kind']>('credit')
   const [personalScope, setPersonalScope] = useState<PersonalScope>('open')
   const [creating, setCreating] = useState(false)
   const [editingCredit, setEditingCredit] = useState<Debt | null>(null)
@@ -101,10 +100,10 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
   useEffect(() => {
     if (handledCreateRequest.current !== createRequest) {
       handledCreateRequest.current = createRequest
-      if (createKind === 'credit') setCreating(true)
+      if (section === 'credit') setCreating(true)
       else setCreatingPersonal(true)
     }
-  }, [createKind, createRequest])
+  }, [section, createRequest])
 
   const load = useCallback(async () => {
     void getUpcoming().then((data) => setEffectiveToday(data.date_from)).catch(() => {})
@@ -187,7 +186,7 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
     }
     const target = activeCredits.find((debt) => debt.id === resolution.focus.id)
     if (!target) return
-    setCreditScope('active')
+    setSection('credit')
     setHighlightedFocus(resolution.focus)
     window.setTimeout(() => {
       document.getElementById(`debt-card-${target.id}`)?.scrollIntoView({
@@ -213,6 +212,7 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
       setActionError('Личный долг недоступен')
       return
     }
+    setSection('personal')
     setPersonalScope('open')
     setDirection('i_owe')
     setHighlightedFocus(resolution.focus)
@@ -231,9 +231,7 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
     if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current)
   }, [])
 
-  const debts = creditScope === 'active'
-    ? activeCredits
-    : [...closedCredits, ...archivedCredits]
+  const inactiveCredits = [...closedCredits, ...archivedCredits]
   const personal = personalScope === 'open'
     ? openPersonal
     : personalScope === 'closed' ? closedPersonal : archivedPersonal
@@ -284,10 +282,25 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
     }
   }, [load, removing])
 
+  const renderCredit = (debt: Debt) => (
+    <div
+      key={debt.id}
+      id={`debt-card-${debt.id}`}
+      className={isUpcomingFocus(highlightedFocus, 'debt', debt.id) ? 'debt-highlight' : undefined}
+    >
+      <CreditCard
+        debt={debt}
+        onPay={() => setPaying({ kind: 'credit', debt })}
+        onMore={() => setActions({ kind: 'credit', debt })}
+        onRestore={() => void runAction(() => archiveDebt(debt.id, false))}
+      />
+    </div>
+  )
+
   return (
     <div className="page debts-page">
       {actionError && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось выполнить действие: {actionError}</TKNoticeBar></Toast>}
-      {(sectionErrors.credits || sectionErrors.summary || sectionErrors.personal) && (
+      {(section === 'credit' ? sectionErrors.credits || sectionErrors.summary : sectionErrors.personal) && (
         <Toast><TKNoticeBar
           className="notification-toast" role="alert" aria-live="assertive"
           tone="orange" action={<TKButton size="sm" variant="plain" onClick={refresh}>Повторить</TKButton>}
@@ -295,153 +308,131 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
           Часть данных не загрузилась
         </TKNoticeBar></Toast>
       )}
-          <section className="debt-section" aria-label="Кредиты">
-            <TKSegmented
-              full
-              ariaLabel="Фильтр кредитов"
-              options={[
-                { value: 'active', label: `Активные (${activeCredits.length})` },
-                { value: 'closed', label: `Закрытые (${closedCredits.length + archivedCredits.length})` },
-              ]}
-              value={creditScope}
-              onChange={(value) => setCreditScope(value as CreditScope)}
-            />
-
-            {creditScope === 'active' && (
-              <TKCard className="debt-total-card">
-                <DebtPayoffChart summary={summary} loading={sectionLoading.summary} error={sectionErrors.summary} />
-                {summary && !sectionLoading.summary && !sectionErrors.summary && summary.active_count > 0 && (
-                  <>
-                    <div className="debt-total-copy">
-                      <div>
-                        <span>Остаток долга</span>
-                        <strong>{formatRubles(summary.total_balance)}</strong>
-                      </div>
-                      <small>Погашено тела {formatRubles(summary.total_paid)} ({formatPercent(summary.progress)}%) из {formatRubles(summary.total_principal)}</small>
-                      {Number(summary.card_balance) > 0 && <small>Долг по картам {formatRubles(summary.card_balance)}</small>}
-                    </div>
-                    <TKProgress
-                      value={Number(summary.progress)}
-                      label={`Погашено ${summary.progress}%`}
-                      size="sm"
-                      style={{ '--tk-accent': GREEN, '--tk-accent-grad': GREEN } as CSSProperties}
-                    />
-                  </>
-                )}
-              </TKCard>
-            )}
-            {creditScope === 'active' && activeTotalMismatch && (
-              <TKNoticeBar tone="orange">Сумма активных записей не совпадает со сводкой. Проверь список кредитов; долги не изменены.</TKNoticeBar>
-            )}
-            {sectionErrors.summary && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить сводку: {sectionErrors.summary}</TKNoticeBar></Toast>}
-            {sectionErrors.credits && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить часть кредитов: {sectionErrors.credits}</TKNoticeBar></Toast>}
-            {sectionLoading.credits ? (
-              <div className="debt-inline-loading"><TKSpinner label="Загружаю кредиты" /></div>
-            ) : (
+      <TKSegmented
+        full
+        ariaLabel="Раздел долгов"
+        options={[
+          { value: 'credit', label: 'Кредиты' },
+          { value: 'personal', label: 'Долги' },
+        ]}
+        value={section}
+        onChange={(value) => setSection(value as DebtTarget['kind'])}
+      />
+      {section === 'credit' ? (
+        <section className="debt-section" aria-label="Кредиты">
+          <TKCard className="debt-total-card">
+            <DebtPayoffChart summary={summary} loading={sectionLoading.summary} error={sectionErrors.summary} />
+            {summary && !sectionLoading.summary && !sectionErrors.summary && summary.active_count > 0 && (
               <>
-                <div className="credit-grid">
-                  {debts.map((debt) => (
-                    <div
-                      key={debt.id}
-                      id={`debt-card-${debt.id}`}
-                      className={isUpcomingFocus(highlightedFocus, 'debt', debt.id) ? 'debt-highlight' : undefined}
-                    >
-                      <CreditCard
-                        debt={debt}
-                        onPay={() => setPaying({ kind: 'credit', debt })}
-                        onMore={() => setActions({ kind: 'credit', debt })}
-                        onRestore={() => void runAction(() => archiveDebt(debt.id, false))}
-                      />
-                    </div>
-                  ))}
-                </div>
-                {!debts.length && (
-                  <div className="debt-empty">
-                    <TKEmptyState
-                      title={creditScope === 'closed' ? 'Закрытых кредитов нет' : 'Кредитов пока нет'}
-                    />
+                <div className="debt-total-copy">
+                  <div>
+                    <span>Остаток долга</span>
+                    <strong>{formatRubles(summary.total_balance)}</strong>
                   </div>
-                )}
-                {creditScope === 'active' && activeCredits.length > 0 && (
-                  <UpcomingPayments payments={upcomingPayments} onPay={setPaying} />
-                )}
-
+                  <small>Погашено тела {formatRubles(summary.total_paid)} ({formatPercent(summary.progress)}%) из {formatRubles(summary.total_principal)}</small>
+                  {Number(summary.card_balance) > 0 && <small>Долг по картам {formatRubles(summary.card_balance)}</small>}
+                </div>
+                <TKProgress
+                  value={Number(summary.progress)}
+                  label={`Погашено ${summary.progress}%`}
+                  size="sm"
+                  style={{ '--tk-accent': GREEN, '--tk-accent-grad': GREEN } as CSSProperties}
+                />
               </>
             )}
-
-          </section>
-
-          <section className="debt-section personal-section" aria-labelledby="personal-heading">
-            <div className="section-heading">
-              <div>
-                <h2 id="personal-heading">Личные долги</h2>
+          </TKCard>
+          {activeTotalMismatch && (
+            <TKNoticeBar tone="orange">Сумма активных записей не совпадает со сводкой. Проверь список кредитов; долги не изменены.</TKNoticeBar>
+          )}
+          {sectionErrors.summary && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить сводку: {sectionErrors.summary}</TKNoticeBar></Toast>}
+          {sectionErrors.credits && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить часть кредитов: {sectionErrors.credits}</TKNoticeBar></Toast>}
+          {sectionLoading.credits ? (
+            <div className="debt-inline-loading"><TKSpinner label="Загружаю кредиты" /></div>
+          ) : (
+            <>
+              <div className="credit-grid">
+                {activeCredits.map(renderCredit)}
               </div>
-            </div>
-            {sectionErrors.personal && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить часть личных долгов: {sectionErrors.personal}</TKNoticeBar></Toast>}
-            {!sectionLoading.personal && (
-              <div className="personal-debt-totals" aria-label="Итоги личных долгов">
-                <MetricTile
-                  className="positive"
-                  label="Мне должны"
-                  value={formatRubles(personalTotals.owedToMe)}
-                />
-                <MetricTile
-                  className="negative"
-                  label="Я должен"
-                  value={formatRubles(personalTotals.iOwe)}
-                />
-                <MetricTile
-                  className={`personal-debt-net${netBalance < 0 ? ' negative' : netBalance > 0 ? ' positive' : ''}`}
-                  label="Сальдо"
-                  value={formatRubles(netBalance)}
-                />
-              </div>
-            )}
-            <TKSegmented
-              full
-              ariaLabel="Фильтр личных долгов"
-              options={[
-                { value: 'open', label: `Открытые (${openPersonal.length})` },
-                { value: 'closed', label: `Закрытые (${closedPersonal.length})` },
-                { value: 'archived', label: `Архив (${archivedPersonal.length})` },
-              ]}
-              value={personalScope}
-              onChange={(value) => setPersonalScope(value as PersonalScope)}
-            />
-            <TKSegmented
-              full
-              ariaLabel="Направление личного долга"
-              options={[
-                { value: 'owed_to_me', label: 'Мне должны' },
-                { value: 'i_owe', label: 'Я должен' },
-              ]}
-              value={direction}
-              onChange={(value) => setDirection(value as PersonalDebtDirection)}
-            />
-
-            {sectionLoading.personal ? (
-              <div className="debt-inline-loading"><TKSpinner label="Загружаю личные долги" /></div>
-            ) : shownPersonal.length ? (
-              <div className="personal-debt-grid">
-                {shownPersonal.map((debt) => (
-                  <PersonalDebtCard
-                    key={debt.id}
-                    id={`personal-debt-card-${debt.id}`}
-                    className={isUpcomingFocus(highlightedFocus, 'personal_debt', debt.id) ? 'focus-highlight' : undefined}
-                    debt={debt}
-                    onPay={() => setPaying({ kind: 'personal', debt })}
-                    onAdvance={() => setAdvancingPersonal(debt)}
-                    onMore={() => setActions({ kind: 'personal', debt })}
-                    onRestore={() => void runAction(() => archivePersonalDebt(debt.id, false))}
-                  />
-                ))}
-              </div>
-            ) : (
-              <TKEmptyState
-                title={personalScope === 'archived' ? 'Архив личных долгов пуст' : personalScope === 'closed' ? 'Закрытых личных долгов нет' : direction === 'owed_to_me' ? 'Никто не должен' : 'Ты никому не должен'}
+              {activeCredits.length > 0 && (
+                <UpcomingPayments payments={upcomingPayments} onPay={setPaying} />
+              )}
+              {inactiveCredits.length > 0 && (
+                <details className="closed-credits">
+                  <summary>Закрытые кредиты ({inactiveCredits.length})</summary>
+                  <div className="credit-grid">{inactiveCredits.map(renderCredit)}</div>
+                </details>
+              )}
+            </>
+          )}
+        </section>
+      ) : (
+        <section className="debt-section personal-section" aria-label="Личные долги">
+          {sectionErrors.personal && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить часть личных долгов: {sectionErrors.personal}</TKNoticeBar></Toast>}
+          {!sectionLoading.personal && (
+            <div className="personal-debt-totals" aria-label="Итоги личных долгов">
+              <MetricTile
+                className="positive"
+                label="Мне должны"
+                value={formatRubles(personalTotals.owedToMe)}
               />
-            )}
-          </section>
+              <MetricTile
+                className="negative"
+                label="Я должен"
+                value={formatRubles(personalTotals.iOwe)}
+              />
+              <MetricTile
+                className={`personal-debt-net${netBalance < 0 ? ' negative' : netBalance > 0 ? ' positive' : ''}`}
+                label="Сальдо"
+                value={formatRubles(netBalance)}
+              />
+            </div>
+          )}
+          <TKSegmented
+            full
+            ariaLabel="Фильтр личных долгов"
+            options={[
+              { value: 'open', label: `Открытые (${openPersonal.length})` },
+              { value: 'closed', label: `Закрытые (${closedPersonal.length})` },
+              { value: 'archived', label: `Архив (${archivedPersonal.length})` },
+            ]}
+            value={personalScope}
+            onChange={(value) => setPersonalScope(value as PersonalScope)}
+          />
+          <TKSegmented
+            full
+            ariaLabel="Направление личного долга"
+            options={[
+              { value: 'owed_to_me', label: 'Мне должны' },
+              { value: 'i_owe', label: 'Я должен' },
+            ]}
+            value={direction}
+            onChange={(value) => setDirection(value as PersonalDebtDirection)}
+          />
+
+          {sectionLoading.personal ? (
+            <div className="debt-inline-loading"><TKSpinner label="Загружаю личные долги" /></div>
+          ) : shownPersonal.length ? (
+            <div className="personal-debt-grid">
+              {shownPersonal.map((debt) => (
+                <PersonalDebtCard
+                  key={debt.id}
+                  id={`personal-debt-card-${debt.id}`}
+                  className={isUpcomingFocus(highlightedFocus, 'personal_debt', debt.id) ? 'focus-highlight' : undefined}
+                  debt={debt}
+                  onPay={() => setPaying({ kind: 'personal', debt })}
+                  onAdvance={() => setAdvancingPersonal(debt)}
+                  onMore={() => setActions({ kind: 'personal', debt })}
+                  onRestore={() => void runAction(() => archivePersonalDebt(debt.id, false))}
+                />
+              ))}
+            </div>
+          ) : (
+            <TKEmptyState
+              title={personalScope === 'archived' ? 'Архив личных долгов пуст' : personalScope === 'closed' ? 'Закрытых личных долгов нет' : direction === 'owed_to_me' ? 'Никто не должен' : 'Ты никому не должен'}
+            />
+          )}
+        </section>
+      )}
       <TKSheet open={creating || Boolean(editingCredit)} onClose={() => { setCreating(false); setEditingCredit(null) }} title={editingCredit ? 'Редактировать кредит' : 'Новый кредит'}>
         <CreditForm debt={editingCredit ?? undefined} onSaved={() => { setCreating(false); setEditingCredit(null); refresh() }} />
       </TKSheet>

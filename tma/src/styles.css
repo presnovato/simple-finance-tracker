@@ -353,7 +353,8 @@ body:has(.app-shell--history) :is([role="dialog"], [data-tk-scrim], .sheet, .she
 .debts-page .page-heading { align-items: flex-start; }
 .debts-page .page-heading > div:first-child { min-width: 0; }
 .debt-freshness { display: block; margin-top: 7px; color: var(--muted); font-size: 10px; }
-.debt-section { display: grid; min-width: 0; gap: 14px; margin-bottom: 28px; }
+.closed-credits summary { padding: 12px 0; cursor: pointer; font-weight: 600; }
+.debt-section { margin-top: 14px; display: grid; min-width: 0; gap: 14px; margin-bottom: 28px; }
 .section-heading { display: flex; min-width: 0; align-items: flex-end; justify-content: space-between; gap: 14px; }
 .section-actions { display: flex; align-items: center; gap: 9px; }
 .section-heading h2 { margin: 3px 0 0; font-size: 20px; }

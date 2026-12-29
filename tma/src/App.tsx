@@ -1,6 +1,6 @@
 import { AppIcon } from './components/AppIcon'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { TKButton, TKProvider, TKSheet } from 'tg-mini-app-uikit'
+import { TKProvider } from 'tg-mini-app-uikit'
 import { ServicePage } from './components/ServicePage'
 import { haptic } from './telegram'
 import type { HistoryPreset, UpcomingFocus } from './types'
@@ -42,8 +42,6 @@ export default function App() {
   const [upcomingFocus, setUpcomingFocus] = useState<UpcomingFocus | null>(null)
   const [createRequest, setCreateRequest] = useState(0)
   const [pendingCreateTab, setPendingCreateTab] = useState<Tab | null>(null)
-  const [debtCreateChoice, setDebtCreateChoice] = useState(false)
-  const [debtCreateKind, setDebtCreateKind] = useState<'credit' | 'personal'>('credit')
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const overviewScroll = useRef(0)
   const returnFocus = useRef<HTMLElement | null>(null)
@@ -132,17 +130,9 @@ export default function App() {
       setPresetVersion((value) => value + 1)
       setPendingCreateTab('history')
       setTab('history')
-    } else if (tab === 'debts') {
-      setDebtCreateChoice(true)
     } else {
       setCreateRequest((value) => value + 1)
     }
-  }
-
-  const createDebt = (kind: 'credit' | 'personal') => {
-    setDebtCreateKind(kind)
-    setDebtCreateChoice(false)
-    setCreateRequest((value) => value + 1)
   }
 
   const openHistory = (preset: HistoryPreset) => {
@@ -242,7 +232,7 @@ export default function App() {
                   onReturnToOverview={historyReturn?.kind === 'overview' ? returnToOverview : undefined}
                 />
               )}
-              {tab === 'debts' && <DebtsPage focus={upcomingFocus} createRequest={createRequest} createKind={debtCreateKind} />}
+              {tab === 'debts' && <DebtsPage focus={upcomingFocus} createRequest={createRequest} />}
               {tab === 'subs' && <SubscriptionsPage focus={upcomingFocus} createRequest={createRequest} openUpcoming={openUpcoming} />}
               {tab === 'service' && <ServicePage />}
             </Suspense>
@@ -255,13 +245,6 @@ export default function App() {
           <AppIcon name="plus" size={25} />
         </button>
       )}
-
-      <TKSheet open={debtCreateChoice} onClose={() => setDebtCreateChoice(false)} title="Что добавить">
-        <div className="add-choice-list">
-          <TKButton full variant="filled" onClick={() => createDebt('credit')}>Кредит или рассрочку</TKButton>
-          <TKButton full variant="tonal" onClick={() => createDebt('personal')}>Личный долг</TKButton>
-        </div>
-      </TKSheet>
 
       <nav className="bottom-tabs bottom-tabs--five" aria-label="Разделы приложения">
         {tabs.map((item) => (
