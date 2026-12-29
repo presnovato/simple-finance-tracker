@@ -181,6 +181,11 @@ async def test_debts_summary_serializes_decimal_values(monkeypatch):
         assert payload["total_paid"] == "30000.00"
         assert payload["progress"] == "30.00"
         assert len(payload["curve"]) == 181
+        forecast = await client.get("/api/debts/summary?forecast=6m")
+        curve = (await forecast.json())["curve"]
+        assert curve[0]["date"] == "2026-07-21"
+        assert curve[0]["loans_actual"] == "70000.00"
+        assert curve[-1]["date"] == "2027-01-21"
         today = next(point for point in payload["curve"] if point["date"] == "2026-07-21")
         assert today["loans_actual"] == "70000.00"
         assert today["cards_actual"] is None

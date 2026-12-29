@@ -365,11 +365,6 @@ body:has(.app-shell--history) :is([role="dialog"], [data-tk-scrim], .sheet, .she
 .debt-total-copy > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
 .debt-total-copy span, .debt-total-copy small { color: var(--muted); font-size: 11px; }
 .debt-total-copy strong { font-size: 22px; white-space: nowrap; }
-.debt-total-chart { margin: 0; padding: 16px; border: 1px solid rgba(255,255,255,.08); border-radius: 16px; }
-.debt-chart-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 12px; color: var(--tg-theme-hint-color, #969baa); font-size: 11px; }
-.debt-chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.debt-chart-legend i { width: 14px; height: 3px; border-radius: 4px; }
-.debt-chart-legend i.forecast { background: transparent !important; border-top: 2px dashed currentColor; }
 .debt-chart-note { margin: 14px 0 0; color: var(--tg-theme-hint-color, #969baa); font-size: 13px; }
 .debt-inline-loading { display: grid; min-height: 88px; place-items: center; }
 .debt-priority-card { border-color: rgba(119,230,182,.28); background: linear-gradient(145deg, rgba(24, 37, 36, .98), rgba(18, 25, 29, .98)); }
@@ -397,7 +392,7 @@ body:has(.app-shell--history) :is([role="dialog"], [data-tk-scrim], .sheet, .she
 .debt-priority-empty, .debt-priority-more { margin: 14px 0 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
 .debt-priority-more { display: block; text-align: center; }
 .card-heading h3 { margin: 3px 0 0; font-size: 16px; }
-.debt-chart { width: 100%; height: 190px; margin-top: 10px; }
+.debt-chart { width: 100%; height: 190px; margin-bottom: 12px; }
 .credit-grid { display: grid; min-width: 0; gap: 12px; }
 .debt-empty { display: grid; justify-items: center; gap: 10px; }
 .credit-card.closed { opacity: .7; }

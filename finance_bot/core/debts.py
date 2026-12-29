@@ -204,16 +204,18 @@ def debt_curve(
     return result
 
 
-def debt_payoff_curve(debts: list[dict], today: date, days: int = 90) -> list[dict]:
+def debt_payoff_curve(
+    debts: list[dict], today: date, days: int = 90, *, forward_only: bool = False,
+) -> list[dict]:
     """Daily category balances; unknown history or schedules remain gaps."""
-    start = today - timedelta(days=days)
+    start = today if forward_only else today - timedelta(days=days)
     points = {
         start + timedelta(days=offset): {
             "date": (start + timedelta(days=offset)).isoformat(),
             "loans_actual": None, "cards_actual": None,
             "loans_forecast": None, "cards_forecast": None,
         }
-        for offset in range(days * 2 + 1)
+        for offset in range((today - start).days + days + 1)
     }
     for kind, actual_key, forecast_key in (
         ("loan", "loans_actual", "loans_forecast"),

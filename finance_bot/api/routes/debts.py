@@ -9,6 +9,7 @@ from finance_bot.api import schemas
 from finance_bot.api.context import BUDGET_BOT_KEY
 from finance_bot.core.dates import effective_today
 from finance_bot.core.debts import (
+    add_months,
     debt_payoff_curve,
     forecast_closure_date,
     progress_percent,
@@ -197,7 +198,7 @@ async def delete_debt(request: web.Request) -> web.Response:
     return web.json_response({"deleted": True})
 
 
-async def debts_summary_data() -> dict:
+async def debts_summary_data(*, six_months: bool = False) -> dict:
     debt_rows = await queries.list_debts()
     active_rows = [row for row in debt_rows if row.get("status") == "active"]
     loans = [row for row in active_rows if row.get("kind") != "credit_card"]
@@ -210,12 +211,17 @@ async def debts_summary_data() -> dict:
         (repaid_principal(row["principal"], row["balance"]) for row in loans),
         Decimal("0"),
     )
-    curve_rows = []
-    for row in active_rows:
-        curve_row = dict(row)
-        curve_row["history"] = await queries.debt_history(row["id"])
-        curve_rows.append(curve_row)
-    curve = debt_payoff_curve(curve_rows, effective_today())
+    today = effective_today()
+    if six_months:
+        days = (add_months(today, 6) - today).days
+        curve = debt_payoff_curve(active_rows, today, days, forward_only=True)
+    else:
+        curve_rows = []
+        for row in active_rows:
+            curve_row = dict(row)
+            curve_row["history"] = await queries.debt_history(row["id"])
+            curve_rows.append(curve_row)
+        curve = debt_payoff_curve(curve_rows, today)
     return {
         "total_principal": schemas.money_string(total_principal),
         "total_balance": schemas.money_string(total_balance),
@@ -233,8 +239,8 @@ async def debts_summary_data() -> dict:
     }
 
 
-async def debts_summary(_: web.Request) -> web.Response:
-    return web.json_response(await debts_summary_data())
+async def debts_summary(request: web.Request) -> web.Response:
+    return web.json_response(await debts_summary_data(six_months=request.query.get("forecast") == "6m"))
 
 
 def register(app: web.Application) -> None:

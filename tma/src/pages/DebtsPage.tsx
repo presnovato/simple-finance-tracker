@@ -133,7 +133,7 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
 
     const loadSummary = async () => {
       try {
-        const debtSummary = await api<DebtSummary>('/api/debts/summary')
+        const debtSummary = await api<DebtSummary>('/api/debts/summary?forecast=6m')
         if (version !== requestVersion.current) return
         setSummary(debtSummary)
       } catch (reason) {
@@ -233,7 +233,7 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
 
   const debts = creditScope === 'active'
     ? activeCredits
-    : creditScope === 'closed' ? closedCredits : archivedCredits
+    : [...closedCredits, ...archivedCredits]
   const personal = personalScope === 'open'
     ? openPersonal
     : personalScope === 'closed' ? closedPersonal : archivedPersonal
@@ -301,25 +301,17 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
               ariaLabel="Фильтр кредитов"
               options={[
                 { value: 'active', label: `Активные (${activeCredits.length})` },
-                { value: 'closed', label: `Закрытые (${closedCredits.length})` },
-                { value: 'archived', label: `Архив (${archivedCredits.length})` },
+                { value: 'closed', label: `Закрытые (${closedCredits.length + archivedCredits.length})` },
               ]}
               value={creditScope}
               onChange={(value) => setCreditScope(value as CreditScope)}
             />
 
-            {creditScope === 'active' && <DebtPayoffChart summary={summary} loading={sectionLoading.summary} error={sectionErrors.summary} today={effectiveToday} />}
-            {creditScope === 'active' && activeTotalMismatch && (
-              <TKNoticeBar tone="orange">Сумма активных записей не совпадает со сводкой. Проверь список кредитов; долги не изменены.</TKNoticeBar>
-            )}
-            {sectionErrors.summary && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить сводку: {sectionErrors.summary}</TKNoticeBar></Toast>}
-            {sectionErrors.credits && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить часть кредитов: {sectionErrors.credits}</TKNoticeBar></Toast>}
-            {sectionLoading.credits ? (
-              <div className="debt-inline-loading"><TKSpinner label="Загружаю кредиты" /></div>
-            ) : (
-              <>
-                {creditScope === 'active' && summary && activeCredits.length > 0 && (
-                  <TKCard className="debt-total-card">
+            {creditScope === 'active' && (
+              <TKCard className="debt-total-card">
+                <DebtPayoffChart summary={summary} loading={sectionLoading.summary} error={sectionErrors.summary} />
+                {summary && !sectionLoading.summary && !sectionErrors.summary && summary.active_count > 0 && (
+                  <>
                     <div className="debt-total-copy">
                       <div>
                         <span>Остаток долга</span>
@@ -334,9 +326,19 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
                       size="sm"
                       style={{ '--tk-accent': GREEN, '--tk-accent-grad': GREEN } as CSSProperties}
                     />
-                  </TKCard>
+                  </>
                 )}
-
+              </TKCard>
+            )}
+            {creditScope === 'active' && activeTotalMismatch && (
+              <TKNoticeBar tone="orange">Сумма активных записей не совпадает со сводкой. Проверь список кредитов; долги не изменены.</TKNoticeBar>
+            )}
+            {sectionErrors.summary && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить сводку: {sectionErrors.summary}</TKNoticeBar></Toast>}
+            {sectionErrors.credits && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить часть кредитов: {sectionErrors.credits}</TKNoticeBar></Toast>}
+            {sectionLoading.credits ? (
+              <div className="debt-inline-loading"><TKSpinner label="Загружаю кредиты" /></div>
+            ) : (
+              <>
                 <div className="credit-grid">
                   {debts.map((debt) => (
                     <div
@@ -356,7 +358,7 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
                 {!debts.length && (
                   <div className="debt-empty">
                     <TKEmptyState
-                      title={creditScope === 'archived' ? 'Архив кредитов пуст' : creditScope === 'closed' ? 'Закрытых кредитов нет' : 'Кредитов пока нет'}
+                      title={creditScope === 'closed' ? 'Закрытых кредитов нет' : 'Кредитов пока нет'}
                     />
                   </div>
                 )}
