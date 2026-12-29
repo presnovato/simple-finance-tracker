@@ -154,7 +154,9 @@ async def save_reserve(amount: Decimal, included_in_balance: bool, today: date) 
     return {"amount": schemas.money_string(amount), "included_in_balance": included_in_balance}
 
 
-async def transfer_reserve(direction: str, amount: Decimal, key: str, today: date) -> dict:
+async def transfer_reserve(
+    direction: str, amount: Decimal, key: str, today: date, *, expected: Decimal | None = None
+) -> dict:
     pool = get_pool()
     async with pool.acquire() as conn:
         async with conn.transaction():
@@ -170,6 +172,8 @@ async def transfer_reserve(direction: str, amount: Decimal, key: str, today: dat
             reserve = await conn.fetchrow("SELECT amount FROM cash_reserve WHERE id = 1")
             if reserve is None:
                 raise ValueError("Сначала укажи начальный остаток резерва")
+            if expected is not None and reserve["amount"] != to_cents(expected):
+                raise ValueError("Остаток изменился. Обнови прогноз и проверь сумму.")
             delta = to_cents(amount) * (1 if direction == "in" else -1)
             next_amount = reserve["amount"] + delta
             if next_amount < 0:

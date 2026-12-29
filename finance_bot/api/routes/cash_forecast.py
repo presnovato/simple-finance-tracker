@@ -39,6 +39,15 @@ async def transfer_reserve(request: web.Request) -> web.Response:
         return _error("нужен корректный Idempotency-Key")
     try:
         data = await request.json()
+        if isinstance(data, dict) and set(data) == {"balance", "expected"}:
+            expected = schemas.nonnegative_money(data["expected"])
+            delta = schemas.nonnegative_money(data["balance"]) - expected
+            if not delta:
+                return _error("Остаток не изменился")
+            result = await cash_forecast.transfer_reserve(
+                "in" if delta > 0 else "out", abs(delta), key, effective_today(), expected=expected
+            )
+            return web.json_response(result)
         if not isinstance(data, dict) or set(data) != {"direction", "amount"}:
             raise schemas.ValidationError("ожидаются direction и amount")
         if data["direction"] not in {"in", "out"}:

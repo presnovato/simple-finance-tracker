@@ -35,7 +35,7 @@ def nonnegative_money(value: object, field: str = "balance") -> Decimal:
         amount = Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     except (InvalidOperation, ValueError) as exc:
         raise ValidationError(f"некорректное поле {field}") from exc
-    if amount < 0 or amount >= MAX_ABS_AMOUNT:
+    if not amount.is_finite() or amount < 0 or amount >= MAX_ABS_AMOUNT:
         raise ValidationError(f"{field} вне допустимого диапазона")
     return amount
 

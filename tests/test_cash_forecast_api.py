@@ -57,6 +57,23 @@ async def test_cash_forecast_api_validates_auth_and_reserve_idempotency(sqlite_d
         )
         assert response.status == 409
         assert len(await queries.list_operations()) == 1
+
+        async def adjust(balance, expected, key):
+            return await client.post(
+                "/api/cash-forecast/reserve/transfers",
+                json={"balance": balance, "expected": expected},
+                headers={"Idempotency-Key": key},
+            )
+
+        assert (await adjust("7500.25", "7000", "adjust")).status == 200
+        assert (await (await adjust("7500.25", "7000", "adjust")).json())["replayed"]
+        assert (await adjust("100", "7000", "stale")).status == 409
+        assert (await adjust("NaN", "7500.25", "invalid")).status == 400
+        assert (await adjust("-1", "7500.25", "negative")).status == 400
+        assert (await adjust("0", "7500.25", "clear")).status == 200
+        forecast = await (await client.get("/api/cash-forecast")).json()
+        assert Decimal(forecast["reserve"]) == 0
+        assert len(await queries.list_operations()) == 3
     finally:
         await client.close()
 
