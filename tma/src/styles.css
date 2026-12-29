@@ -89,9 +89,8 @@ button { color: inherit; }
 .budget-empty { display: grid; justify-items: center; gap: 12px; padding: 12px 0 2px; text-align: center; }
 .budget-empty p { max-width: 430px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .overview-budget-loading, .overview-budget-card { margin-bottom: 18px; }
-.budget-overall, .budget-category-only { display: grid; gap: 8px; margin-top: 12px; padding: 13px; border-radius: 14px; background: rgba(119,230,182,.08); }
-.budget-overall.budget-status-warning { background: rgba(255,202,106,.08); }
-.budget-overall.budget-status-exceeded { background: rgba(255,127,142,.08); }
+.budget-overall, .budget-category-only { display: grid; gap: 8px; margin-top: 12px; padding: 13px; border-radius: 14px; background: var(--tk-surface-2); }
+.budget-status-exceeded .budget-overall-value { color: var(--red); }
 .budget-overall-clickable { cursor: pointer; }
 .budget-overall-clickable:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .budget-overall-value { display: flex; align-items: center; gap: 7px; }
@@ -175,7 +174,8 @@ button { color: inherit; }
 .chart-empty { display: grid; min-height: 168px; margin-top: 12px; padding: 20px; place-items: center; border-radius: 14px; background: var(--tk-surface-2); color: var(--muted); font-size: 12px; line-height: 1.5; text-align: center; }
 
 .category-breakdown-card { margin-bottom: 18px; }
-.category-disclosure-trigger { display: flex; width: 100%; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.category-disclosure-trigger { display: flex; width: 100%; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
+button.category-disclosure-trigger { cursor: pointer; }
 .category-disclosure-copy { display: grid; min-width: 0; gap: 3px; }
 .category-disclosure-title { font-size: 17px; font-weight: 700; line-height: 1.2; }
 .category-disclosure-summary { display: flex; flex: none; align-items: center; gap: 7px; color: var(--tk-text-2); font-size: 12px; }
@@ -238,12 +238,12 @@ button { color: inherit; }
 .empty-copy { color: var(--muted); font-size: 13px; }
 
 .history-page .page-heading { margin-bottom: 16px; }
+.history-page .page-heading:has(.page-heading-actions:empty) { margin-bottom: 0; }
 .history-toolbar { position: sticky; z-index: 4; top: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin: 0 -16px; padding: 8px 16px 10px; background: linear-gradient(#0b0d12 78%, rgba(11,13,18,.84) 92%, transparent); }
 .history-toolbar > * { min-width: 0; }
 .history-toolbar > button { min-height: 46px; white-space: nowrap; }
 .search-box { display: flex; align-items: center; gap: 9px; height: 46px; padding: 0 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--muted); }
 .search-box input { width: 100%; border: 0; outline: 0; background: transparent; color: #fff; }
-.history-filter-options > button { justify-self: start; }
 .history-filter-options > :first-child { min-width: 0; }
 /* TKSegmented задаёт отступы кнопок в style. */
 .history-filter-options [role="radio"], .debts-page [role="radio"] { min-width: 0; padding-inline: 4px !important; }
@@ -391,15 +391,11 @@ button { color: inherit; }
 .debt-priority-heading { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .debt-priority-heading h3 { margin: 3px 0 0; font-size: 17px; }
 .debt-alert-label { flex: none; padding: 6px 8px; border-radius: 8px; background: rgba(255,127,142,.12); color: var(--red); font-size: 10px; font-weight: 800; }
-.debt-obligation-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
-.debt-obligation-grid > div { display: grid; min-width: 0; gap: 4px; padding: 10px 9px; border: 1px solid rgba(255,255,255,.06); border-radius: 12px; background: rgba(255,255,255,.035); }
-.debt-obligation-grid span { overflow: hidden; color: var(--muted); font-size: 10px; line-height: 1.25; text-overflow: ellipsis; }
-.debt-obligation-grid strong { font-size: 14px; overflow-wrap: anywhere; }
-@media (max-width: 480px) {
-  .debt-obligation-grid { grid-template-columns: 1fr; }
-  .debt-obligation-grid > div { grid-template-columns: 1fr auto; align-items: center; }
-  .debt-obligation-grid strong { grid-row: span 2; }
-}
+.debt-obligation-grid { display: grid; gap: 10px; }
+.debt-obligation-grid > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 8px; }
+.debt-obligation-grid span { font-size: 13px; }
+.debt-obligation-grid strong { font-size: 14px; overflow-wrap: anywhere; text-align: right; }
+.debt-obligation-grid small { grid-column: 1 / -1; color: var(--tk-text-2); font-size: 12px; }
 .debts-page .positive { color: var(--green); }
 .debts-page .negative { color: var(--red); }
 .upcoming-payment-list { display: grid; gap: 0; margin-top: 12px; }
@@ -495,8 +491,8 @@ button { color: inherit; }
   .credit-actions { justify-content: flex-start; }
   .credit-actions button { flex: 1 1 auto; }
   .debts-page .page-heading { gap: 8px; }
-  .debt-obligation-grid, .personal-debt-totals { gap: 5px; }
-  .debt-obligation-grid > div, .personal-debt-totals > div { padding-right: 7px; padding-left: 7px; }
+  .personal-debt-totals { gap: 5px; }
+  .personal-debt-totals > div { padding-right: 7px; padding-left: 7px; }
   .upcoming-payment-row { grid-template-columns: minmax(0, 1fr) auto; }
   .upcoming-payment-row > button { grid-column: 1 / -1; justify-self: stretch; }
 }

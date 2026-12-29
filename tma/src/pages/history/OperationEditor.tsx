@@ -25,11 +25,12 @@ interface EditorProps {
   operation: Operation | null
   categories: Categories
   onSaved: () => void
+  onCapture?: () => void
   onConfirm?: () => void
   onDelete?: () => void
 }
 
-export function OperationEditor({ draft, operation, categories, onSaved, onConfirm, onDelete }: EditorProps) {
+export function OperationEditor({ draft, operation, categories, onSaved, onCapture, onConfirm, onDelete }: EditorProps) {
   const initialForm = operation ? formFromOperation(operation) : emptyOperationForm(draft)
   const baseline = useRef(initialForm)
   const [form, setForm] = useState(initialForm)
@@ -78,6 +79,11 @@ export function OperationEditor({ draft, operation, categories, onSaved, onConfi
 
   return (
     <div className="history-editor-form">
+      {onCapture && (
+        <TKButton full variant="tonal" disabled={form !== baseline.current} onClick={onCapture}>
+          Ввести текстом или загрузить чек
+        </TKButton>
+      )}
       <TKInput
         label="Сумма"
         inputMode="decimal"

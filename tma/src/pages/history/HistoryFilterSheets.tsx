@@ -11,6 +11,8 @@ import type { Categories, OperationType } from '../../types'
 
 export function HistoryFilterSheets({
   filterOpen,
+  showDeleted,
+  onToggleDeleted,
   periodOpen,
   category,
   categoryNull,
@@ -35,6 +37,8 @@ export function HistoryFilterSheets({
   onClearFilters,
 }: {
   filterOpen: boolean
+  showDeleted: boolean
+  onToggleDeleted: () => void
   periodOpen: boolean
   category: string
   categoryNull: boolean
@@ -69,7 +73,7 @@ export function HistoryFilterSheets({
           <section className="history-filter-section">
             <div className="history-filter-section-heading">
               <strong>Период</strong>
-              <span>{periodLabel || (date ? `День ${formatDay(date)}` : 'Любой')}</span>
+              {(periodLabel || date) && <span>{periodLabel || `День ${formatDay(date)}`}</span>}
             </div>
             <TKButton
               full
@@ -91,7 +95,7 @@ export function HistoryFilterSheets({
           <section className="history-filter-section">
             <div className="history-filter-section-heading">
               <strong>Категория</strong>
-              <span>{[needsReview ? 'На проверке' : null, categoryNull ? 'Без категории' : null, categoryChips.find((chip) => chip.value === category && chip.type === type)?.label || category || null].filter(Boolean).join(' · ') || 'Любая'}</span>
+              {(needsReview || categoryNull || category) && <span>{[needsReview ? 'На проверке' : null, categoryNull ? 'Без категории' : null, categoryChips.find((chip) => chip.value === category && chip.type === type)?.label || category || null].filter(Boolean).join(' · ')}</span>}
             </div>
             <div className="history-category-options">
               <TKChip selected={needsReview} onClick={onToggleNeedsReview}>
@@ -111,6 +115,10 @@ export function HistoryFilterSheets({
               ))}
             </div>
           </section>
+
+          <div className="history-category-options">
+            <TKChip selected={showDeleted} onClick={onToggleDeleted}>Удалённые</TKChip>
+          </div>
 
           {activeFilterCount > 0 && (
             <TKButton

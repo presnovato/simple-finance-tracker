@@ -40,6 +40,17 @@ export function UpcomingPaymentsCard({
   const incomplete = Boolean(data?.errors?.length)
   const laterItems = (data?.next_30_days ?? []).filter((item) => item.date > (data?.date_to ?? ''))
 
+  if (!includeContext && data && !incomplete && !items.length) {
+    return (
+      <TKCard className="upcoming-payments-card">
+        <div className="category-disclosure-trigger">
+          <span className="category-disclosure-title">Платежи на 7 дней</span>
+          <b className="upcoming-count">0</b>
+        </div>
+      </TKCard>
+    )
+  }
+
   return (
     <TKCard className="upcoming-payments-card">
       <button
@@ -71,9 +82,6 @@ export function UpcomingPaymentsCard({
               <PaymentTotal incomplete={incomplete} title="Ближайшие 7 дней" items={items} />
               <PaymentTotal incomplete={incomplete} title="Ближайшие 30 дней" items={data.next_30_days ?? []} />
             </div>
-          )}
-          {data && items.length === 0 && (
-            <p className="category-breakdown-empty">Известных платежей на ближайшие 7 дней нет.</p>
           )}
           {items.map((item) => <PaymentRow key={itemKey(item)} item={item} onOpen={onOpen} />)}
           {includeContext && data?.overdue?.length ? (

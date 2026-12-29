@@ -292,7 +292,7 @@ export function HistoryPage({
       ? `${formatDay(dateFrom)} — ${formatDay(dateTo)}`
       : `${dateFrom ? 'С' : 'По'} ${formatDay(dateFrom || dateTo)}`
     : ''
-  const activeFilterCount = Number(needsReview)
+  const activeFilterCount = Number(needsReview) + Number(showDeleted)
     + Number(Boolean(dateFrom || dateTo))
     + Number(Boolean(date))
     + Number(Boolean(category))
@@ -305,9 +305,6 @@ export function HistoryPage({
           <h1 className="visually-hidden">История</h1>
         </div>
         <div className="page-heading-actions">
-          <TKButton size="sm" variant="tonal" onClick={() => setCaptureOpen(true)}>
-            Быстрый ввод
-          </TKButton>
           {onReturnToOverview && (
             <TKButton size="sm" variant="plain" onClick={onReturnToOverview}>
               К обзору
@@ -344,17 +341,13 @@ export function HistoryPage({
           value={type}
           onChange={(value) => setType(value as OperationType | '')}
         />
-        <TKChip
-          selected={showDeleted}
-          onClick={() => {
-            setEditing(null)
-            setShowDeleted((value) => !value)
-          }}
-        >
-          Удалённые
-        </TKChip>
         {activeFilterCount > 0 && (
           <div className="history-active-filters">
+            {showDeleted && (
+              <TKChip selected removable onClick={() => setShowDeleted(false)} onRemove={() => setShowDeleted(false)}>
+                Удалённые
+              </TKChip>
+            )}
             {needsReview && (
               <TKChip
                 selected
@@ -418,6 +411,8 @@ export function HistoryPage({
 
       <HistoryFilterSheets
         filterOpen={filterSheetOpen}
+        showDeleted={showDeleted}
+        onToggleDeleted={() => setShowDeleted((value) => !value)}
         periodOpen={periodSheetOpen}
         category={category}
         categoryNull={categoryNull}
@@ -506,6 +501,10 @@ export function HistoryPage({
       <TKSheet open={Boolean(creating)} onClose={() => setCreating(null)} title="Новая операция">
         {creating && <OperationEditor
           draft={creating}
+          onCapture={() => {
+            setCreating(null)
+            setCaptureOpen(true)
+          }}
           operation={null}
           categories={categories}
           onSaved={replaceItem}

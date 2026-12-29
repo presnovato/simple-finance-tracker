@@ -148,7 +148,7 @@ export function CaptureSheet({ open, onClose, onSaved, onManual }: Props) {
       setResult({
         status: 'saved',
         saved: 0,
-        message: 'Дубль удалён. Вернуть можно в «Истории» → «Удалённые».',
+        message: 'Дубль удалён. Вернуть можно в «Истории» → «Фильтры» → «Удалённые».',
       })
       onSaved()
     } catch (reason) {

@@ -250,6 +250,7 @@ export function OverviewPage({
 
           <div className="overview-workspace">
             <div className="overview-column overview-column--primary">
+              <UpcomingPaymentsCard refreshToken={summaryRefresh} onOpen={(kind, id) => openUpcoming(kind, id)} />
               {!budgetMatches && !budgetError && (
                 <div className="overview-budget-loading">
                   <PageLoading label="Загружаю бюджет" />
@@ -267,7 +268,6 @@ export function OverviewPage({
               {budgetError && budgetMatches && (
                 <TKNoticeBar tone="red">{budgetError}</TKNoticeBar>
               )}
-              <UpcomingPaymentsCard refreshToken={summaryRefresh} onOpen={(kind, id) => openUpcoming(kind, id)} />
             </div>
 
             <div className="overview-column overview-column--dynamics">
