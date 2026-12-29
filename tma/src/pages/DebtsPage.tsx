@@ -20,7 +20,7 @@ import {
   getUpcoming,
 } from '../api'
 import { ConfirmSheet } from '../components/ConfirmSheet'
-import { formatMoney } from '../format'
+import { formatRubles } from '../format'
 import { haptic } from '../telegram'
 import type {
   Debt,
@@ -58,6 +58,7 @@ import {
   rejectedMessages,
   targetTitle,
 } from './debts/debtHelpers'
+import { MetricTile } from './overview/MetricTile'
 import { isUpcomingFocus, resolveUpcomingFocus } from './upcomingFocus'
 
 
@@ -321,10 +322,11 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
                   <TKCard className="debt-total-card">
                     <div className="debt-total-copy">
                       <div>
-                        <strong>{formatMoney(summary.total_balance)}</strong>
+                        <span>Остаток долга</span>
+                        <strong>{formatRubles(summary.total_balance)}</strong>
                       </div>
-                      <small>Погашено тела {formatMoney(summary.total_paid)} ({formatPercent(summary.progress)}%) из {formatMoney(summary.total_principal)}</small>
-                      {Number(summary.card_balance) > 0 && <small>Долг по картам {formatMoney(summary.card_balance)}</small>}
+                      <small>Погашено тела {formatRubles(summary.total_paid)} ({formatPercent(summary.progress)}%) из {formatRubles(summary.total_principal)}</small>
+                      {Number(summary.card_balance) > 0 && <small>Долг по картам {formatRubles(summary.card_balance)}</small>}
                     </div>
                     <TKProgress
                       value={Number(summary.progress)}
@@ -376,18 +378,21 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
             {sectionErrors.personal && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить часть личных долгов: {sectionErrors.personal}</TKNoticeBar></Toast>}
             {!sectionLoading.personal && (
               <div className="personal-debt-totals" aria-label="Итоги личных долгов">
-                <div>
-                  <span>Мне должны</span>
-                  <strong className="positive">{formatMoney(personalTotals.owedToMe)}</strong>
-                </div>
-                <div>
-                  <span>Я должен</span>
-                  <strong className="negative">{formatMoney(personalTotals.iOwe)}</strong>
-                </div>
-                <div className={`personal-debt-net${netBalance < 0 ? ' negative' : netBalance > 0 ? ' positive' : ''}`}>
-                  <span>Сальдо</span>
-                  <strong>{formatMoney(netBalance)}</strong>
-                </div>
+                <MetricTile
+                  className="positive"
+                  label="Мне должны"
+                  value={formatRubles(personalTotals.owedToMe)}
+                />
+                <MetricTile
+                  className="negative"
+                  label="Я должен"
+                  value={formatRubles(personalTotals.iOwe)}
+                />
+                <MetricTile
+                  className={`personal-debt-net${netBalance < 0 ? ' negative' : netBalance > 0 ? ' positive' : ''}`}
+                  label="Сальдо"
+                  value={formatRubles(netBalance)}
+                />
               </div>
             )}
             <TKSegmented

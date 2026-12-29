@@ -434,8 +434,8 @@ button.category-disclosure-trigger { cursor: pointer; }
 .personal-debt-subtitle { margin: 10px 0 0; overflow-wrap: anywhere; color: var(--muted); font-size: 11px; line-height: 1.4; }
 .personal-debt-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .personal-debt-totals > div { display: grid; min-width: 0; gap: 4px; padding: 10px 9px; border: 1px solid rgba(255,255,255,.06); border-radius: 12px; background: rgba(255,255,255,.035); }
-.personal-debt-totals span { overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.personal-debt-totals strong { font-size: 13px; white-space: nowrap; }
+.personal-debt-totals span { color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
+.personal-debt-totals strong { font-size: 13px; overflow-wrap: anywhere; }
 .personal-debt-net { border-color: rgba(159,140,255,.2) !important; }
 .debt-history { display: grid; gap: 8px; }
 .payment-quick-actions { display: flex; justify-content: flex-end; }
