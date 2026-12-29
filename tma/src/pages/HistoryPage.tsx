@@ -22,7 +22,7 @@ import type {
   OperationPage,
   OperationType,
 } from '../types'
-import { HistoryFilters, HistoryPeriod, monthEnd, shortMonth } from './history/HistoryFilterSheets'
+import { HistoryPeriod, monthEnd, shortMonth } from './history/HistoryFilterSheets'
 import { HistoryCategories, HistoryIcon } from './history/HistoryCategories'
 import { HistoryTotals } from './history/HistoryTotals'
 import { AppIcon } from '../components/AppIcon'
@@ -69,7 +69,6 @@ export function HistoryPage({
   const [date, setDate] = useState(preset.date || '')
   const [dateFrom, setDateFrom] = useState(preset.date_from || '')
   const [dateTo, setDateTo] = useState(preset.date_to || '')
-  const [filterSheetOpen, setFilterSheetOpen] = useState(false)
   const [periodSheetOpen, setPeriodSheetOpen] = useState(false)
   const [needsReview, setNeedsReview] = useState(false)
   const [showDeleted, setShowDeleted] = useState(false)
@@ -309,12 +308,11 @@ export function HistoryPage({
           onClick={() => { setSearchOpen(!searchOpen); setSearchInput(''); setSearch('') }}>
           <HistoryIcon name="search-01" />
         </button>
-        <button aria-label="Фильтры" aria-pressed={Boolean(type || needsReview || showDeleted)}
-          onClick={() => setFilterSheetOpen(true)}><HistoryIcon name="filter-horizontal" /></button>
         {searchOpen && <TKSearch value={searchInput} onChange={setSearchInput} placeholder="Комментарий" showCancelAction={false} />}
       </div>
-      {(showDeleted || needsReview || type) && (
+      {(searchOpen || showDeleted || needsReview || type) && (
         <div className="history-active-filters">
+          {searchOpen && !showDeleted && <TKChip onClick={() => setShowDeleted(true)}>Удалённые</TKChip>}
           {showDeleted && <TKChip selected removable onClick={() => setShowDeleted(false)} onRemove={() => setShowDeleted(false)}>Удалённые</TKChip>}
           {needsReview && <TKChip selected removable onClick={() => setNeedsReview(false)} onRemove={() => setNeedsReview(false)}>На проверке</TKChip>}
           {type && <TKChip selected removable onClick={() => setType('')} onRemove={() => setType('')}>{type}</TKChip>}
@@ -368,12 +366,6 @@ export function HistoryPage({
           setDateTo(to)
           setPeriodSheetOpen(false)
         }} />}
-      <HistoryFilters open={filterSheetOpen} onClose={() => setFilterSheetOpen(false)}
-        type={type} setType={value => { setType(value); setFlow(null) }}
-        needsReview={needsReview} onToggleReview={() => setNeedsReview(!needsReview)}
-        deleted={showDeleted} onToggleDeleted={() => setShowDeleted(!showDeleted)}
-        onClear={clearFilters} />
-
       <TKSheet
         open={Boolean(editing)}
         onClose={() => setEditing(null)}

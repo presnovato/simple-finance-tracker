@@ -1,11 +1,10 @@
 import { useState } from 'react'
-import { TKButton, TKChip, TKNoticeBar, TKSegmented, TKSheet } from 'tg-mini-app-uikit'
+import { TKButton, TKNoticeBar, TKSheet } from 'tg-mini-app-uikit'
 
 import { AppIcon } from '../../components/AppIcon'
 import { DateField } from '../../components/DateField'
 import { Toast } from '../../components/Toast'
 import { todayMonth } from '../../format'
-import type { OperationType } from '../../types'
 
 const months = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек']
 
@@ -56,35 +55,6 @@ export function HistoryPeriod({ from, to, onApply, onClose }: {
             else onApply(start, end)
           }}>Применить период</TKButton>
         </> : <TKButton full variant="plain" onClick={() => setCustom(true)}>Другой период</TKButton>}
-      </div>
-    </TKSheet>
-  )
-}
-
-export function HistoryFilters({ open, onClose, type, setType, needsReview, onToggleReview, deleted, onToggleDeleted, onClear }: {
-  open: boolean
-  onClose: () => void
-  type: OperationType | ''
-  setType: (type: OperationType | '') => void
-  needsReview: boolean
-  onToggleReview: () => void
-  deleted: boolean
-  onToggleDeleted: () => void
-  onClear: () => void
-}) {
-  return (
-    <TKSheet open={open} onClose={onClose} title="Фильтры">
-      <div className="history-filter-sheet">
-        <TKSegmented full ariaLabel="Тип операции" value={type} onChange={value => setType(value as OperationType | '')}
-          options={[
-            { value: '', label: 'Все' }, { value: 'расход', label: 'Расход' },
-            { value: 'доход', label: 'Доход' }, { value: 'перевод', label: 'Перевод' },
-          ]} />
-        <div className="history-category-options">
-          <TKChip selected={needsReview} onClick={onToggleReview}>На проверке</TKChip>
-          <TKChip selected={deleted} onClick={onToggleDeleted}>Удалённые</TKChip>
-        </div>
-        <TKButton full variant="plain" onClick={() => { onClear(); onClose() }}>Сбросить фильтры</TKButton>
       </div>
     </TKSheet>
   )

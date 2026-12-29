@@ -3,7 +3,7 @@
   z-index: 4;
   top: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px 40px;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) 40px;
   align-items: center;
   gap: 6px;
   margin: 0 -16px;
@@ -75,6 +75,8 @@
 .history-categories header button { min-width: 40px; color: var(--green); font-size: 14px; }
 .history-categories h2 { margin: 0 auto 0 0; font-size: 20px; }
 .history-categories-list { overflow-y: auto; overscroll-behavior: contain; }
+.history-categories-list h3 { margin: 8px 4px 4px; font-size: 15px; color: var(--tk-text-2); }
+.history-categories-list section + section { margin-top: 12px; border-top: 1px solid var(--line); }
 .history-categories-list button {
   width: 100%;
   gap: 12px;
@@ -98,7 +100,17 @@
 .history-check { margin-left: auto; width: 23px; height: 23px; border: 1px solid var(--tk-text-2); background: transparent; }
 [aria-checked=true] .history-check { color: #0b0d12; background: var(--green); border-color: var(--green); }
 
-.history-page .category-breakdown-content { position: relative; gap: 0; }
+/* The spring overshoots the sheet width and briefly creates a horizontal scrollbar. */
+.history-editor-form [role="combobox"] + div:has(> [role="listbox"]) {
+  transform: none !important;
+  transition: none !important;
+}
+.history-page .category-breakdown-content {
+  position: relative;
+  gap: 0;
+  border-radius: 16px;
+  background: var(--tk-surface-2);
+}
 .history-legend summary {
   position: absolute;
   top: 6px;
@@ -114,8 +126,8 @@
 }
 .history-legend summary::-webkit-details-marker { display: none; }
 .history-legend[open] summary svg { transform: rotate(180deg); }
-.history-legend[open] .category-breakdown-list { margin-top: 16px; }
+.history-legend[open] .category-breakdown-list { padding: 0 16px 16px; }
 @media (max-width: 370px) {
-  .history-toolbar { gap: 4px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) 36px 36px; }
+  .history-toolbar { gap: 4px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) 36px; }
   .history-pick[aria-pressed=true] svg { display: none; }
 }

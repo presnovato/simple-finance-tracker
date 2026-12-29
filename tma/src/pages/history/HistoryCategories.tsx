@@ -38,6 +38,22 @@ export function HistoryCategories({ options, selected, onApply, onClose }: {
     return () => node.close()
   }, [])
   const visible = options.filter(option => option.label.toLowerCase().includes(query.trim().toLowerCase()))
+  const groups = [
+    { title: 'Расход', options: visible.filter(option => option.key.startsWith('расход:')) },
+    { title: 'Доход', options: visible.filter(option => option.key.startsWith('доход:')) },
+  ]
+  const neutral = visible.filter(option => !option.key.startsWith('расход:') && !option.key.startsWith('доход:'))
+  const renderOption = (option: CategoryOption) => {
+    const checked = draft.includes(option.key)
+    return (
+      <button key={option.key} role="checkbox" aria-checked={checked}
+        onClick={() => setDraft(checked ? draft.filter(key => key !== option.key) : [...draft, option.key])}>
+        <span className="history-pictogram"><HistoryIcon name={icons[option.value] ?? 'grid-view'} /></span>
+        <span>{option.label}</span>
+        <span className="history-check">{checked && <HistoryIcon name="tick-02" />}</span>
+      </button>
+    )
+  }
   return (
     <dialog className="history-categories" aria-label="Категории" ref={dialog} onCancel={onClose}>
       <header>
@@ -47,17 +63,13 @@ export function HistoryCategories({ options, selected, onApply, onClose }: {
       </header>
       <TKSearch value={query} onChange={setQuery} placeholder="Поиск" showCancelAction={false} />
       <div className="history-categories-list">
-        {visible.map(option => {
-          const checked = draft.includes(option.key)
-          return (
-            <button key={option.key} role="checkbox" aria-checked={checked}
-              onClick={() => setDraft(checked ? draft.filter(key => key !== option.key) : [...draft, option.key])}>
-              <span className="history-pictogram"><HistoryIcon name={icons[option.value] ?? 'grid-view'} /></span>
-              <span>{option.label}</span>
-              <span className="history-check">{checked && <HistoryIcon name="tick-02" />}</span>
-            </button>
-          )
-        })}
+        {groups.map(group => group.options.length > 0 && (
+          <section key={group.title}>
+            <h3>{group.title}</h3>
+            {group.options.map(renderOption)}
+          </section>
+        ))}
+        {!!neutral.length && <section>{neutral.map(renderOption)}</section>}
         {!visible.length && <p>Категории не найдены</p>}
       </div>
       <TKButton full variant="filled" onClick={() => onApply(draft)}>Показать операции</TKButton>

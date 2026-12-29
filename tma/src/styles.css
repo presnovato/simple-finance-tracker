@@ -225,12 +225,10 @@ button.category-disclosure-trigger { cursor: pointer; }
 .history-page .page-heading:has(.page-heading-actions:empty) { margin-bottom: 0; }
 .search-box { display: flex; align-items: center; gap: 9px; height: 46px; padding: 0 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--muted); }
 .search-box input { width: 100%; border: 0; outline: 0; background: transparent; color: #fff; }
-.history-filter-sheet [role="radio"], .debts-page [role="radio"] { min-width: 0; padding-inline: 4px !important; }
+.debts-page [role="radio"] { min-width: 0; padding-inline: 4px !important; }
 .history-active-filters { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 0 16px 2px; scrollbar-width: none; }
 .history-active-filters::-webkit-scrollbar { display: none; }
 .history-active-filters > * { flex: 0 0 auto; white-space: nowrap; }
-.history-filter-sheet { display: grid; gap: 24px; padding-bottom: 8px; }
-.history-category-options { display: flex; flex-wrap: wrap; gap: 8px; }
 .history-period-form, .history-editor-form { display: grid; gap: 14px; padding-bottom: 8px; }
 .history-period-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .history-editor-form :is(input, textarea, select) { color-scheme: dark; }
