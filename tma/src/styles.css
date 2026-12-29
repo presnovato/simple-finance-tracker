@@ -133,14 +133,15 @@ button { color: inherit; }
   display: flex;
   position: relative;
   align-self: stretch;
-  align-items: center;
+  align-items: stretch;
   justify-content: center;
   text-align: center;
   min-width: 0;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
   padding: 14px;
 }
+.metric-tile > :is(.metric-label, .metric-value) { width: 100%; text-align: center; }
 .metric-label { color: var(--tk-text-2); font-size: var(--tk-fz-caption); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .metric-value { font-variant-numeric: tabular-nums; display: block; max-width: 100%; font-size: clamp(16px, 5.5vw, 22px); line-height: 1.2; letter-spacing: -.03em; overflow-wrap: anywhere; }
 .metric-income :is(.metric-label, .metric-value) { color: var(--green); }
@@ -540,7 +541,7 @@ button.category-disclosure-trigger { cursor: pointer; }
 .reserve-balance button, .cash-forecast-actions button { min-height: 38px; }
 .cash-forecast-chart { height: 220px; margin: 8px -4px; }
 .cash-forecast-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 14px; background: var(--tk-surface-2); }
-.cash-forecast-summary .metric-tile { padding: 10px 12px; gap: 5px; }
+.cash-forecast-summary .metric-tile { padding: 10px 12px; }
 .cash-forecast-summary .metric-label { font-size: 10px; }
 .cash-forecast-summary .metric-value { font-size: clamp(14px, 4vw, 17px); }
 .forecast-payment { display: block; color: #ffca6a; font-size: 12px; white-space: normal; overflow-wrap: anywhere; max-width: 190px; }

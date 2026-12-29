@@ -230,7 +230,7 @@ export function OverviewPage({
             />
             <MetricTile
               className={`balance-tile${Number(summary.balance) < 0 ? ' metric-expense' : ''}`}
-              label="Баланс периода"
+              label="Баланс"
               value={formatMoney(summary.balance)}
             />
             <LiquidityMetricTile
