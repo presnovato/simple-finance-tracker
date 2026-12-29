@@ -1,3 +1,4 @@
+import { Toast } from '../../components/Toast'
 import { useState } from 'react'
 import { TKButton, TKNoticeBar } from 'tg-mini-app-uikit'
 
@@ -26,7 +27,7 @@ export function ArchiveForm({ target, onSaved }: { target: DebtTarget; onSaved: 
   return (
     <div className="debt-form">
       <p className="sheet-hint">Запись будет скрыта из активного списка. История и восстановление останутся доступны в архиве.</p>
-      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
+      {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
       <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>Переместить в архив</TKButton>
     </div>
   )

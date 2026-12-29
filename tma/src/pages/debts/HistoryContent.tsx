@@ -1,3 +1,4 @@
+import { Toast } from '../../components/Toast'
 import { useEffect, useState } from 'react'
 import { TKEmptyState, TKNoticeBar, TKSpinner } from 'tg-mini-app-uikit'
 
@@ -29,7 +30,7 @@ export function HistoryContent({ target }: { target: DebtTarget }) {
   }, [target])
 
   if (loading) return <div className="debts-loader"><TKSpinner label="Загружаю историю" /></div>
-  if (error) return <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>
+  if (error) return <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>
   if (!items.length) {
     return (
       <TKEmptyState

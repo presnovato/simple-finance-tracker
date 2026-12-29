@@ -1,3 +1,4 @@
+import { Toast } from './Toast'
 import { TKButton, TKNoticeBar, TKSheet } from 'tg-mini-app-uikit'
 
 interface Props {
@@ -25,7 +26,7 @@ export function ConfirmSheet({
     <TKSheet open={open} onClose={onClose} title={title}>
       <div className="confirm-sheet">
         <p>{text}</p>
-        {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
+        {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
         <div className="confirm-sheet-actions">
           <TKButton full variant="destructive" loading={loading} onClick={onConfirm}>
             {confirmLabel}

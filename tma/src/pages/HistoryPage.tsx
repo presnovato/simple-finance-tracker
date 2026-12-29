@@ -1,3 +1,4 @@
+import { Toast } from '../components/Toast'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   TKButton,
@@ -388,12 +389,12 @@ export function HistoryPage({
         <PageError message={error} onRetry={refreshHistory} />
       )}
       {error && items.length > 0 && (
-        <TKNoticeBar
+        <Toast><TKNoticeBar
           className="notification-toast" role="alert" aria-live="assertive" tone="red"
           action={<TKButton size="sm" variant="plain" onClick={refreshHistory}>Обновить</TKButton>}
         >
           {error}
-        </TKNoticeBar>
+        </TKNoticeBar></Toast>
       )}
 
       {(!error || items.length > 0) && (
@@ -490,12 +491,12 @@ export function HistoryPage({
       </TKSheet>
 
       {undo.length > 0 && (
-        <div className="undo-toast">
+        <Toast><div className="undo-toast">
           {undo.map((item) => (
             <UndoNotice key={item.id} operation={item} onDismiss={dismissUndo}
               onRestore={() => void changeOperation(item, 'restore')} />
           ))}
-        </div>
+        </div></Toast>
       )}
 
       <TKSheet open={Boolean(creating)} onClose={() => setCreating(null)} title="Новая операция">

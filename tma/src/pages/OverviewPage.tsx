@@ -1,3 +1,4 @@
+import { Toast } from '../components/Toast'
 import { useEffect, useRef, useState } from 'react'
 import { TKButton, TKIconButton, TKNoticeBar, TKSheet } from 'tg-mini-app-uikit'
 
@@ -207,7 +208,7 @@ export function OverviewPage({
       {summary && (
         <div hidden={!periodReady} className="overview-period">
           {error && (
-            <TKNoticeBar
+            <Toast><TKNoticeBar
               className="notification-toast" role="alert" aria-live="assertive" tone="red"
               action={(
                 <TKButton size="sm" variant="plain" onClick={() => setSummaryRefresh((value) => value + 1)}>
@@ -216,7 +217,7 @@ export function OverviewPage({
               )}
             >
               {error}
-            </TKNoticeBar>
+            </TKNoticeBar></Toast>
           )}
 
           <div className="summary-metrics">
@@ -256,7 +257,7 @@ export function OverviewPage({
                   <PageLoading label="Загружаю бюджет" />
                 </div>
               )}
-              {budgetError && !budgetMatches && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{budgetError}</TKNoticeBar>}
+              {budgetError && !budgetMatches && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{budgetError}</TKNoticeBar></Toast>}
               {budgetMatches && budget && (
                 <BudgetCard
                   budget={budget}
@@ -266,7 +267,7 @@ export function OverviewPage({
                 />
               )}
               {budgetError && budgetMatches && (
-                <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{budgetError}</TKNoticeBar>
+                <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{budgetError}</TKNoticeBar></Toast>
               )}
             </div>
 

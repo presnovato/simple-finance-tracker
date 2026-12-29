@@ -1,3 +1,4 @@
+import { Toast } from '../components/Toast'
 import { SubscriptionCalendar } from '../components/SubscriptionCalendar'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -218,7 +219,7 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
     <div className="page subscriptions-page">
       <h1 className="visually-hidden">Платежи</h1>
 
-      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
+      {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
 
       {data && (
         <>
@@ -422,7 +423,7 @@ function SubscriptionForm({
       <TKNativeField type="date" label="Ближайшая дата оплаты" value={form.next_charge} onChange={(value) => setForm({ ...form, next_charge: value })} />
       <TKInput label="Категория" value={form.category} onChange={(value) => setForm({ ...form, category: value })} />
       <TKTextarea label="Комментарий" rows={2} value={form.comment} onChange={(value) => setForm({ ...form, comment: value })} />
-      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
+      {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
       <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>
         {subscription ? 'Сохранить' : 'Добавить платёж'}
       </TKButton>

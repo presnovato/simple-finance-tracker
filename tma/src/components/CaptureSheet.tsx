@@ -1,3 +1,4 @@
+import { Toast } from './Toast'
 import { useEffect, useRef, useState } from 'react'
 import {
   TKButton,
@@ -227,9 +228,9 @@ export function CaptureSheet({ open, onClose, onSaved, onManual }: Props) {
           </>
         )}
 
-        {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
+        {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
         {result && (
-          <div className="capture-result notification-toast" role={resultTone(result) === 'red' ? 'alert' : 'status'} aria-live={resultTone(result) === 'red' ? 'assertive' : 'polite'}>
+          <Toast><div className="capture-result notification-toast" role={resultTone(result) === 'red' ? 'alert' : 'status'} aria-live={resultTone(result) === 'red' ? 'assertive' : 'polite'}>
             <TKNoticeBar role={resultTone(result) === 'red' ? 'alert' : 'status'} aria-live={resultTone(result) === 'red' ? 'assertive' : 'polite'} tone={resultTone(result)}>
               {result.message || 'Готово.'}
             </TKNoticeBar>
@@ -308,7 +309,7 @@ export function CaptureSheet({ open, onClose, onSaved, onManual }: Props) {
                 Попробовать снова
               </TKButton>
             )}
-          </div>
+          </div></Toast>
         )}
 
         {!result && (

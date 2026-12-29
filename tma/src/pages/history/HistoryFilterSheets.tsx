@@ -1,3 +1,4 @@
+import { Toast } from '../../components/Toast'
 import {
   TKButton,
   TKChip,
@@ -155,7 +156,7 @@ export function HistoryFilterSheets({
               onChange={(value) => onPeriodDraft({ ...periodDraft, to: value })}
             />
           </div>
-          {periodError && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{periodError}</TKNoticeBar>}
+          {periodError && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{periodError}</TKNoticeBar></Toast>}
           <TKButton full variant="filled" onClick={onApplyPeriod}>Применить период</TKButton>
           {(periodDraft.from || periodDraft.to) && (
             <TKButton full variant="plain" onClick={onClearPeriod}>Очистить период</TKButton>

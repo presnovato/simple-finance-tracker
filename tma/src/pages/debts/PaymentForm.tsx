@@ -1,3 +1,4 @@
+import { Toast } from '../../components/Toast'
 import { useRef, useState } from 'react'
 import { TKButton, TKInput, TKNoticeBar, TKSelect, TKSwitch, TKNativeField } from 'tg-mini-app-uikit'
 
@@ -140,7 +141,7 @@ export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: 
             : 'Запишет платёж в историю, но не создаст расход. Тело уменьшится только на указанную часть.'}
         </p>
       )}
-      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
+      {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
       <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>{saveLabel}</TKButton>
     </div>
   )

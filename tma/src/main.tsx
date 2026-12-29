@@ -1,3 +1,4 @@
+import { Toast } from './components/Toast'
 import { Component, StrictMode, type ErrorInfo, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 
@@ -29,10 +30,10 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   render(): ReactNode {
     if (this.state.error) {
       return (
-        <div className="page-state error notification-toast" role="alert" aria-live="assertive">
+        <Toast><div className="page-state error notification-toast" role="alert" aria-live="assertive">
           <p>Не удалось открыть приложение.</p>
           <button className="text-button" onClick={() => window.location.reload()}>Перезагрузить</button>
-        </div>
+        </div></Toast>
       )
     }
 

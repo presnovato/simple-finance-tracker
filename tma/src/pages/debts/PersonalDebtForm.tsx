@@ -1,3 +1,4 @@
+import { Toast } from '../../components/Toast'
 import { useState } from 'react'
 import { TKButton, TKInput, TKNoticeBar, TKSelect, TKSwitch, TKTextarea, TKNativeField } from 'tg-mini-app-uikit'
 
@@ -116,7 +117,7 @@ export function PersonalDebtForm({
         {cashEffect === 'already_in_balance' && (
           <p className="sheet-hint">Запишет выдачу в историю без перевода: свои деньги не изменятся.</p>
         )}
-        {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
+        {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
         <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>{payLabel}</TKButton>
       </div>
     )
@@ -155,7 +156,7 @@ export function PersonalDebtForm({
           </p>
         </>
       )}
-      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
+      {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
       <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>{debt ? 'Сохранить изменения' : 'Добавить долг'}</TKButton>
     </div>
   )

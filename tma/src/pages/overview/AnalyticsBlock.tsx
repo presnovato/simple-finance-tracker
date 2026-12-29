@@ -1,3 +1,4 @@
+import { Toast } from '../../components/Toast'
 import { useEffect, useRef, useState } from 'react'
 import {
   CartesianGrid,
@@ -139,7 +140,7 @@ export function AnalyticsBlock({
       {open && (
         <div className="analytics-content">
           {loading && <TKSpinner label="Считаю аналитику" />}
-          {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
+          {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
           {!loading && !error && compareMonth && comparison?.month === compareMonth && (
             <section className="analytics-section">
               <div className="analytics-section-heading">

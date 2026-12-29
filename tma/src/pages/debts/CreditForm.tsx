@@ -1,3 +1,4 @@
+import { Toast } from '../../components/Toast'
 import { useState } from 'react'
 import { TKButton, TKInput, TKNativeField, TKNoticeBar } from 'tg-mini-app-uikit'
 
@@ -114,7 +115,7 @@ export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void
           <p className="sheet-hint">* Обязательные поля. Остаток и прогресс считаются по телу кредита. Ставка хранится справочно и не начисляет проценты автоматически.</p>
         </>
       )}
-      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
+      {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
       <TKButton full variant="filled" loading={saving} disabled={!debt && !readyToCreate} onClick={() => void submit()}>{debt ? 'Сохранить изменения' : kind === 'credit_card' ? 'Добавить карту' : 'Создать кредит'}</TKButton>
     </div>
   )

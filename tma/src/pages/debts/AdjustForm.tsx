@@ -1,3 +1,4 @@
+import { Toast } from '../../components/Toast'
 import { useState } from 'react'
 import { TKButton, TKInput, TKNoticeBar, TKTextarea } from 'tg-mini-app-uikit'
 
@@ -38,7 +39,7 @@ export function AdjustForm({ debt, onSaved }: { debt: Debt; onSaved: () => void 
       <p className="sheet-hint">Текущий {balanceName} по «{debt.creditor}»: {formatMoney(debt.balance)}.</p>
       <TKInput label={`Новый ${balanceName}`} inputMode="decimal" value={balance} onChange={(value) => setBalance(value.replace(',', '.'))} />
       <TKTextarea label="Причина корректировки" rows={2} value={reason} onChange={setReason} />
-      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
+      {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
       <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>Сохранить остаток</TKButton>
     </div>
   )

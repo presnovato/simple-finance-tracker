@@ -1,3 +1,4 @@
+import { Toast } from './Toast'
 import type { ReactNode } from 'react'
 import { TKButton, TKEmptyState, TKNoticeBar, TKSpinner } from 'tg-mini-app-uikit'
 
@@ -14,7 +15,7 @@ export function PageLoading({ label = 'Загружаю' }: { label?: string }) 
 export function PageError({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div className="page-state page-state--error">
-      <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{message}</TKNoticeBar>
+      <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{message}</TKNoticeBar></Toast>
       {onRetry && (
         <TKButton variant="tonal" onClick={onRetry}>Повторить</TKButton>
       )}

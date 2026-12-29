@@ -1,3 +1,4 @@
+import { Toast } from '../../components/Toast'
 import { useState } from 'react'
 import { TKButton, TKInput, TKNoticeBar, TKNativeField } from 'tg-mini-app-uikit'
 
@@ -79,7 +80,7 @@ export function AnchorForm({
         <p className="sheet-hint">Разница: {Number(amount.replace(',', '.')) - Number(balance.amount || '0') >= 0 ? '+' : '−'}{formatMoney(Math.abs(Number(amount.replace(',', '.')) - Number(balance.amount || '0')).toFixed(2))}</p>
       )}
       {mode === 'anchor' && <p className="sheet-hint">Укажи фактический остаток на эту дату. Операции после неё будут добавляться и вычитаться автоматически.</p>}
-      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
+      {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
       <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>{mode === 'adjustment' ? 'Записать корректировку' : 'Сохранить остаток'}</TKButton>
     </div>
   )

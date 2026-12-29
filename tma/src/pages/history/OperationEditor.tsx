@@ -1,3 +1,4 @@
+import { Toast } from '../../components/Toast'
 import { useRef, useState } from 'react'
 import {
   TKButton,
@@ -161,7 +162,7 @@ export function OperationEditor({ draft, operation, categories, onSaved, onCaptu
           </span>
         </div>
       )}
-      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
+      {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
       {operation?.needs_review && onConfirm && (
         <TKButton full variant="tonal" onClick={onConfirm}>Подтвердить запись</TKButton>
       )}

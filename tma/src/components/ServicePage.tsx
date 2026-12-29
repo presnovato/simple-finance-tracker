@@ -1,3 +1,4 @@
+import { Toast } from './Toast'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
   TKButton,
@@ -202,7 +203,7 @@ function HelpSection() {
   if (error) {
     return (
       <div className="service-form">
-        <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>
+        <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>
         <TKButton full variant="tonal" onClick={load}>Повторить</TKButton>
       </div>
     )
@@ -267,8 +268,8 @@ function ReminderSection() {
         value={time}
         onChange={(value) => { setTime(value); setSaved('') }}
       />
-      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
-      {saved && !error && <TKNoticeBar className="notification-toast" role="status" aria-live="polite" tone="green">⏰ Напоминание сохранено: {saved}</TKNoticeBar>}
+      {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
+      {saved && !error && <Toast><TKNoticeBar className="notification-toast" role="status" aria-live="polite" tone="green">⏰ Напоминание сохранено: {saved}</TKNoticeBar></Toast>}
       <TKButton full variant="filled" loading={busy} onClick={() => void submit()}>
         Сохранить время
       </TKButton>
@@ -330,11 +331,11 @@ function ExportSection() {
           setResult(null)
         }}
       />
-      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
+      {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
       {result && (
-        <TKNoticeBar className="notification-toast" role={sent ? 'status' : 'alert'} aria-live={sent ? 'polite' : 'assertive'} tone={sent ? 'green' : 'red'}>
+        <Toast><TKNoticeBar className="notification-toast" role={sent ? 'status' : 'alert'} aria-live={sent ? 'polite' : 'assertive'} tone={sent ? 'green' : 'red'}>
           {result.message || result.error || 'Не удалось отправить файл.'}
-        </TKNoticeBar>
+        </TKNoticeBar></Toast>
       )}
       <TKButton full variant="filled" loading={busy} onClick={() => void submit()}>
         Отправить в чат
@@ -400,7 +401,7 @@ function BackupSection() {
       <p className="sheet-hint">
         Копия отправляется в чат с ботом. Если за дату копии нет, бот пришлёт ближайшую или объяснит отсутствие.
       </p>
-      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
+      {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
       {items.length > 0 && (
         <div className="backup-list">
           <h3>Сохранённые копии</h3>
@@ -433,9 +434,9 @@ function BackupSection() {
         }}
       />
       {result && (
-        <TKNoticeBar className="notification-toast" role={sent ? 'status' : 'alert'} aria-live={sent ? 'polite' : 'assertive'} tone={sent ? 'green' : 'red'}>
+        <Toast><TKNoticeBar className="notification-toast" role={sent ? 'status' : 'alert'} aria-live={sent ? 'polite' : 'assertive'} tone={sent ? 'green' : 'red'}>
           {result.message || result.error || 'Не удалось получить копию.'}
-        </TKNoticeBar>
+        </TKNoticeBar></Toast>
       )}
       <TKButton
         full

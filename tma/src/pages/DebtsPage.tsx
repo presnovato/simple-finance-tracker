@@ -1,3 +1,4 @@
+import { Toast } from '../components/Toast'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   TKButton,
@@ -284,14 +285,14 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
 
   return (
     <div className="page debts-page">
-      {actionError && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось выполнить действие: {actionError}</TKNoticeBar>}
+      {actionError && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось выполнить действие: {actionError}</TKNoticeBar></Toast>}
       {(sectionErrors.credits || sectionErrors.summary || sectionErrors.personal) && (
-        <TKNoticeBar
+        <Toast><TKNoticeBar
           className="notification-toast" role="alert" aria-live="assertive"
           tone="orange" action={<TKButton size="sm" variant="plain" onClick={refresh}>Повторить</TKButton>}
         >
           Часть данных не загрузилась
-        </TKNoticeBar>
+        </TKNoticeBar></Toast>
       )}
           <section className="debt-section" aria-label="Кредиты">
             <TKSegmented
@@ -310,8 +311,8 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
             {creditScope === 'active' && activeTotalMismatch && (
               <TKNoticeBar tone="orange">Сумма активных записей не совпадает со сводкой. Проверь список кредитов; долги не изменены.</TKNoticeBar>
             )}
-            {sectionErrors.summary && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить сводку: {sectionErrors.summary}</TKNoticeBar>}
-            {sectionErrors.credits && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить часть кредитов: {sectionErrors.credits}</TKNoticeBar>}
+            {sectionErrors.summary && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить сводку: {sectionErrors.summary}</TKNoticeBar></Toast>}
+            {sectionErrors.credits && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить часть кредитов: {sectionErrors.credits}</TKNoticeBar></Toast>}
             {sectionLoading.credits ? (
               <div className="debt-inline-loading"><TKSpinner label="Загружаю кредиты" /></div>
             ) : (
@@ -373,7 +374,7 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
                 <h2 id="personal-heading">Личные долги</h2>
               </div>
             </div>
-            {sectionErrors.personal && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить часть личных долгов: {sectionErrors.personal}</TKNoticeBar>}
+            {sectionErrors.personal && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить часть личных долгов: {sectionErrors.personal}</TKNoticeBar></Toast>}
             {!sectionLoading.personal && (
               <div className="personal-debt-totals" aria-label="Итоги личных долгов">
                 <div>

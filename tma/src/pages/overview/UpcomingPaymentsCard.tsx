@@ -1,3 +1,4 @@
+import { Toast } from '../../components/Toast'
 import { useEffect, useState } from 'react'
 import { TKCard, TKCell, TKIcon, TKNoticeBar } from 'tg-mini-app-uikit'
 
@@ -74,7 +75,7 @@ export function UpcomingPaymentsCard({
       </button>
       {open && (
         <div className="upcoming-payments-list">
-          {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить ближайшие платежи: {error}</TKNoticeBar>}
+          {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить ближайшие платежи: {error}</TKNoticeBar></Toast>}
           {!data && !error && <p role="status">Загружаю платежи…</p>}
           {includeContext && data && (
             <div className="debt-obligation-grid" aria-label="Сводка платежей">
