@@ -92,9 +92,6 @@ export function BudgetCard({
       <div className="budget-heading">
         <div>
           <h2>Недельный бюджет</h2>
-          <span className="budget-week-label">
-            {formatDay(budget.week_start)} — {formatDay(budget.week_end)}
-          </span>
         </div>
         <div className="budget-heading-actions">
           {budget.is_current && budget.configured && (
@@ -120,7 +117,10 @@ export function BudgetCard({
       ) : (
         <>
           {budget.daily && budget.daily.length > 0 && (
-            <section className="budget-daily" aria-label="План и расход по дням">
+            <section
+              className="budget-daily"
+              aria-label={`Недельный бюджет ${formatDay(budget.week_start)} — ${formatDay(budget.week_end)}: план и расход по дням`}
+            >
               <div className="budget-daily-chart" role="group" aria-label="График накопленного расхода и плана по дням недели">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart

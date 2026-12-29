@@ -85,7 +85,6 @@ button { color: inherit; }
 .budget-heading, .budget-value-row, .budget-category-only { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .budget-heading { align-items: flex-start; margin-bottom: 12px; }
 .budget-heading h2 { margin: 3px 0 0; font-size: 18px; }
-.budget-week-label { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
 .budget-empty { display: grid; justify-items: center; gap: 12px; padding: 12px 0 2px; text-align: center; }
 .budget-empty p { max-width: 430px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .overview-budget-loading, .overview-budget-card { margin-bottom: 18px; }

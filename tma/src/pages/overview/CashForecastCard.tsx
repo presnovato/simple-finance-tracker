@@ -19,6 +19,10 @@ import { formatMoney, formatPeriodAxisDay } from '../../format'
 import { createLatestRequest } from '../../latestRequest'
 import { todayIsoDate } from './overviewHelpers'
 
+function forecastRubles(value: string | null) {
+  return value === null ? '—' : formatMoney(Number(value).toFixed(0))
+}
+
 export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }) {
   const [data, setData] = useState<CashForecast | null>(null)
   const [error, setError] = useState('')
@@ -144,10 +148,10 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
           </ResponsiveContainer>
         </div>}
         <div className="cash-forecast-summary">
-          <MetricTile label="Свободно сейчас" value={data.free_balance === null ? '—' : formatMoney(data.free_balance)} />
-          <MetricTile label="Заначка и брони" value={data.reserve === null ? '—' : formatMoney(data.reserve)} />
-          <MetricTile label={minimum ? 'Минимум · ' + formatFullDate(minimum.date) : 'Минимум'} value={minimum ? formatMoney(minimum.value) : '—'} />
-          <MetricTile label="Через 30 дней" value={end ? formatMoney(end) : '—'} />
+          <MetricTile label="Свободно сейчас" value={forecastRubles(data.free_balance)} />
+          <MetricTile label="Заначка и брони" value={forecastRubles(data.reserve)} />
+          <MetricTile label={minimum ? 'Минимум · ' + formatFullDate(minimum.date) : 'Минимум'} value={forecastRubles(minimum?.value ?? null)} />
+          <MetricTile label="Через 30 дней" value={forecastRubles(end)} />
         </div>
         <TKSheet open={open} onClose={() => setOpen(false)} title="Настройки прогноза">
           <section className="cash-forecast-form" aria-label="Настройка резерва">
