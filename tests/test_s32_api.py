@@ -626,8 +626,57 @@ async def test_s32_capture_text_credit_card_commands_work_without_llm(
         assert missing_payload["status"] == "error"
         assert "Нет активной карты" in missing_payload["message"]
         assert len(await queries.list_operations()) == 2
+        await queries.insert_debt(
+            creditor="Новая", principal=Decimal("1000"), rate=None,
+            min_payment=None, priority=None, due_date=None,
+            kind="credit_card", card_tag="missing",
+        )
+        retried = await client.post(
+            "/api/capture/text",
+            json={"text": "Покупки и техника 100 #кредитка_missing"},
+            headers={"Idempotency-Key": "card-command-4"},
+        )
+        assert (await retried.json())["status"] == "saved"
     finally:
         await client.close()
+
+
+async def test_s32_intents_before_expense(sqlite_database, monkeypatch):
+    async def debt(text, today):
+        return {"intent": "personal_debt_new", "person": "Вася", "date": today,
+                "amount": Decimal("5000"), "direction": "owed_to_me"}
+
+    monkeypatch.setattr(llm, "extract_debt_intent", debt)
+    async with _client() as client:
+        for text, status in [("исправь сумму на 540", "correction"), ("дал Васе 5000", "saved")]:
+            response = await client.post(
+                "/api/capture/text", json={"text": text}, headers={"Idempotency-Key": status},
+            )
+            assert (await response.json())["status"] == status
+        assert len(await queries.list_personal_debts("open")) == 1
+        operation, = await queries.list_operations()
+        assert operation["type"] == "перевод" and operation["transfer_direction"] == "out"
+
+
+async def test_s32_parsed_card_before_free_text_fallback(sqlite_database, monkeypatch):
+    card = await queries.insert_debt(
+        creditor="Карта", principal=Decimal("1000"), rate=None, min_payment=None,
+        priority=None, due_date=None, kind="credit_card", card_tag="synthetic",
+    )
+
+    async def parsed_card(text, today):
+        return {**_parsed("450", category="Транспорт"),
+                "card_effect": "purchase", "card_tag": "synthetic"}
+
+    monkeypatch.setattr(llm, "is_available", lambda: True)
+    monkeypatch.setattr(llm, "extract_from_text", parsed_card)
+    async with _client() as client:
+        response = await client.post(
+            "/api/capture/text", json={"text": "такси 450 #кредитка_synthetic"},
+            headers={"Idempotency-Key": "card-phrased"},
+        )
+        assert (await response.json())["status"] == "saved"
+        assert (await queries.get_debt(card["id"]))["balance"] == Decimal("1450.00")
 
 
 async def test_s32_capture_text_concurrent_same_key_creates_one_operation(
@@ -832,6 +881,19 @@ async def test_s32_capture_batch_duplicate_confirmation_cancel_and_retry(
             headers={"Idempotency-Key": "batch-key-2"},
         )
         token2 = (await second.json())["token"]
+        from finance_bot.services import capture_intake
+
+        async def fail_batch(*args, **kwargs):
+            return -1, None, []
+
+        with monkeypatch.context() as patch:
+            patch.setattr(capture_intake, "_save_batch", fail_batch)
+            failed = await client.post(
+                f"/api/capture/batch/{token2}", json={"action": "save"},
+                headers={"Idempotency-Key": "batch-save-1"},
+            )
+            assert failed.status == 503
+            assert len(await queries.list_operations()) == 1
         saved = await client.post(
             f"/api/capture/batch/{token2}",
             json={"action": "save"},
@@ -865,7 +927,7 @@ async def test_s32_capture_batch_duplicate_confirmation_cancel_and_retry(
 async def test_s32_pdf_receipt_and_batch_rollback_are_handled(
     sqlite_database, monkeypatch
 ):
-    pdf = b"%PDF-1.4 synthetic"
+    pdf = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\nstartxref\n9\n%%EOF\n"
     monkeypatch.setattr(llm, "is_available", lambda: True)
 
     async def from_pdf(data, filename, today):
@@ -876,6 +938,13 @@ async def test_s32_pdf_receipt_and_batch_rollback_are_handled(
     client = _client()
     await client.start_server()
     try:
+        truncated = await client.post(
+            "/api/capture/file",
+            data=_multipart(b"%PDF-1.4 truncated", "receipt.pdf", "application/pdf"),
+            headers={"Idempotency-Key": "truncated"},
+        )
+        assert truncated.status == 400
+        assert (await truncated.json())["status"] == "corrupt_pdf"
         response = await client.post(
             "/api/capture/file",
             data=_multipart(pdf, "receipt.pdf", "application/pdf"),

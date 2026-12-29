@@ -21,6 +21,7 @@ import { haptic } from '../../telegram'
 import type { Categories, Operation, OperationType, TransferDirection } from '../../types'
 
 interface EditorProps {
+  draft?: Record<string, unknown>
   operation: Operation | null
   categories: Categories
   onSaved: () => void
@@ -28,8 +29,8 @@ interface EditorProps {
   onDelete?: () => void
 }
 
-export function OperationEditor({ operation, categories, onSaved, onConfirm, onDelete }: EditorProps) {
-  const initialForm = operation ? formFromOperation(operation) : emptyOperationForm()
+export function OperationEditor({ draft, operation, categories, onSaved, onConfirm, onDelete }: EditorProps) {
+  const initialForm = operation ? formFromOperation(operation) : emptyOperationForm(draft)
   const baseline = useRef(initialForm)
   const [form, setForm] = useState(initialForm)
   const [saving, setSaving] = useState(false)

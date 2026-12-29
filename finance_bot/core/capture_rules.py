@@ -55,7 +55,9 @@ def fmt_saved_amount(value: Decimal | int | float) -> str:
     return f"{formatted}₽"
 
 
-def confirmation_text(op: dict, duplicate: bool = False) -> str:
+def confirmation_text(
+    op: dict, duplicate: bool = False, *, review_hint: str = "проверь (reply, если что не так)."
+) -> str:
     from finance_bot.core.dates import effective_today, format_day_month
 
     amount = fmt_saved_amount(op["amount"])
@@ -69,7 +71,7 @@ def confirmation_text(op: dict, duplicate: bool = False) -> str:
     if op.get("comment"):
         parts.append(op["comment"])
     if op.get("needs_review"):
-        parts.append("⚠️ Не уверен в разборе — проверь (reply, если что не так).")
+        parts.append(f"⚠️ Не уверен в разборе — {review_hint}")
     if duplicate:
         parts.append("❗Похоже на дубль — сегодня уже есть операция "
                      "с такой суммой.")

@@ -137,7 +137,6 @@ function ReminderSection() {
       .then((data) => {
         if (!active) return
         setTime(data.time)
-        setSaved(data.time)
       })
       .catch((reason) => active && setError((reason as Error).message))
       .finally(() => active && setLoading(false))
@@ -174,8 +173,7 @@ function ReminderSection() {
         label="Время напоминания"
         placeholder="21:30"
         value={time}
-        onChange={(value) => setTime(value)}
-        hint={saved ? `Сохранено: ${saved}` : undefined}
+        onChange={(value) => { setTime(value); setSaved('') }}
       />
       {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
       {saved && !error && <TKNoticeBar tone="green">⏰ Напоминание сохранено: {saved}</TKNoticeBar>}
@@ -292,9 +290,7 @@ function BackupSection() {
       const request = submissionKey(submission.current, payload)
       submission.current = request
       const response = await sendBackup(payload, request.key)
-      if (response.status === 'sent' || response.status === 'failed') {
-        submission.current = null
-      }
+      submission.current = null
       setResult(response)
     } catch (reason) {
       setError((reason as Error).message)

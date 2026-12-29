@@ -18,7 +18,6 @@ from finance_bot.api import schemas
 from finance_bot.core.capture_rules import (
     BATCH_GONE_TEXT,
     EMPTY_SCREENSHOT_LIST_TEXT,
-    EMPTY_SCREENSHOT_TEXT,
     FILE_TOO_LARGE_TEXT,
     MAX_TELEGRAM_FILE_BYTES,
     PDF_CORRUPT_TEXT,
@@ -45,6 +44,7 @@ from finance_bot.database.connection import get_pool
 from finance_bot.database.queries._common import _transaction
 from finance_bot.services import budget as budget_service
 from finance_bot.services import llm
+from finance_bot.services.capture_intents import dispatch_text_intent
 
 logger = logging.getLogger(__name__)
 
@@ -121,7 +121,9 @@ async def run_idempotent(scope: str, key: str, arguments: dict, action):
             status, payload = await action()
             cacheable = (
                 200 <= status < 300
-                and payload.get("status") not in {"llm_unavailable", "invalid"}
+                and payload.get("status") not in {
+                    "llm_unavailable", "invalid", "error", "failed", "empty", "too_large",
+                }
             )
             if cacheable:
                 await queries.save_idempotent_response(
@@ -373,7 +375,8 @@ async def _save_one(
             bot, normalized["date"],
         )
     message = confirmation_text(
-        _operation_view(operation), duplicate=duplicate
+        _operation_view(operation), duplicate=duplicate,
+        review_hint="Проверь операцию в «Истории»."
     )
     return {
         "status": "saved",
@@ -502,6 +505,9 @@ async def capture_text(
             parsed, source=TMA_SOURCE, chat_id=chat_id, message_id=message_id,
             item_index=0, bot=bot, check_duplicate=True,
         )
+    intent = await dispatch_text_intent(text, key=key, bot=bot, today=today)
+    if intent is not None:
+        return intent
     if not llm.is_available():
         return await _card_or_unavailable(text, key=key, bot=bot)
     explicit_date, text_for_llm = split_explicit_date_prefix(text, today)
@@ -524,6 +530,9 @@ async def capture_text(
         parsed["needs_review"] = parsed.get("needs_review") or date_needs_review
     if (
         not parsed.get("needs_review")
+        and not (
+            parsed.get("card_effect") in {"purchase", "repayment"} and _parsed_tag(parsed)
+        )
         and "#кредитка_" in text.casefold().replace("ё", "е")
     ):
         card_result = await _card_command(text, key=key, bot=bot)
@@ -538,7 +547,7 @@ async def capture_text(
         amount_text = fmt_saved_amount(amount) if amount else "?"
         result["message"] = (
             "⚠️ Не разобрал уверенно.\n"
-            "Ответь на это сообщение: сумма и категория.\n"
+            "Проверь сумму и категорию в ручной форме.\n"
             f"Понял так: {amount_text} / {parsed.get('type') or '?'}"
         )
         result["draft"] = {
@@ -645,7 +654,11 @@ async def capture_file(
     if len(data) > MAX_TELEGRAM_FILE_BYTES:
         return 400, {"error": FILE_TOO_LARGE_TEXT, "status": "invalid"}
     if mime == "application/pdf":
-        if not data.startswith(b"%PDF-"):
+        if not (
+            data.startswith(b"%PDF-")
+            and data.rstrip().endswith(b"%%EOF")
+            and b"startxref" in data[-2048:]
+        ):
             return 400, {"error": PDF_CORRUPT_TEXT, "status": "corrupt_pdf"}
     elif not mime.startswith("image/"):
         return 400, {"error": UNSUPPORTED_FILE_TEXT, "status": "unsupported"}
@@ -767,7 +780,7 @@ async def capture_file(
         return 200, {
             "status": "empty",
             "saved": False,
-            "message": EMPTY_SCREENSHOT_TEXT,
+            "message": "Не нашёл операцию. Загрузи другой файл или введи сумму вручную.",
             "draft": {
                 key_: (str(value) if isinstance(value, (date, Decimal)) else value)
                 for key_, value in (parsed or {}).items()
@@ -799,7 +812,7 @@ async def confirm_batch(token: str, action: str, *, bot=None) -> dict:
     if saved < 0:
         _pending_batches[token] = batch
         return {
-            "status": "error",
+            "status": "retry",
             "message": "Запись не удалась. Нажми «Сохранить всё» ещё раз.",
         }
     if error:

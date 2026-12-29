@@ -22,7 +22,7 @@ interface Props {
   open: boolean
   onClose: () => void
   onSaved: () => void
-  onManual: () => void
+  onManual: (draft: CaptureResponse['draft']) => void
 }
 
 const MODE_OPTIONS = [
@@ -292,14 +292,14 @@ export function CaptureSheet({ open, onClose, onSaved, onManual }: Props) {
                 Готово
               </TKButton>
             )}
-            {['saved', 'replayed', 'cancelled', 'gone', 'empty'].includes(result.status)
+            {['saved', 'replayed', 'cancelled', 'gone', 'empty', 'correction'].includes(result.status)
               && !(result.status === 'saved' && Number(result.saved) > 0) && (
               <TKButton full variant="tonal" onClick={resetForNext}>
                 Новый ввод
               </TKButton>
             )}
             {(result.status === 'llm_unavailable' || result.status === 'unrecognized') && (
-              <TKButton full variant="tonal" onClick={onManual}>
+              <TKButton full variant="tonal" onClick={() => onManual(result.draft)}>
                 Записать вручную
               </TKButton>
             )}

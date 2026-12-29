@@ -143,7 +143,7 @@ async def confirm_batch(request: web.Request) -> web.Response:
 
     async def run():
         result = await capture_intake.confirm_batch(token, action, bot=bot)
-        status_code = 400 if result.get("status") == "invalid" else 200
+        status_code = {"invalid": 400, "retry": 503}.get(result.get("status"), 200)
         return status_code, result
 
     status, payload = await capture_intake.run_idempotent(
