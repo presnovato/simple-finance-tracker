@@ -21,8 +21,6 @@ import {
   isDateInPeriod,
 } from './overviewHelpers'
 
-const EXPENSE_CHART = '#77e6b6'
-const INCOME_CHART = '#68b8ff'
 
 function ActiveDay({ target }: { target: Ref<string> }) {
   const label = useActiveTooltipLabel()
@@ -65,8 +63,8 @@ export function RhythmChart({
           <h2>Динамика по дням</h2>
         </div>
         <div className="chart-averages">
-          <span><i className="chart-average-dot chart-average-dot--expense" />Расход {formatMoney(summary.average_daily)}</span>
-          <span><i className="chart-average-dot chart-average-dot--income" />Доход {formatMoney(summary.average_daily_income)}</span>
+          <span className="chart-average--expense"><i />Расход {formatMoney(summary.average_daily)}</span>
+          <span className="chart-average--income"><i />Доход {formatMoney(summary.average_daily_income)}</span>
         </div>
       </div>
       {hasChartData ? (
@@ -110,7 +108,7 @@ export function RhythmChart({
               <Bar
                 dataKey="expenseValue"
                 name="Расход"
-                fill={EXPENSE_CHART}
+                fill="var(--red)"
                 radius={[5, 5, 2, 2]}
                 minPointSize={2}
                 onClick={handleBarClick}
@@ -118,7 +116,7 @@ export function RhythmChart({
               <Bar
                 dataKey="incomeValue"
                 name="Доход"
-                fill={INCOME_CHART}
+                fill="var(--green)"
                 radius={[5, 5, 2, 2]}
                 minPointSize={2}
                 onClick={handleBarClick}

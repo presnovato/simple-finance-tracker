@@ -149,8 +149,8 @@ button { color: inherit; }
 }
 .metric-label { color: var(--tk-text-2); font-size: var(--tk-fz-caption); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .metric-value { font-variant-numeric: tabular-nums; display: block; max-width: 100%; font-size: clamp(16px, 5.5vw, 22px); line-height: 1.2; letter-spacing: -.03em; overflow-wrap: anywhere; }
-.metric-income .metric-value { color: var(--green); }
-.metric-expense .metric-value { color: var(--red); }
+.metric-income :is(.metric-label, .metric-value), .chart-average--income { color: var(--green); }
+.metric-expense:not(.balance-tile) .metric-label, .metric-expense .metric-value, .chart-average--expense { color: var(--red); }
 .metric-tile-heading { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 8px; }
 .metric-tile-heading .metric-action { position: absolute; top: 8px; right: 8px; }
 .liquidity-tile .metric-tile-heading { padding-right: 30px; }
@@ -164,9 +164,7 @@ button { color: inherit; }
 .overview-review-card .chart-heading { margin-bottom: 0; }
 .chart-averages { display: grid; flex: none; gap: 3px; color: var(--tk-text-2); font-size: 11px; text-align: right; }
 .chart-averages span { display: flex; align-items: center; justify-content: flex-end; gap: 5px; white-space: nowrap; }
-.chart-averages i { width: 7px; height: 7px; flex: none; border-radius: 50%; }
-.chart-average-dot--expense { background: var(--green); }
-.chart-average-dot--income { background: #68b8ff; }
+.chart-averages i { width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; }
 .chart-empty { display: grid; min-height: 168px; margin-top: 12px; padding: 20px; place-items: center; border-radius: 14px; background: var(--tk-surface-2); color: var(--muted); font-size: 12px; line-height: 1.5; text-align: center; }
 
 .category-breakdown-card { margin-bottom: 18px; }
