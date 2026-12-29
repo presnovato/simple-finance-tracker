@@ -133,6 +133,9 @@ button { color: inherit; }
   display: flex;
   position: relative;
   align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
   min-width: 0;
   flex-direction: column;
   gap: 8px;
@@ -142,7 +145,7 @@ button { color: inherit; }
 .metric-value { font-variant-numeric: tabular-nums; display: block; max-width: 100%; font-size: clamp(16px, 5.5vw, 22px); line-height: 1.2; letter-spacing: -.03em; overflow-wrap: anywhere; }
 .metric-income :is(.metric-label, .metric-value) { color: var(--green); }
 .metric-expense:not(.balance-tile) .metric-label, .metric-expense .metric-value { color: var(--red); }
-.liquidity-tile { background: transparent; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.liquidity-tile { background: transparent; border: 0; color: inherit; font: inherit; cursor: pointer; }
 .liquidity-tile:focus-visible { outline: 2px solid var(--green); outline-offset: -3px; border-radius: 12px; }
 .metric-note { display: block; color: var(--tk-text-2); font-size: 12px; line-height: 1.35; }
 .metric-error { color: var(--red); font-size: 10px; line-height: 1.35; }
@@ -537,7 +540,7 @@ button.category-disclosure-trigger { cursor: pointer; }
 .reserve-balance button, .cash-forecast-actions button { min-height: 38px; }
 .cash-forecast-chart { height: 220px; margin: 8px -4px; }
 .cash-forecast-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 14px; background: var(--tk-surface-2); }
-.cash-forecast-summary .metric-tile { padding: 10px 12px; gap: 5px; justify-content: space-between; }
+.cash-forecast-summary .metric-tile { padding: 10px 12px; gap: 5px; }
 .cash-forecast-summary .metric-label { font-size: 10px; }
 .cash-forecast-summary .metric-value { font-size: clamp(14px, 4vw, 17px); }
 .forecast-payment { display: block; color: #ffca6a; font-size: 12px; white-space: normal; overflow-wrap: anywhere; max-width: 190px; }
@@ -604,7 +607,7 @@ button.category-disclosure-trigger { cursor: pointer; }
   .app-shell--overview { --page-max: 1360px; }
   .overview-page { padding-right: 24px; padding-left: 24px; }
   .overview-page .summary-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .overview-page .metric-value { font-size: clamp(20px, 2.2vw, 26px); }
+  .overview-page .summary-metrics .metric-value { font-size: clamp(20px, 2.2vw, 26px); }
   .overview-workspace { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
   .overview-page .bar-chart { height: clamp(240px, 21vw, 300px); }
   .overview-page .analytics-chart { height: 260px; }

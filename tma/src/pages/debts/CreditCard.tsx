@@ -78,8 +78,11 @@ export function CreditCard({
       <TKProgress
         value={Number(debt.progress)}
         label={`${debt.creditor}: погашено ${debt.progress}%`}
-        size="md"
-        style={{ '--tk-accent-grad': debt.status === 'closed' ? GREEN : PURPLE } as CSSProperties}
+        size="sm"
+        style={{
+          '--tk-accent': debt.status === 'closed' ? GREEN : PURPLE,
+          '--tk-accent-grad': debt.status === 'closed' ? GREEN : PURPLE,
+        } as CSSProperties}
       />
       <div className="credit-progress-caption">
         Погашено тела {formatMoney(repaidPrincipalAmount(debt.principal, debt.balance))} ({formatPercent(debt.progress)}%)

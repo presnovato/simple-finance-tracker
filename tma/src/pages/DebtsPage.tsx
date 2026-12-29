@@ -329,8 +329,8 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
                     <TKProgress
                       value={Number(summary.progress)}
                       label={`Погашено ${summary.progress}%`}
-                      size="lg"
-                      style={{ '--tk-accent-grad': GREEN } as CSSProperties}
+                      size="sm"
+                      style={{ '--tk-accent': GREEN, '--tk-accent-grad': GREEN } as CSSProperties}
                     />
                   </TKCard>
                 )}

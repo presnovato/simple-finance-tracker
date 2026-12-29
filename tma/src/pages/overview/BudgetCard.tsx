@@ -211,6 +211,10 @@ export function BudgetCard({
                 value={progressValue(overall.percent)}
                 label={`Общий бюджет: ${overall.percent}%`}
                 size="sm"
+                style={{
+                  ['--tk-accent' as string]: budgetStatusColor(overall.status),
+                  ['--tk-accent-grad' as string]: budgetStatusColor(overall.status),
+                }}
               />
               <div className="budget-value-row budget-overall-main">
                 <span className="budget-overall-label">Остаток</span>
