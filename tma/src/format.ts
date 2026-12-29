@@ -16,6 +16,10 @@ export function formatMoney(value: string | number): string {
   return `${sign}${formatter.format(Math.abs(amount))} ₽`
 }
 
+export function formatRubles(value: string | number | null): string {
+  return value === null ? '—' : formatMoney(Number(value).toFixed(0))
+}
+
 export function formatDay(value: string): string {
   return formatFullDate(value)
 }

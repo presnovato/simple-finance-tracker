@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatPeriodAxisDay } from './format'
+import { formatPeriodAxisDay, formatRubles } from './format'
+
+it('rounds summary amounts without confusing zero with missing data', () => {
+  expect(formatRubles(null)).toBe('—')
+  expect(formatRubles('0.00')).toBe('0 ₽')
+  expect(formatRubles(-0.49)).toBe('0 ₽')
+  expect(formatRubles('-12.50')).toBe('−13 ₽')
+  expect(formatRubles('12.50')).toBe('13 ₽')
+})
 
 describe('formatPeriodAxisDay', () => {
   it('shows day and month for every day of a dense chart', () => {
