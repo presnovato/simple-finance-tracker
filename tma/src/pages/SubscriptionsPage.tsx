@@ -37,6 +37,7 @@ import { resolveUpcomingFocus } from './upcomingFocus'
 
 export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFocus | null; createRequest: number }) {
   const handledCreateRequest = useRef(createRequest)
+  const [view, setView] = useState('calendar')
   const [data, setData] = useState<SubscriptionsResponse | null>(null)
   const [editing, setEditing] = useState<Subscription | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -187,85 +188,90 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
 
       {data && (
         <>
-          <SubscriptionCalendar
-            today={data.today ?? todayIso()}
-            charges={data.calendar ?? data.upcoming}
-            onOpen={(id) => {
-              const item = active.find((subscription) => subscription.id === id)
-              if (item) { setEditing(item); setSheetOpen(true) }
-            }}
+          <TKSegmented
+            full
+            ariaLabel="Раздел платежей"
+            options={[
+              { value: 'calendar', label: 'Календарь' },
+              { value: 'all', label: 'Все платежи' },
+            ]}
+            value={view}
+            onChange={setView}
           />
+          <div hidden={view !== 'calendar'}>
+            <SubscriptionCalendar
+              today={data.today ?? todayIso()}
+              charges={data.calendar ?? data.upcoming}
+              onOpen={(id) => {
+                const item = active.find((subscription) => subscription.id === id)
+                if (item) { setEditing(item); setSheetOpen(true) }
+              }}
+            />
 
-          {due.length > 0 && (
-            <section className="subscription-section" aria-labelledby="due-heading">
-              <div className="section-heading">
-                <div>
-                  <h2 id="due-heading">Подтвердите списание</h2>
+            {due.length > 0 && (
+              <section className="subscription-section" aria-labelledby="due-heading">
+                <div className="section-heading">
+                  <div>
+                    <h2 id="due-heading">Подтвердите списание</h2>
+                  </div>
+                  <span>{due.length}</span>
                 </div>
-                <span>{due.length}</span>
-              </div>
-              <div className="subscription-due-list">
-                {due.map((subscription) => (
-                  <TKCard key={subscription.id} className="subscription-due-card">
-                    <div>
-                      <strong>{subscription.title}</strong>
-                      <span>{formatMoney(subscription.amount)} · {formatDay(subscription.next_charge)}</span>
-                    </div>
-                    <div className="subscription-actions">
-                      <TKButton
-                        size="sm"
-                        variant="filled"
-                        loading={busyId === subscription.id}
-                        onClick={() => void charge(subscription, true)}
-                      >
-                        Оплачено
-                      </TKButton>
-                      <TKButton
-                        size="sm"
-                        variant="surface"
-                        disabled={busyId === subscription.id}
-                        onClick={() => void charge(subscription, false)}
-                      >
-                        Пропустить
-                      </TKButton>
-                    </div>
-                  </TKCard>
-                ))}
-              </div>
-            </section>
-          )}
-
-          <section className="subscription-section" aria-labelledby="active-heading">
-            <div className="section-heading">
-              <div>
-                <h2 id="active-heading">Регулярные платежи</h2>
-              </div>
-              <span>{active.length}</span>
-            </div>
-            {active.length ? (
-              <TKListGroup inset separatorInset={16}>
-                {active.map((subscription) => (
-                  <TKCell
-                    key={subscription.id}
-                    className={subscription.due ? 'subscription-cell due' : 'subscription-cell'}
-                    chevron
-                    title={subscription.title}
-                    subtitle={subscriptionSubtitle(subscription)}
-                    value={<b>{formatMoney(subscription.amount)}{subscription.period === 'yearly' ? '/год' : '/мес'}</b>}
-                    onClick={() => { setEditing(subscription); setSheetOpen(true) }}
-                    wrap
-                  />
-                ))}
-              </TKListGroup>
-            ) : (
-              <TKEmptyState title="Платежей пока нет" />
+                <div className="subscription-due-list">
+                  {due.map((subscription) => (
+                    <TKCard key={subscription.id} className="subscription-due-card">
+                      <div>
+                        <strong>{subscription.title}</strong>
+                        <span>{formatMoney(subscription.amount)} · {formatDay(subscription.next_charge)}</span>
+                      </div>
+                      <div className="subscription-actions">
+                        <TKButton
+                          size="sm"
+                          variant="filled"
+                          loading={busyId === subscription.id}
+                          onClick={() => void charge(subscription, true)}
+                        >
+                          Оплачено
+                        </TKButton>
+                        <TKButton
+                          size="sm"
+                          variant="surface"
+                          disabled={busyId === subscription.id}
+                          onClick={() => void charge(subscription, false)}
+                        >
+                          Пропустить
+                        </TKButton>
+                      </div>
+                    </TKCard>
+                  ))}
+                </div>
+              </section>
             )}
-          </section>
+          </div>
 
-          {data.share_percent !== null && (
-            <p className="subscription-share">
-              Средняя стоимость регулярных платежей — {data.share_percent.replace('.', ',')} % расходов этого месяца
-            </p>
+          {view === 'all' && (
+            <section className="subscription-section" aria-label="Все платежи">
+              {active.length ? (
+                <TKListGroup separatorInset={16}>
+                  {active.map((item) => (
+                    <TKCell
+                      key={item.id}
+                      className={item.due ? 'operation-cell needs-review' : 'operation-cell'}
+                      title={item.title}
+                      subtitle={formatDay(item.next_charge) + (item.due ? ' · ждёт оплаты' : '')}
+                      value={<b className="operation-amount расход">{formatMoney(item.amount)}{item.period === 'yearly' ? '/год' : '/мес'}</b>}
+                      onClick={() => { setEditing(item); setSheetOpen(true) }}
+                    />
+                  ))}
+                </TKListGroup>
+              ) : (
+                <TKEmptyState title="Платежей пока нет" />
+              )}
+              {data.share_percent !== null && (
+                <p className="subscription-share">
+                  Средняя стоимость регулярных платежей — {data.share_percent.replace('.', ',')} % расходов этого месяца
+                </p>
+              )}
+            </section>
           )}
         </>
       )}
@@ -357,26 +363,6 @@ function SubscriptionForm({
       {onCancel && <TKButton full variant="destructive" onClick={onCancel}>Отменить платёж</TKButton>}
     </div>
   )
-}
-
-function subscriptionSubtitle(subscription: Subscription): string {
-  const parts = [
-    subscription.period === 'yearly' ? 'годовая' : 'ежемесячная',
-    `следующее ${formatDay(subscription.next_charge)}`,
-    daysUntil(subscription.next_charge),
-  ]
-  if (subscription.due) parts.push('ждёт оплаты')
-  if (subscription.comment) parts.push(subscription.comment)
-  return parts.join(' · ')
-}
-
-function daysUntil(value: string): string {
-  const today = new Date(`${todayIso()}T12:00:00`)
-  const target = new Date(`${value}T12:00:00`)
-  const days = Math.round((target.getTime() - today.getTime()) / 86_400_000)
-  if (days < 0) return `просрочено на ${Math.abs(days)} дн.`
-  if (days === 0) return 'сегодня'
-  return `через ${days} дн.`
 }
 
 function todayIso(): string {

@@ -23,7 +23,7 @@
 .sub-list button { width: 100%; padding: 13px 0; gap: 11px; text-align: left; font-size: 15px; }
 .sub-list button + button { border-top: 1px solid var(--tk-surface-2); border-radius: 0; }
 .sub-list button span:nth-child(2) { flex: 1; overflow-wrap: anywhere; }
-.sub-list small, .sub-list p { display: block; color: var(--tk-text-2); font-size: 13px; }
+.sub-list small { display: block; color: var(--tk-text-2); font-size: 13px; }
 .sub-list small { margin-top: 3px; }
 .sub-list b { font-weight: 600; }
 @media (max-width: 359px) {

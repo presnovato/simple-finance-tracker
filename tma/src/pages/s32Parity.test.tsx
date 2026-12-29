@@ -17,7 +17,10 @@ it('keeps the payment calendar visible even when there are no active subscriptio
     <SubscriptionCalendar today="2026-12-29" charges={[]} onOpen={() => {}} />,
   )
   expect(html).toContain('Календарь списаний')
-  expect(html).toContain('В этом месяце списаний больше нет')
+  expect(html).toContain('aria-label="Предыдущий месяц"')
+  expect(html).toContain('aria-label="Следующий месяц"')
+  expect(html).not.toContain('sub-list')
+  expect(html).not.toContain('списаний больше нет')
 })
 
 it('keeps removed overview-style blocks off the Платежи page', () => {

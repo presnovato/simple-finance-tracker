@@ -27,3 +27,13 @@ it('omits the month heading row while keeping navigation, day selection and char
   expect(html).toContain('aria-pressed="false"')
   expect(html).toContain('Service 0')
 })
+
+it('hides the entire list with no placeholder when the month has no charges', () => {
+  const html = renderToStaticMarkup(<SubscriptionCalendar today="2026-12-26" charges={[]} onOpen={() => {}} />)
+  expect(html).not.toContain('sub-list')
+  expect(html).not.toContain('списаний нет')
+  expect(html).not.toContain('списаний больше нет')
+  expect(html).toContain('aria-label="Предыдущий месяц"')
+  expect(html).toContain('aria-label="Следующий месяц"')
+  expect(html).toContain('aria-pressed="false"')
+})

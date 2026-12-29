@@ -67,16 +67,17 @@ export function SubscriptionCalendar({ today, charges, onOpen }: Props) {
           })}
         </div>
       </div>
-      <div className="sub-list" aria-live="polite">
-        {visible.map(item => (
-          <button key={item.charge_date + ':' + item.subscription_id} onClick={() => onOpen(item.subscription_id)}>
-            <span className="sub-mark"><SubscriptionIcon title={item.title} /></span>
-            <span>{item.title}<small>{item.charge_date === today && 'Сегодня · '}{formatDay(item.charge_date)}</small></span>
-            <b>{formatMoney(item.amount)}</b>
-          </button>
-        ))}
-        {!visible.length && <p>{selected ? 'На этот день списаний нет' : 'В этом месяце списаний больше нет'}</p>}
-      </div>
+      {visible.length > 0 && (
+        <div className="sub-list" aria-live="polite">
+          {visible.map(item => (
+            <button key={item.charge_date + ':' + item.subscription_id} onClick={() => onOpen(item.subscription_id)}>
+              <span className="sub-mark"><SubscriptionIcon title={item.title} /></span>
+              <span>{item.title}<small>{item.charge_date === today && 'Сегодня · '}{formatDay(item.charge_date)}</small></span>
+              <b>{formatMoney(item.amount)}</b>
+            </button>
+          ))}
+        </div>
+      )}
     </section>
   )
 }
