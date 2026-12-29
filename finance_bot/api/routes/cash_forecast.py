@@ -67,8 +67,11 @@ async def transfer_reserve(request: web.Request) -> web.Response:
 async def add_expected_income(request: web.Request) -> web.Response:
     try:
         data = await request.json()
-        if not isinstance(data, dict) or set(data) != {"date", "amount", "title"}:
+        if not isinstance(data, dict) or set(data) - {"monthly"} != {"date", "amount", "title"}:
             raise schemas.ValidationError("ожидаются date, amount и title")
+        monthly = data.get("monthly", False)
+        if not isinstance(monthly, bool):
+            raise schemas.ValidationError("monthly должен быть логическим значением")
         expected_date = schemas.iso_date(data["date"])
         today = effective_today()
         if not today <= expected_date <= today + timedelta(days=90):
@@ -80,7 +83,7 @@ async def add_expected_income(request: web.Request) -> web.Response:
         if not key or len(key) > 200:
             return _error("нужен корректный Idempotency-Key")
         result = await cash_forecast.add_expected_income(
-            schemas.money(data["amount"]), expected_date, title, key
+            schemas.money(data["amount"]), expected_date, title, key, monthly=monthly
         )
     except schemas.ValidationError as exc:
         return _error(str(exc))

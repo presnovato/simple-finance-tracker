@@ -1034,6 +1034,7 @@ async def test_schema_migration_history_is_recorded(sqlite_database):
         {"version": 16, "name": "personal_debt_ledger"},
         {"version": 17, "name": "remove_crypto"},
         {"version": 18, "name": "cash_forecast"},
+        {"version": 19, "name": "monthly_income"},
     ]
 
 

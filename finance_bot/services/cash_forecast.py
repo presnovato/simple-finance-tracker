@@ -21,15 +21,34 @@ async def get_forecast(today: date) -> dict:
             "SELECT op_date, direction, amount, id FROM cash_reserve_transfers ORDER BY op_date, id"
         )
         balance = await balance_service.get_snapshot()
+        horizon = today + timedelta(days=90)
+        series = await pool.fetch(
+            """
+            SELECT p.id, p.expected_date, p.amount, p.title, MAX(c.expected_date) AS last_date
+            FROM cash_forecast_income p
+            LEFT JOIN cash_forecast_income c ON c.series_id = p.id
+            WHERE p.monthly = 1 AND p.series_id IS NULL
+            GROUP BY p.id
+            """
+        )
+        for plan in series:
+            anchor = date.fromisoformat(plan["expected_date"])
+            last = date.fromisoformat(plan["last_date"]) if plan["last_date"] else anchor
+            while (last := next_charge_after(last, "monthly", anchor.day)) <= horizon:
+                await pool.execute(
+                    "INSERT INTO cash_forecast_income (expected_date, amount, title, monthly, series_id) "
+                    "VALUES (?, ?, ?, 1, ?) ON CONFLICT(series_id, expected_date) DO NOTHING",
+                    last.isoformat(), plan["amount"], plan["title"], plan["id"],
+                )
         incomes = await pool.fetch(
             """
-            SELECT p.id, p.expected_date, p.amount, p.title, o.id AS operation_id
+            SELECT p.id, p.expected_date, p.amount, p.title, p.monthly, o.id AS operation_id
             FROM cash_forecast_income p
             LEFT JOIN operations o ON o.id = p.operation_id AND o.deleted_at IS NULL
                 AND o.type = 'доход' AND o.amount = p.amount
             WHERE p.expected_date <= ? AND (p.expected_date >= ? OR o.id IS NULL)
             ORDER BY p.expected_date, p.id
-            """, (today + timedelta(days=90)).isoformat(), today.isoformat(),
+            """, horizon.isoformat(), today.isoformat(),
         )
     budget = await queries.get_weekly_budget_template()
     amount = None
@@ -137,7 +156,7 @@ async def get_forecast(today: date) -> dict:
         "incomes": [
             {"id": row["id"], "date": row["expected_date"],
              "amount": schemas.money_string(from_cents(row["amount"])),
-             "title": row["title"], "operation_id": row["operation_id"]}
+             "title": row["title"], "monthly": bool(row["monthly"]), "operation_id": row["operation_id"]}
             for row in incomes
         ],
     }
@@ -199,23 +218,24 @@ async def transfer_reserve(
 
 
 async def add_expected_income(
-    amount: Decimal, expected_date: date, title: str, key: str | None = None
+    amount: Decimal, expected_date: date, title: str, key: str | None = None, *, monthly: bool = False
 ) -> dict:
     row = await get_pool().fetchrow(
         """
-        INSERT INTO cash_forecast_income (expected_date, amount, title, idempotency_key)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO cash_forecast_income (expected_date, amount, title, idempotency_key, monthly)
+        VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(idempotency_key) DO UPDATE SET title=excluded.title
         WHERE expected_date=excluded.expected_date AND amount=excluded.amount AND title=excluded.title
+          AND monthly=excluded.monthly
         RETURNING id, expected_date, amount, title, operation_id
         """,
-        expected_date.isoformat(), to_cents(amount), title, key,
+        expected_date.isoformat(), to_cents(amount), title, key, monthly,
     )
     if row is None:
         raise ValueError("Этот запрос уже использован для другого поступления")
     return {"id": row["id"], "date": row["expected_date"],
             "amount": schemas.money_string(from_cents(row["amount"])),
-            "title": row["title"], "operation_id": row["operation_id"]}
+            "title": row["title"], "monthly": monthly, "operation_id": row["operation_id"]}
 
 
 async def link_expected_income(income_id: int, operation_id: int) -> bool:

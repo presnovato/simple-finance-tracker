@@ -583,6 +583,12 @@ async def _migrate_remove_crypto(conn: aiosqlite.Connection) -> None:
     await conn.execute("DELETE FROM settings WHERE key = 'crypto_overview_visible'")
 
 
+async def _migrate_monthly_income(conn: aiosqlite.Connection) -> None:
+    await conn.execute("ALTER TABLE cash_forecast_income ADD COLUMN monthly INTEGER NOT NULL DEFAULT 0")
+    await conn.execute("ALTER TABLE cash_forecast_income ADD COLUMN series_id INTEGER REFERENCES cash_forecast_income(id)")
+    await conn.execute("CREATE UNIQUE INDEX idx_income_occurrence ON cash_forecast_income(series_id, expected_date)")
+
+
 _MIGRATIONS = (
     (1, "legacy_columns", _migrate_legacy_columns),
     (2, "indexes_after_columns", _migrate_indexes),
@@ -602,6 +608,7 @@ _MIGRATIONS = (
     (16, "personal_debt_ledger", _migrate_personal_debt_ledger),
     (17, "remove_crypto", _migrate_remove_crypto),
     (18, "cash_forecast", _migrate_cash_forecast),
+    (19, "monthly_income", _migrate_monthly_income),
 )
 
 

@@ -6,6 +6,30 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from finance_bot.api.server import create_app
 from finance_bot.database import queries
+from finance_bot.services import cash_forecast
+
+
+@pytest.mark.asyncio
+async def test_monthly_income_keeps_billing_day_and_separate_links(sqlite_database, monkeypatch):
+    today = date(2027, 1, 31)
+    monkeypatch.setattr("finance_bot.api.routes.cash_forecast.effective_today", lambda: today)
+    payload = {"date": today.isoformat(), "amount": "500", "title": "Salary"}
+    async with TestClient(TestServer(create_app(AllowAuthenticator()))) as client:
+        for monthly, status in [("false", 400), (True, 201), (True, 201), (False, 409)]:
+            response = await client.post(
+                "/api/cash-forecast/incomes", headers={"Idempotency-Key": "monthly-test"},
+                json={**payload, "monthly": monthly},
+            )
+            assert response.status == status
+    plans = (await cash_forecast.get_forecast(today))["incomes"]
+    assert [p["date"] for p in plans] == ["2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"]
+    assert all(p["monthly"] for p in plans)
+    assert (await cash_forecast.get_forecast(today))["incomes"] == plans
+    op = await queries.insert_operation(today, "доход", Decimal("500"), None, None, None, "test", False)
+    await cash_forecast.link_expected_income(plans[1]["id"], op)
+    later = (await cash_forecast.get_forecast(date(2027, 2, 1)))["incomes"]
+    assert [p["operation_id"] for p in later] == [None, op, None, None]
+    assert (await cash_forecast.get_forecast(date(2027, 3, 2)))["incomes"][-1]["date"] == "2027-05-31"
 
 
 class AllowAuthenticator:
