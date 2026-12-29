@@ -26,7 +26,7 @@ import {
 import { ConfirmSheet } from '../components/ConfirmSheet'
 import { UpcomingPaymentsCard } from './overview/UpcomingPaymentsCard'
 import { PageError, PageLoading } from '../components/PageState'
-import { formatDay, formatMoney } from '../format'
+import { formatDay, formatMoney, formatRubles } from '../format'
 import { haptic } from '../telegram'
 import type {
   Subscription,
@@ -34,6 +34,7 @@ import type {
   SubscriptionsResponse,
   UpcomingFocus,
 } from '../types'
+import { MetricTile } from './overview/MetricTile'
 import { resolveUpcomingFocus } from './upcomingFocus'
 
 export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focus?: UpcomingFocus | null; createRequest: number; openUpcoming: (kind: UpcomingFocus['kind'], id: number) => void }) {
@@ -237,7 +238,6 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
             <section className="subscription-section" aria-labelledby="due-heading">
               <div className="section-heading">
                 <div>
-                <span className="eyebrow">Ожидают оплаты</span>
                   <h2 id="due-heading">Подтвердите списание</h2>
                 </div>
                 <span>{due.length}</span>
@@ -301,14 +301,8 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
           </section>
 
           <section className="subscription-summary" aria-label="Стоимость регулярных платежей">
-            <TKCard className="subscription-metric">
-              <span>В месяц</span>
-              <strong>{formatMoney(data.monthly_cost)}</strong>
-            </TKCard>
-            <TKCard className="subscription-metric">
-              <span>В год</span>
-              <strong>{formatMoney(data.yearly_cost ?? '0')}</strong>
-            </TKCard>
+            <MetricTile className="subscription-metric" label="В месяц" value={formatRubles(data.monthly_cost)} />
+            <MetricTile className="subscription-metric" label="В год" value={formatRubles(data.yearly_cost)} />
             {data.share_percent !== null && (
               <p className="subscription-share">
                 Средняя стоимость регулярных платежей — {data.share_percent.replace('.', ',')} % расходов этого месяца

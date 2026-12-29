@@ -454,10 +454,8 @@ button.category-disclosure-trigger { cursor: pointer; }
 .subscription-section { display: grid; min-width: 0; gap: 14px; margin-bottom: 28px; }
 .subscription-form-grid { display: grid; gap: 10px; }
 .subscription-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.subscription-metric { display: grid; gap: 6px; min-width: 0; }
-.subscription-metric span, .subscription-share { color: var(--muted); font-size: 11px; }
-.subscription-metric strong { font-size: 20px; white-space: nowrap; }
-.subscription-share { grid-column: 1 / -1; margin: -3px 2px 0; }
+.subscription-metric { min-width: 0; background: var(--tk-surface); border-radius: var(--tk-r-lg); box-shadow: var(--tk-shadow-sm); }
+.subscription-share { grid-column: 1 / -1; margin: -3px 2px 0; color: var(--muted); font-size: 11px; }
 .subscription-due-list { display: grid; gap: 10px; }
 .subscription-due-card { display: grid; gap: 12px; min-width: 0; }
 .subscription-due-card > div:first-child { display: grid; gap: 5px; min-width: 0; }
