@@ -230,6 +230,8 @@ button.category-disclosure-trigger { cursor: pointer; }
 .history-active-filters::-webkit-scrollbar { display: none; }
 .history-active-filters > * { flex: 0 0 auto; white-space: nowrap; }
 .history-period-form, .history-editor-form { display: grid; gap: 14px; padding-bottom: 8px; }
+.history-period-fields, .debt-form-grid, .subscription-form-grid { align-items: end; }
+.debt-form-grid .date-field-control { min-height: 48px; }
 .history-period-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .history-editor-form :is(input, textarea, select) { color-scheme: dark; }
 .history-editor-form :is(input, textarea, select):focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
@@ -306,7 +308,12 @@ button.category-disclosure-trigger { cursor: pointer; }
 .add-fab { position: relative; z-index: 1; align-self: flex-end; flex: 0 0 auto; display: grid; width: 50px; height: 50px; margin: 4px max(16px, calc((100vw - var(--page-max)) / 2 + env(safe-area-inset-right))) 8px 0; place-items: center; border: 0; border-radius: 50%; background: var(--green); color: #0b0d12; box-shadow: 0 8px 24px rgba(0,0,0,.32); }
 .app-shell--history .add-fab { margin-top: -54px; }
 .history-page { padding-bottom: 65px; }
-body:has(.app-shell--history) :is([role="dialog"], [data-tk-scrim], .sheet, .sheet-backdrop),
+/* The spring overshoots the sheet width and briefly creates a horizontal scrollbar. */
+[role="combobox"] + div:has([role="listbox"]) {
+  transform: none !important;
+  transition: none !important;
+}
+body:has(.app-shell--history, .app-shell--debts) :is([role="dialog"], [data-tk-scrim], .sheet, .sheet-backdrop),
 .history-page :is(dialog, .card) { animation: none !important; transition: none !important; }
 .app-shell:has([aria-modal="true"]) .add-fab { opacity: 0; pointer-events: none; }
 .app-icon-button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--green); cursor: pointer; }
@@ -363,7 +370,7 @@ body:has(.app-shell--history) :is([role="dialog"], [data-tk-scrim], .sheet, .she
 .debts-loader { display: grid; min-height: 280px; place-items: center; }
 .debt-total-card, .credit-card { min-width: 0; }
 .debt-total-copy, .personal-debt-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.debt-total-copy { margin-bottom: 14px; }
+.debt-total-copy { margin-top: 14px; }
 .debt-total-copy .metric-tile { background: var(--tk-surface-2); border-radius: 12px; padding: 12px 6px; }
 .personal-debt-totals .metric-tile { padding: 2px 0; }
 .debts-page .metric-label { font-size: 10px; }
@@ -419,15 +426,7 @@ body:has(.app-shell--history) :is([role="dialog"], [data-tk-scrim], .sheet, .she
 .personal-debt-head > div { min-width: 0; }
 .personal-debt-head h3 { overflow-wrap: anywhere; margin: 3px 0 0; font-size: 16px; }
 .personal-debt-head > strong { flex: none; font-size: 17px; white-space: nowrap; }
-.debt-history { display: grid; gap: 8px; }
 .payment-quick-actions { display: flex; justify-content: flex-end; }
-.debt-history-summary { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding: 4px 0 10px; }
-.debt-history-summary span { color: var(--muted); font-size: 11px; }
-.debt-history-summary strong { font-size: 13px; white-space: nowrap; }
-.debt-history-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); }
-.debt-history-row > div { display: grid; min-width: 0; gap: 4px; }
-.debt-history-row span { color: var(--muted); font-size: 11px; }
-.debt-history-row b { flex: none; font-size: 13px; white-space: nowrap; }
 .subscription-cell [data-tk="cell-title"] { font-weight: 700; }
 .debt-form { display: grid; gap: 14px; padding-bottom: 8px; }
 .debt-form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }

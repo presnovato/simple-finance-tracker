@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react'
 import { TKButton, TKCard, TKProgress } from 'tg-mini-app-uikit'
 
+import { ActionsButton } from './ActionsButton'
 import { formatDay, formatMoney } from '../../format'
 import type { Debt } from '../../types'
 import { GREEN, PURPLE } from './debtTypes'
@@ -34,14 +35,27 @@ export function CreditCard({
       )}
     </div>
   )
+  const actions = (
+    <div className="credit-actions">
+      {debt.archived ? (
+        <TKButton size="sm" variant="surface" onClick={onRestore}>Восстановить</TKButton>
+      ) : debt.status === 'active' && (
+        <TKButton size="sm" variant="filled" onClick={onPay}>Внести платёж</TKButton>
+      )}
+      <ActionsButton onClick={onMore} />
+    </div>
+  )
   if (debt.kind === 'credit_card') {
     const limit = Number(debt.credit_limit)
     const used = limit > 0 ? Number(debt.balance) / limit * 100 : null
+    const eyebrow = debt.status === 'closed'
+      ? 'Закрыт'
+      : debt.priority == null ? 'Кредитная карта' : `Приоритет №${debt.priority}`
     return (
-      <TKCard className="credit-card">
+      <TKCard className={debt.status === 'closed' ? 'credit-card closed' : 'credit-card'}>
         <div className="credit-card-head">
           <div>
-            <span className="eyebrow">Кредитная карта</span>
+            <span className="eyebrow">{eyebrow}</span>
             <h3>{debt.creditor}</h3>
           </div>
           {balance}
@@ -64,14 +78,7 @@ export function CreditCard({
             )}
           </div>
         )}
-        {!debt.archived ? (
-          <div className="credit-actions"><TKButton size="sm" variant="surface" onClick={onMore}>Ещё</TKButton></div>
-        ) : (
-          <div className="credit-actions">
-            <TKButton size="sm" variant="surface" onClick={onRestore}>Восстановить</TKButton>
-            <TKButton size="sm" variant="surface" onClick={onMore}>Ещё</TKButton>
-          </div>
-        )}
+        {actions}
       </TKCard>
     )
   }
@@ -99,23 +106,7 @@ export function CreditCard({
           {debt.status === 'closed' && <span>Погашен</span>}
         </div>
       )}
-      {!debt.archived && debt.status === 'active' && (
-        <div className="credit-actions">
-          <TKButton size="sm" variant="filled" onClick={onPay}>Внести платёж</TKButton>
-          <TKButton size="sm" variant="surface" onClick={onMore}>Ещё</TKButton>
-        </div>
-      )}
-      {!debt.archived && debt.status === 'closed' && (
-        <div className="credit-actions">
-          <TKButton size="sm" variant="surface" onClick={onMore}>Ещё</TKButton>
-        </div>
-      )}
-      {debt.archived && (
-        <div className="credit-actions">
-          <TKButton size="sm" variant="surface" onClick={onRestore}>Восстановить</TKButton>
-          <TKButton size="sm" variant="surface" onClick={onMore}>Ещё</TKButton>
-        </div>
-      )}
+      {actions}
     </TKCard>
   )
 }

@@ -100,11 +100,6 @@
 .history-check { margin-left: auto; width: 23px; height: 23px; border: 1px solid var(--tk-text-2); background: transparent; }
 [aria-checked=true] .history-check { color: #0b0d12; background: var(--green); border-color: var(--green); }
 
-/* The spring overshoots the sheet width and briefly creates a horizontal scrollbar. */
-.history-editor-form [role="combobox"] + div:has(> [role="listbox"]) {
-  transform: none !important;
-  transition: none !important;
-}
 .history-page .category-breakdown-content {
   position: relative;
   gap: 0;

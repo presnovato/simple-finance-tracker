@@ -2,10 +2,6 @@ import type { Debt, PersonalDebt } from '../../types'
 
 export const GREEN = '#77e6b6'
 export const PURPLE = '#9f8cff'
-// TKSheet keeps a closed panel mounted for 380ms to play its exit animation.
-// Leave a small buffer before mounting the next panel so two sheets never
-// animate over each other when moving from "Ещё" to an action form.
-export const SHEET_SWITCH_DELAY_MS = 420
 
 export type DebtTarget = { kind: 'credit'; debt: Debt } | { kind: 'personal'; debt: PersonalDebt }
 export type DebtLoadSection = 'credits' | 'summary' | 'personal'

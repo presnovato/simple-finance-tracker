@@ -45,7 +45,6 @@ import { UpcomingPayments } from './debts/UpcomingPayments'
 import {
   EMPTY_SECTION_LOADING,
   GREEN,
-  SHEET_SWITCH_DELAY_MS,
   type DebtLoadSection,
   type DebtTarget,
 } from './debts/debtTypes'
@@ -81,7 +80,6 @@ export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | nu
   const [removing, setRemoving] = useState<DebtTarget | null>(null)
   const [removeError, setRemoveError] = useState('')
   const [removingId, setRemovingId] = useState<number | null>(null)
-  const sheetSwitchTimer = useRef<number | null>(null)
   const requestVersion = useRef(0)
   const [loading, setLoading] = useState(true)
   const [sectionLoading, setSectionLoading] = useState(EMPTY_SECTION_LOADING)
@@ -221,7 +219,6 @@ export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | nu
   }, [focus, loading, openPersonal])
 
   useEffect(() => () => {
-    if (sheetSwitchTimer.current !== null) window.clearTimeout(sheetSwitchTimer.current)
     if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current)
   }, [])
 
@@ -314,18 +311,18 @@ export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | nu
             <DebtPayoffChart summary={summary} loading={sectionLoading.summary} error={sectionErrors.summary} />
             {summary && !sectionLoading.summary && !sectionErrors.summary && summary.active_count > 0 && (
               <>
-                <div className="debt-total-copy">
-                  <MetricTile label="Тело долга" value={formatRubles(summary.total_principal)} />
-                  <MetricTile label="Остаток долга" value={formatRubles(summary.total_balance)} />
-                  <MetricTile label="Погашено" value={formatPercent(summary.progress) + '%'} />
-                  <MetricTile label="Долг по картам" value={formatRubles(summary.card_balance)} />
-                </div>
                 <TKProgress
                   value={Number(summary.progress)}
                   label={`Погашено ${summary.progress}%`}
                   size="sm"
                   style={{ '--tk-accent': GREEN, '--tk-accent-grad': GREEN } as CSSProperties}
                 />
+                <div className="debt-total-copy">
+                  <MetricTile label="Тело долга" value={formatRubles(summary.total_principal)} />
+                  <MetricTile label="Остаток долга" value={formatRubles(summary.total_balance)} />
+                  <MetricTile label="Погашено" value={formatPercent(summary.progress) + '%'} />
+                  <MetricTile label="Долг по картам" value={formatRubles(summary.card_balance)} />
+                </div>
               </>
             )}
           </TKCard>
@@ -441,17 +438,13 @@ export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | nu
         {archiving && <ArchiveForm target={archiving} onSaved={() => { setArchiving(null); refresh() }} />}
       </TKSheet>
 
-      <TKSheet open={Boolean(actions)} onClose={() => setActions(null)} title="Действия">
-        {actions && (
+      {actions && (
+        <TKSheet open onClose={() => setActions(null)} title="Действия">
           <DebtActions
             target={actions}
             onTransition={(next) => {
-              if (sheetSwitchTimer.current !== null) return
               setActions(null)
-              sheetSwitchTimer.current = window.setTimeout(() => {
-                sheetSwitchTimer.current = null
-                next()
-              }, SHEET_SWITCH_DELAY_MS)
+              next()
             }}
             onEdit={() => actions.kind === 'credit'
               ? setEditingCredit(actions.debt)
@@ -467,8 +460,8 @@ export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | nu
               setRemoving(target)
             }}
           />
-        )}
-      </TKSheet>
+        </TKSheet>
+      )}
 
       <ConfirmSheet
         open={removing !== null}

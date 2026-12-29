@@ -1,5 +1,6 @@
 import { TKButton, TKCard } from 'tg-mini-app-uikit'
 
+import { ActionsButton } from './ActionsButton'
 import { formatDay, formatMoney } from '../../format'
 import type { PersonalDebt } from '../../types'
 import { dueStatus, isStale } from './debtHelpers'
@@ -31,7 +32,7 @@ export function PersonalDebtCard({
     <TKCard id={id} className={[isStale(debt) ? 'personal-debt-card stale' : 'personal-debt-card', className].filter(Boolean).join(' ')}>
       <div className="personal-debt-head">
         <div>
-          <span className="eyebrow">{debt.status === 'closed' ? 'Закрыт' : debt.direction === 'owed_to_me' ? 'Мне должны' : 'Я должен'}</span>
+          {debt.status === 'closed' && <span className="eyebrow">Закрыт</span>}
           <h3>{debt.person}</h3>
         </div>
         <strong>{formatMoney(debt.balance)}</strong>
@@ -46,18 +47,18 @@ export function PersonalDebtCard({
         <div className="credit-actions">
           <TKButton size="sm" variant="filled" onClick={onPay}>{payLabel}</TKButton>
           <TKButton size="sm" variant="surface" onClick={onAdvance}>{advanceLabel}</TKButton>
-          <TKButton size="sm" variant="surface" onClick={onMore}>Ещё</TKButton>
+          <ActionsButton onClick={onMore} />
         </div>
       )}
       {!debt.archived && debt.status === 'closed' && (
         <div className="credit-actions">
-          <TKButton size="sm" variant="surface" onClick={onMore}>Ещё</TKButton>
+          <ActionsButton onClick={onMore} />
         </div>
       )}
       {debt.archived && (
         <div className="credit-actions">
           <TKButton size="sm" variant="surface" onClick={onRestore}>Восстановить</TKButton>
-          <TKButton size="sm" variant="surface" onClick={onMore}>Ещё</TKButton>
+          <ActionsButton onClick={onMore} />
         </div>
       )}
     </TKCard>

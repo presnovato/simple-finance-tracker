@@ -94,7 +94,12 @@ async def patch_debt(request: web.Request) -> web.Response:
         return _error(str(exc))
     except (web.HTTPBadRequest, TypeError):
         return _error("некорректный JSON")
-    updated = await queries.patch_debt(debt_id, fields)
+    try:
+        updated = await queries.patch_debt(debt_id, fields)
+    except sqlite3.IntegrityError:
+        return _error("карта с таким тегом уже есть", 409)
+    except queries.DebtPaymentError as exc:
+        return _error(str(exc), 409)
     if updated is None:
         return _error("кредит не найден", 404)
     return web.json_response(await _debt_with_forecast(updated))
@@ -150,6 +155,52 @@ async def pay_debt(request: web.Request) -> web.Response:
         await budget_service.notify_after_new_expense(
             request.app.get(BUDGET_BOT_KEY), fields["date"]
         )
+    return web.json_response(await _debt_with_forecast(updated))
+
+
+def _with_header_key(payload: object, request: web.Request) -> object:
+    header = request.headers.get("Idempotency-Key")
+    if not header or not isinstance(payload, dict):
+        return payload
+    if payload.get("idempotency_key"):
+        return payload
+    return {**payload, "idempotency_key": header}
+
+
+async def repay_debt(request: web.Request) -> web.Response:
+    try:
+        debt_id = int(request.match_info["id"])
+        payload = _with_header_key(await request.json(), request)
+        fields = schemas.card_repayment(payload, effective_today())
+    except (ValueError, schemas.ValidationError) as exc:
+        return _error(str(exc))
+    except (web.HTTPBadRequest, TypeError):
+        return _error("некорректный JSON")
+    current = await queries.get_debt(debt_id)
+    if current is None:
+        return _error("кредит не найден", 404)
+    if current.get("kind") != "credit_card":
+        return _error("погашение доступно только для кредитной карты", 409)
+    try:
+        _operation, replayed = await queries.post_card_operation(
+            debt_id=debt_id,
+            effect="repayment",
+            amount=fields["amount"],
+            op_date=fields["date"],
+            category=None,
+            comment=f"Погашение карты {current['creditor']}",
+            source="tma-карта",
+            idempotency_key=fields["idempotency_key"],
+        )
+    except queries.DebtPaymentError as exc:
+        return _error(str(exc), 409)
+    if not replayed:
+        await budget_service.notify_after_new_expense(
+            request.app.get(BUDGET_BOT_KEY), fields["date"]
+        )
+    updated = await queries.get_debt(debt_id)
+    if updated is None:
+        return _error("кредит не найден", 404)
     return web.json_response(await _debt_with_forecast(updated))
 
 
@@ -250,6 +301,7 @@ def register(app: web.Application) -> None:
     app.router.add_patch("/api/debts/{id}", patch_debt)
     app.router.add_post("/api/debts/{id}/adjust", adjust_debt)
     app.router.add_post("/api/debts/{id}/pay", pay_debt)
+    app.router.add_post("/api/debts/{id}/repay", repay_debt)
     app.router.add_get("/api/debts/{id}/payments", debt_payments)
     app.router.add_post("/api/debts/{id}/archive", archive_debt)
     app.router.add_post("/api/debts/{id}/restore", restore_debt)

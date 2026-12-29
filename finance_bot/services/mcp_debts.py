@@ -5,6 +5,7 @@ from decimal import Decimal, InvalidOperation
 
 from finance_bot.api import schemas
 from finance_bot.api.routes.debts import _debt_with_forecast, debts_summary_data
+from finance_bot.core.credit_cards import normalize_card_tag
 from finance_bot.database import queries
 from finance_bot.database.queries.debts import _next_payment_after, _stored_debt, _with_card_minimum
 from finance_bot.services import budget as budget_service
@@ -21,7 +22,7 @@ from finance_bot.services.mcp_operations import (
 DEBT_PATCH_FIELDS = {
     "creditor", "loan_name", "contract_ref", "principal", "rate",
     "min_payment", "minimum_payment_percent", "credit_limit", "next_payment_amount", "opened_at", "next_payment_date",
-    "priority", "due_date", "maturity_date", "status",
+    "priority", "due_date", "maturity_date", "status", "card_tag",
 }
 STRING_FIELDS = (
     "creditor", "loan_name", "contract_ref", "principal", "rate",
@@ -124,6 +125,14 @@ def _expected_matches(current: dict, expected: object) -> bool:
                 raise schemas.ValidationError("неизвестный статус кредита")
             expected_value = value
             actual_value = current.get("status")
+        elif field == "card_tag":
+            if not isinstance(value, str):
+                raise schemas.ValidationError("тег карты должен быть строкой")
+            try:
+                expected_value = normalize_card_tag(value)
+            except ValueError as exc:
+                raise schemas.ValidationError(str(exc)) from exc
+            actual_value = current.get("card_tag")
         else:
             expected_value = value.strip() or None if isinstance(value, str) else value
             actual_value = current.get(field)
@@ -240,7 +249,12 @@ async def _update(
             "before": schemas.operation_json(current),
             "after": schemas.operation_json(preview),
         }
-    updated = await queries.patch_debt(debt_id, fields)
+    try:
+        updated = await queries.patch_debt(debt_id, fields)
+    except sqlite3.IntegrityError:
+        return {"error": "conflict", "detail": "карта с таким тегом уже есть"}
+    except queries.DebtPaymentError as exc:
+        return _debt_error(exc)
     if updated is None:
         return _not_found()
     return {"updated": True, "debt": await _debt_with_forecast(updated)}

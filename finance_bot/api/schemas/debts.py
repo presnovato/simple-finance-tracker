@@ -59,7 +59,7 @@ def debt_create(payload: object) -> dict:
             "credit_limit": _credit_limit(data.get("credit_limit")),
             "opened_at": None,
             "next_payment_date": _nullable_date(data.get("next_payment_date"), "next_payment_date"),
-            "priority": None,
+            "priority": _priority(data.get("priority")),
             "due_date": None, "kind": kind, "card_tag": card_tag,
         }
     if data.get("minimum_payment_percent") not in (None, ""):
@@ -100,12 +100,14 @@ def debt_patch(payload: object, current: dict) -> dict:
         "creditor", "loan_name", "contract_ref", "principal", "rate",
         "min_payment", "next_payment_amount", "opened_at",
         "next_payment_date", "minimum_payment_percent", "credit_limit",
-        "priority", "due_date", "maturity_date", "status",
+        "priority", "due_date", "maturity_date", "status", "card_tag",
     })
     if "minimum_payment_percent" in data and current.get("kind") != "credit_card":
         raise ValidationError("minimum_payment_percent доступен только для кредитной карты")
     if "credit_limit" in data and current.get("kind") != "credit_card":
         raise ValidationError("credit_limit доступен только для кредитной карты")
+    if "card_tag" in data and current.get("kind") != "credit_card":
+        raise ValidationError("card_tag доступен только для кредитной карты")
     result: dict = {}
     if "creditor" in data:
         result["creditor"] = _required_text(data["creditor"], "creditor", 120)
@@ -131,6 +133,13 @@ def debt_patch(payload: object, current: dict) -> dict:
         result["minimum_payment_percent"] = _percentage(data["minimum_payment_percent"])
     if "credit_limit" in data:
         result["credit_limit"] = _credit_limit(data["credit_limit"])
+    if "card_tag" in data:
+        if not isinstance(data["card_tag"], str):
+            raise ValidationError("тег карты должен быть строкой")
+        try:
+            result["card_tag"] = normalize_card_tag(data["card_tag"])
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
     if "opened_at" in data:
         result["opened_at"] = _nullable_date(data["opened_at"], "opened_at")
     if "next_payment_date" in data:
@@ -175,6 +184,21 @@ def debt_adjust(
         "balance": balance,
         "date": iso_date(data["date"]) if data.get("date") else (today or date.today()),
         "reason": _required_text(data.get("reason"), "reason", 300),
+    }
+
+
+def card_repayment(payload: object, today: date | None = None) -> dict:
+    data = _payload(
+        payload,
+        {"amount", "date", "idempotency_key"},
+        require_values=False,
+    )
+    return {
+        "amount": money(data.get("amount")),
+        "date": iso_date(data["date"]) if data.get("date") else (today or date.today()),
+        "idempotency_key": _text(
+            data.get("idempotency_key"), "idempotency_key", 120
+        ),
     }
 
 

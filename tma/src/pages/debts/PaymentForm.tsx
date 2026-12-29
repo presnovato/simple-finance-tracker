@@ -3,16 +3,18 @@ import { DateField } from '../../components/DateField'
 import { useRef, useState } from 'react'
 import { TKButton, TKInput, TKNoticeBar, TKSelect, TKSwitch } from 'tg-mini-app-uikit'
 
-import { payDebt, payPersonalDebt } from '../../api'
+import { api, payDebt, payPersonalDebt } from '../../api'
 import { formatMoney } from '../../format'
 import type { DebtCashEffect, DebtPaymentType } from '../../types'
 import type { DebtTarget } from './debtTypes'
-import { paymentKey, targetTitle, todayIso } from './debtHelpers'
+import { paymentKey, todayIso } from './debtHelpers'
 import { balanceAfterPrincipal, estimatePrincipalAmount } from './principalEstimate'
 
 
 export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: () => void }) {
   const balance = target.debt.balance
+  const isCard = target.kind === 'credit' && target.debt.kind === 'credit_card'
+  const isLoan = target.kind === 'credit' && !isCard
   const initialAmount = target.kind === 'credit'
     ? target.debt.next_payment_amount ?? target.debt.min_payment ?? balance
     : balance
@@ -20,7 +22,7 @@ export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: 
   const [date, setDate] = useState(todayIso())
   const [paymentType, setPaymentType] = useState<DebtPaymentType>('regular')
   const [principalAmount, setPrincipalAmount] = useState(
-    target.kind === 'credit' ? estimatePrincipalAmount(initialAmount, balance, target.debt.rate) ?? '' : '',
+    isLoan ? estimatePrincipalAmount(initialAmount, balance, target.debt.rate) ?? '' : '',
   )
   const principalEdited = useRef(false)
   const [cashEffect, setCashEffect] = useState<DebtCashEffect>('movement')
@@ -29,7 +31,7 @@ export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: 
   const [idempotencyKey] = useState(paymentKey)
   const isPersonal = target.kind === 'personal'
   const saveLabel = target.kind === 'credit'
-    ? `Записать платёж · остаток ${formatMoney(balanceAfterPrincipal(balance, principalAmount))}`
+    ? `Записать платёж · остаток ${formatMoney(balanceAfterPrincipal(balance, isCard ? amount : principalAmount))}`
     : target.debt.direction === 'owed_to_me' ? 'Записать возврат' : 'Записать погашение'
 
   const submit = async () => {
@@ -37,11 +39,11 @@ export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: 
       setError(isPersonal ? 'Укажи сумму возврата' : 'Укажи сумму платежа')
       return
     }
-    if (target.kind !== 'credit' && Number(amount) > Number(balance)) {
+    if (!isLoan && Number(amount) > Number(balance)) {
       setError(`Платёж не может быть больше остатка ${formatMoney(balance)}`)
       return
     }
-    if (target.kind === 'credit' && principalAmount.trim()) {
+    if (isLoan && principalAmount.trim()) {
       if (Number(principalAmount) > Number(amount)) {
         setError('Часть платежа в тело не может быть больше суммы платежа')
         return
@@ -54,7 +56,11 @@ export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: 
     setSaving(true)
     setError('')
     try {
-      if (target.kind === 'credit') {
+      if (isCard) {
+        await api(`/api/debts/${target.debt.id}/repay`, {
+          method: 'POST', body: JSON.stringify({ amount, date, idempotency_key: idempotencyKey }),
+        })
+      } else if (target.kind === 'credit') {
         await payDebt(
           target.debt.id,
           amount,
@@ -77,7 +83,6 @@ export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: 
 
   return (
     <div className="debt-form">
-      <p className="sheet-hint">{targetTitle(target)} · остаток {target.kind === 'credit' ? 'тела ' : ''}{formatMoney(balance)}.</p>
       <TKInput
         label={isPersonal ? 'Сумма возврата' : 'Сумма платежа'}
         inputMode="decimal"
@@ -85,7 +90,7 @@ export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: 
         onChange={(value) => {
           const nextAmount = value.replace(',', '.')
           setAmount(nextAmount)
-          if (target.kind === 'credit' && !principalEdited.current) {
+          if (isLoan && !principalEdited.current) {
             setPrincipalAmount(estimatePrincipalAmount(nextAmount, balance, target.debt.rate) ?? '')
           }
         }}
@@ -96,14 +101,14 @@ export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: 
           variant="surface"
           onClick={() => {
             setAmount(balance)
-            if (target.kind === 'credit') {
+            if (isLoan) {
               principalEdited.current = false
               setPrincipalAmount(balance)
             }
           }}
-        >{isPersonal ? 'Весь остаток' : 'Весь остаток тела'}</TKButton>
+        >{isLoan ? 'Весь остаток тела' : 'Весь остаток'}</TKButton>
       </div>
-      {target.kind === 'credit' && (
+      {isLoan && (
         <>
           <TKInput
             label="В тело кредита (если известно)"
@@ -130,11 +135,11 @@ export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: 
         </>
       )}
       <DateField label="Дата платежа" value={date} onChange={setDate} />
-      <TKSwitch
+      {!isCard && <TKSwitch
         label="Деньги уже учтены в текущем балансе"
         checked={cashEffect === 'already_in_balance'}
         onChange={(checked) => setCashEffect(checked ? 'already_in_balance' : 'movement')}
-      />
+      />}
       {cashEffect === 'already_in_balance' && (
         <p className="sheet-hint">
           {isPersonal

@@ -197,6 +197,7 @@ async def patch_debt(debt_id: int, fields: dict) -> dict | None:
         "priority",
         "due_date",
         "status",
+        "card_tag",
     }
     updates = {key: value for key, value in fields.items() if key in allowed}
     if not updates:

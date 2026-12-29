@@ -490,6 +490,10 @@ _DEBT_PATCH_PROPERTIES = {
         "type": "string",
         "enum": ["active", "closed"],
     },
+    "card_tag": {
+        "type": "string",
+        "description": "Credit cards only. Tag is normalized and must be unique among cards.",
+    },
 }
 
 _SUBSCRIPTION_PATCH_PROPERTIES = {
@@ -1010,8 +1014,9 @@ WRITE_TOOLS = [
             "changes with at least one debt_patch field. principal cannot be less than "
             "the current balance; different due_date and maturity_date return "
             "invalid_tool_request. If expected is given, every listed field must match "
-            "the current value or conflict is returned without changes. It creates no "
-            "operations and does not change the cash balance (balance changes only "
+            "the current value or conflict is returned without changes. For a credit "
+            "card, card_tag is normalized and a duplicate tag returns conflict. It creates "
+            "no operations and does not change the cash balance (balance changes only "
             "through finance_adjust_debt_balance). dry_run true shows the current state "
             "and the state after the change without writing anything."
         ),

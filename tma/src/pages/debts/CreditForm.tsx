@@ -14,7 +14,6 @@ export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void
   const [form, setForm] = useState({
     creditor: debt?.creditor ?? '',
     loan_name: debt?.loan_name ?? '',
-    contract_ref: debt?.contract_ref ?? '',
     principal: debt?.principal ?? '',
     rate: debt?.rate ?? '',
     next_payment_amount: debt?.minimum_payment_percent
@@ -48,6 +47,8 @@ export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void
         ? {
           creditor: form.creditor,
           credit_limit: creditLimit || null,
+          card_tag: cardTag.trim(),
+          priority: form.priority || null,
           min_payment: form.next_payment_amount || null,
           minimum_payment_percent: minimumPercent || null,
           next_payment_date: form.next_payment_date || null,
@@ -60,7 +61,6 @@ export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void
       if (kind === 'credit_card' && !debt) {
         payload.principal = form.principal
         payload.kind = 'credit_card'
-        payload.card_tag = cardTag.trim()
       }
       if (kind === 'loan' && payload.next_payment_amount) {
         payload.min_payment = payload.next_payment_amount
@@ -87,12 +87,11 @@ export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void
       <TKInput label="Банк или кредитор *" value={form.creditor} onChange={(value) => setForm({ ...form, creditor: value })} />
       {kind === 'credit_card' ? (
         <>
-          <TKInput label="Тег карты * (латиница, кириллица, цифры, _ -)" value={cardTag} disabled={Boolean(debt)} onChange={setCardTag} />
-          {debt ? (
-            <p className="sheet-hint">Текущий долг: {debt.balance}</p>
-          ) : (
+          <TKInput label="Тег карты * (латиница, кириллица, цифры, _ -)" value={cardTag} onChange={setCardTag} />
+          {!debt && (
             <TKInput label="Текущий долг *" inputMode="decimal" value={form.principal} onChange={(value) => setForm({ ...form, principal: value.replace(',', '.') })} />
           )}
+          <TKInput label="Приоритет (1 — выше)" inputMode="numeric" value={form.priority} onChange={(value) => setForm({ ...form, priority: value.replace(/\D/g, '') })} />
           <TKInput label="Кредитный лимит" inputMode="decimal" value={creditLimit} onChange={(value) => setCreditLimit(value.trim().replace(',', '.'))} />
           <div className="debt-form-grid">
             <TKInput label="Минимум, % от долга" inputMode="decimal" value={minimumPercent} onChange={(value) => setMinimumPercent(value.replace(',', '.'))} />
@@ -103,10 +102,7 @@ export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void
         </>
       ) : (
         <>
-          <div className="debt-form-grid">
-            <TKInput label="Название кредита" value={form.loan_name} onChange={(value) => setForm({ ...form, loan_name: value })} />
-            <TKInput label="Договор / последние 4 цифры" value={form.contract_ref} onChange={(value) => setForm({ ...form, contract_ref: value })} />
-          </div>
+          <TKInput label="Название кредита" value={form.loan_name} onChange={(value) => setForm({ ...form, loan_name: value })} />
           <TKInput label="Начальная сумма тела *" inputMode="decimal" value={form.principal} onChange={(value) => setForm({ ...form, principal: value.replace(',', '.') })} />
           <div className="debt-form-grid">
             <TKInput label="Ставка, % (справочно)" inputMode="decimal" value={form.rate} onChange={(value) => setForm({ ...form, rate: value.replace(',', '.') })} />

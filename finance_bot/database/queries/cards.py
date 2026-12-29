@@ -1,5 +1,6 @@
 """Credit-card purchase and repayment accounting."""
 
+import json
 from datetime import date
 from decimal import Decimal
 
@@ -162,15 +163,55 @@ async def post_card_operation(
     source_chat_id: int | None = None,
     source_message_id: int | None = None,
     source_item_index: int = 0,
+    idempotency_key: str | None = None,
 ) -> tuple[dict, bool]:
     """Атомарно пишет операцию и двигает долг карты. Повтор апдейта не двигает долг."""
     if effect not in {"purchase", "repayment"}:
         raise DebtPaymentError("неизвестный эффект кредитной карты")
     if amount <= 0:
         raise DebtPaymentError("сумма должна быть больше нуля")
+    amount_cents = to_cents(amount)
+    stored_key = (
+        f"card-operation:{idempotency_key}" if idempotency_key else None
+    )
     pool = get_pool()
     async with pool.acquire() as conn:
         async with _transaction(conn):
+            if stored_key is not None:
+                stored = await conn.fetchrow(
+                    "SELECT response_json FROM api_idempotency WHERE key = ?",
+                    stored_key,
+                )
+                if stored is not None:
+                    try:
+                        replay = json.loads(stored["response_json"] or "{}")
+                    except (TypeError, json.JSONDecodeError):
+                        replay = None
+                    if not isinstance(replay, dict) or (
+                        replay.get("debt_id") != debt_id
+                        or replay.get("effect") != effect
+                        or replay.get("amount") != amount_cents
+                        or replay.get("op_date") != op_date.isoformat()
+                    ):
+                        raise DebtPaymentError(
+                            "ключ идемпотентности уже использован для другой операции"
+                        )
+                    operation = await conn.fetchrow(
+                        "SELECT * FROM operations WHERE id = ?",
+                        replay.get("operation_id"),
+                    )
+                    if operation is None or operation["deleted_at"] is not None:
+                        raise DebtPaymentError("эта операция уже отменена")
+                    result = _row(operation)
+                    card_info = await conn.fetchrow(
+                        "SELECT creditor, card_tag FROM debts WHERE id = ?",
+                        debt_id,
+                    )
+                    if card_info is not None:
+                        result["card_effect"] = effect
+                        result["card_tag"] = card_info["card_tag"]
+                        result["card_label"] = card_info["creditor"]
+                    return result, True
             if source_chat_id is not None and source_message_id is not None:
                 existing = await conn.fetchrow(
                     """
@@ -199,7 +240,6 @@ async def post_card_operation(
             )
             if card is None or card["kind"] != "credit_card" or card["archived"]:
                 raise DebtPaymentError("кредитная карта не найдена")
-            amount_cents = to_cents(amount)
             new_balance = _card_balance_after(
                 int(card["balance"]), effect, 0, amount_cents
             )
@@ -239,6 +279,22 @@ async def post_card_operation(
                 amount_cents,
             )
             await _set_card_balance(conn, debt_id, new_balance)
+            if stored_key is not None:
+                await conn.execute(
+                    """
+                    INSERT INTO api_idempotency (key, status, response_json)
+                    VALUES (?, ?, ?)
+                    """,
+                    stored_key,
+                    200,
+                    json.dumps({
+                        "operation_id": int(operation["id"]),
+                        "debt_id": debt_id,
+                        "effect": effect,
+                        "amount": amount_cents,
+                        "op_date": op_date.isoformat(),
+                    }, ensure_ascii=False),
+                )
             result = _row(operation)
             result["card_effect"] = effect
             result["card_tag"] = card["card_tag"]

@@ -25,6 +25,7 @@ from .budget import (
     budget_week_start,
 )
 from .debts import (
+    card_repayment,
     debt_adjust,
     debt_create,
     debt_patch,
@@ -52,6 +53,7 @@ __all__ = [
     "balance_anchor",
     "budget_settings",
     "budget_week_start",
+    "card_repayment",
     "charge_request",
     "debt_adjust",
     "debt_create",
