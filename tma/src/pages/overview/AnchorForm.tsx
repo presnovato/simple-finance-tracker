@@ -1,6 +1,7 @@
 import { Toast } from '../../components/Toast'
+import { DateField } from '../../components/DateField'
 import { useState } from 'react'
-import { TKButton, TKInput, TKNoticeBar, TKNativeField } from 'tg-mini-app-uikit'
+import { TKButton, TKInput, TKNoticeBar } from 'tg-mini-app-uikit'
 
 import { adjustCashBalance, ApiError, submissionKey, updateCashBalance, type SubmissionKey } from '../../api'
 import { formatMoney } from '../../format'
@@ -75,7 +76,7 @@ export function AnchorForm({
         value={amount}
         onChange={(value) => setAmount(value.replace(',', '.'))}
       />
-      {mode === 'anchor' && <TKNativeField type="date" label="Дата пересчёта" value={anchorDate} onChange={setAnchorDate} />}
+      {mode === 'anchor' && <DateField label="Дата пересчёта" value={anchorDate} onChange={setAnchorDate} />}
       {mode === 'adjustment' && balance?.has_anchor && amount.trim() && Number.isFinite(Number(amount.replace(',', '.'))) && (
         <p className="sheet-hint">Разница: {Number(amount.replace(',', '.')) - Number(balance.amount || '0') >= 0 ? '+' : '−'}{formatMoney(Math.abs(Number(amount.replace(',', '.')) - Number(balance.amount || '0')).toFixed(2))}</p>
       )}

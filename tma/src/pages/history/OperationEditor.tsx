@@ -1,4 +1,5 @@
 import { Toast } from '../../components/Toast'
+import { DateField } from '../../components/DateField'
 import { useRef, useState } from 'react'
 import {
   TKButton,
@@ -6,7 +7,6 @@ import {
   TKNoticeBar,
   TKSelect,
   TKTextarea,
-  TKNativeField,
 } from 'tg-mini-app-uikit'
 
 import { api, createOperation, submissionKey } from '../../api'
@@ -137,8 +137,7 @@ export function OperationEditor({ draft, operation, categories, onSaved, onCaptu
           }))}
         />
       )}
-      <TKNativeField
-        type="date"
+      <DateField
         label="Дата"
         value={form.op_date}
         onChange={(value) => setForm({ ...form, op_date: value })}

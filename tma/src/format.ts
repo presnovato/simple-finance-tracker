@@ -1,3 +1,5 @@
+import { formatFullDate } from './components/DateField'
+
 const integerMoneyFormatter = new Intl.NumberFormat('ru-RU', {
   maximumFractionDigits: 0,
 })
@@ -15,25 +17,16 @@ export function formatMoney(value: string | number): string {
 }
 
 export function formatDay(value: string): string {
-  return new Intl.DateTimeFormat('ru-RU', {
-    day: 'numeric',
-    month: 'long',
-  }).format(new Date(`${value}T12:00:00`))
+  return formatFullDate(value)
 }
 
 export function formatShortDay(value: string): string {
-  return new Intl.DateTimeFormat('ru-RU', { day: 'numeric' }).format(
-    new Date(`${value}T12:00:00`),
-  )
+  return String(Number(value.slice(-2)))
 }
 
 export function formatPeriodAxisDay(value: string | number): string {
   const dateValue = String(value)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue)) return dateValue
-  return new Intl.DateTimeFormat('ru-RU', {
-    day: 'numeric',
-    month: 'short',
-  }).format(new Date(`${dateValue}T12:00:00`)).replace('.', '')
+  return formatFullDate(dateValue) || dateValue
 }
 
 export function monthTitle(value: string): string {

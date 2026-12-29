@@ -1,4 +1,4 @@
-import { formatMoney } from '../../format'
+import { formatDay, formatMoney } from '../../format'
 import type { BudgetDailyPoint, BudgetResponse, HistoryPreset } from '../../types'
 
 /**
@@ -53,8 +53,7 @@ export function todayIsoDate(): string {
 }
 
 export function formatDayLabel(value: string): string {
-  return new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' })
-    .format(new Date(`${value}T12:00:00`))
+  return formatDay(value)
 }
 
 export function budgetDailySeries(daily: BudgetDailyPoint[]) {

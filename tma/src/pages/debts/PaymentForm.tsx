@@ -1,6 +1,7 @@
 import { Toast } from '../../components/Toast'
+import { DateField } from '../../components/DateField'
 import { useRef, useState } from 'react'
-import { TKButton, TKInput, TKNoticeBar, TKSelect, TKSwitch, TKNativeField } from 'tg-mini-app-uikit'
+import { TKButton, TKInput, TKNoticeBar, TKSelect, TKSwitch } from 'tg-mini-app-uikit'
 
 import { payDebt, payPersonalDebt } from '../../api'
 import { formatMoney } from '../../format'
@@ -128,7 +129,7 @@ export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: 
           )}
         </>
       )}
-      <TKNativeField type="date" label="Дата платежа" value={date} onChange={setDate} />
+      <DateField label="Дата платежа" value={date} onChange={setDate} />
       <TKSwitch
         label="Деньги уже учтены в текущем балансе"
         checked={cashEffect === 'already_in_balance'}

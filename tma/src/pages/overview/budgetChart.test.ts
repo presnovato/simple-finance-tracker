@@ -57,6 +57,6 @@ it('places week navigation around seven dates and disables unavailable weeks', (
   }))
   const strip = html.split('class="budget-daily-selectors"')[1].split('</div>')[0]
   expect(strip.match(/aria-pressed=/g)).toHaveLength(7)
-  expect(strip).toMatch(/Предыдущая неделя.*28 декабря.*3 января.*Следующая неделя" disabled/)
+  expect(strip).toMatch(/Предыдущая неделя.*28\.12\.2026.*03\.01\.2027.*Следующая неделя" disabled/)
   expect(html).not.toContain('budget-daily-heading')
 })

@@ -1,9 +1,9 @@
+import { DateField } from '../../components/DateField'
 import { Toast } from '../../components/Toast'
 import {
   TKButton,
   TKChip,
   TKNoticeBar,
-  TKNativeField,
   TKSheet,
 } from 'tg-mini-app-uikit'
 
@@ -143,14 +143,12 @@ export function HistoryFilterSheets({
       >
         <div className="history-period-form">
           <div className="history-period-fields">
-            <TKNativeField
-              type="date"
+            <DateField
               label="От"
               value={periodDraft.from}
               onChange={(value) => onPeriodDraft({ ...periodDraft, from: value })}
             />
-            <TKNativeField
-              type="date"
+            <DateField
               label="До"
               value={periodDraft.to}
               onChange={(value) => onPeriodDraft({ ...periodDraft, to: value })}

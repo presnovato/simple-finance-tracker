@@ -1,6 +1,7 @@
 import { Toast } from '../../components/Toast'
+import { DateField } from '../../components/DateField'
 import { useState } from 'react'
-import { TKButton, TKInput, TKNoticeBar, TKSelect, TKSwitch, TKTextarea, TKNativeField } from 'tg-mini-app-uikit'
+import { TKButton, TKInput, TKNoticeBar, TKSelect, TKSwitch, TKTextarea } from 'tg-mini-app-uikit'
 
 import { advancePersonalDebt, api } from '../../api'
 import type { DebtCashEffect, PersonalDebt, PersonalDebtDirection } from '../../types'
@@ -103,8 +104,7 @@ export function PersonalDebtForm({
           value={advanceForm.amount}
           onChange={(value) => setAdvanceForm({ ...advanceForm, amount: value.replace(',', '.') })}
         />
-        <TKNativeField
-          type="date"
+        <DateField
           label="Дата операции"
           value={advanceForm.date}
           onChange={(value) => setAdvanceForm({ ...advanceForm, date: value })}
@@ -137,10 +137,10 @@ export function PersonalDebtForm({
             onChange={(value) => setForm({ ...form, direction: value as PersonalDebtDirection })}
           />
           <TKInput label="Сумма" inputMode="decimal" value={form.principal} onChange={(value) => setForm({ ...form, principal: value.replace(',', '.') })} />
-            <TKNativeField type="date" label="Дата" value={form.opened_at} onChange={(value) => setForm({ ...form, opened_at: value })} />
+            <DateField label="Дата" value={form.opened_at} onChange={(value) => setForm({ ...form, opened_at: value })} />
         </>
       )}
-      <TKNativeField type="date" label="Срок (необязательно)" value={form.due_date} onChange={(value) => setForm({ ...form, due_date: value })} />
+      <DateField label="Срок (необязательно)" value={form.due_date} onChange={(value) => setForm({ ...form, due_date: value })} />
       <TKTextarea label="Комментарий" rows={2} value={form.comment} onChange={(value) => setForm({ ...form, comment: value })} />
       {!debt && (
         <>

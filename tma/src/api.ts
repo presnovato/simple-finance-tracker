@@ -150,9 +150,9 @@ export function saveCashReserve(amount: string, includedInBalance: boolean) {
   })
 }
 
-export function transferCashReserve(direction: 'in' | 'out', amount: string, key: string) {
+export function transferCashReserve(payload: { direction: 'in' | 'out'; amount: string } | { balance: string; expected: string }, key: string) {
   return api<{ replayed: boolean }>('/api/cash-forecast/reserve/transfers', {
-    method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ direction, amount }),
+    method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(payload),
   })
 }
 

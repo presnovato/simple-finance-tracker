@@ -1,6 +1,7 @@
 import { Toast } from '../../components/Toast'
+import { DateField } from '../../components/DateField'
 import { useState } from 'react'
-import { TKButton, TKInput, TKNativeField, TKNoticeBar } from 'tg-mini-app-uikit'
+import { TKButton, TKInput, TKNoticeBar } from 'tg-mini-app-uikit'
 
 import { api } from '../../api'
 import type { Debt } from '../../types'
@@ -90,7 +91,7 @@ export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void
             <TKInput label="Минимум, % от долга" inputMode="decimal" value={minimumPercent} onChange={(value) => setMinimumPercent(value.replace(',', '.'))} />
             <TKInput label="Известная сумма минимума" inputMode="decimal" value={form.next_payment_amount} onChange={(value) => setForm({ ...form, next_payment_amount: value.replace(',', '.') })} />
           </div>
-          <TKNativeField type="date" label="Ближайшая дата оплаты" value={form.next_payment_date} onChange={(value) => setForm({ ...form, next_payment_date: value })} />
+          <DateField label="Ближайшая дата оплаты" value={form.next_payment_date} onChange={(value) => setForm({ ...form, next_payment_date: value })} />
           <p className="sheet-hint">Покупка: «Продукты 3000 #кредитка_тег». Погашение: «Погашение 2000 #кредитка_тег». Покупка не списывает свои деньги; погашение считается расходом. Проценты и комиссии автоматически не считаются.</p>
         </>
       ) : (
@@ -105,12 +106,12 @@ export function CreditForm({ debt, onSaved }: { debt?: Debt; onSaved: () => void
             <TKInput label="Ежемесячный платёж" inputMode="decimal" value={form.next_payment_amount} onChange={(value) => setForm({ ...form, next_payment_amount: value.replace(',', '.') })} />
           </div>
           <div className="debt-form-grid">
-            <TKNativeField type="date" label="Дата начала *" value={form.opened_at} onChange={(value) => setForm({ ...form, opened_at: value })} />
-            <TKNativeField type="date" label="Следующий платёж" value={form.next_payment_date} onChange={(value) => setForm({ ...form, next_payment_date: value })} />
+            <DateField label="Дата начала *" value={form.opened_at} onChange={(value) => setForm({ ...form, opened_at: value })} />
+            <DateField label="Следующий платёж" value={form.next_payment_date} onChange={(value) => setForm({ ...form, next_payment_date: value })} />
           </div>
           <div className="debt-form-grid">
             <TKInput label="Приоритет (1 — выше)" inputMode="numeric" value={form.priority} onChange={(value) => setForm({ ...form, priority: value.replace(/\D/g, '') })} />
-            <TKNativeField type="date" label="Дата полного погашения" value={form.maturity_date} onChange={(value) => setForm({ ...form, maturity_date: value })} />
+            <DateField label="Дата полного погашения" value={form.maturity_date} onChange={(value) => setForm({ ...form, maturity_date: value })} />
           </div>
           <p className="sheet-hint">* Обязательные поля. Остаток и прогресс считаются по телу кредита. Ставка хранится справочно и не начисляет проценты автоматически.</p>
         </>

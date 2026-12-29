@@ -11,7 +11,7 @@ import {
 } from 'recharts'
 import { TKCard, TKSpinner } from 'tg-mini-app-uikit'
 
-import { formatMoney } from '../../format'
+import { formatDay, formatMoney } from '../../format'
 import type { DebtSummary } from '../../types'
 import { formatChartAxis } from './debtHelpers'
 import { GREEN, PURPLE, type DebtChartPoint } from './debtTypes'
@@ -31,7 +31,7 @@ export function DebtPayoffChart({ summary, loading, error, today }: {
 }) {
   const points: DebtChartPoint[] = (summary?.curve ?? []).map((point) => ({
     ...point,
-    label: new Date(`${point.date}T00:00:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }),
+    label: formatDay(point.date),
   }))
 
   const current = points.find((point) => point.date === today)

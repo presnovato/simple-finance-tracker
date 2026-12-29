@@ -1,3 +1,4 @@
+import { DateField } from '../components/DateField'
 import { Toast } from '../components/Toast'
 import { SubscriptionCalendar } from '../components/SubscriptionCalendar'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -8,7 +9,6 @@ import {
   TKEmptyState,
   TKInput,
   TKListGroup,
-  TKNativeField,
   TKNoticeBar,
   TKSegmented,
   TKSheet,
@@ -420,7 +420,7 @@ function SubscriptionForm({
           onChange={(value) => setForm({ ...form, period: value as SubscriptionPeriod })}
         />
       </div>
-      <TKNativeField type="date" label="Ближайшая дата оплаты" value={form.next_charge} onChange={(value) => setForm({ ...form, next_charge: value })} />
+      <DateField label="Ближайшая дата оплаты" value={form.next_charge} onChange={(value) => setForm({ ...form, next_charge: value })} />
       <TKInput label="Категория" value={form.category} onChange={(value) => setForm({ ...form, category: value })} />
       <TKTextarea label="Комментарий" rows={2} value={form.comment} onChange={(value) => setForm({ ...form, comment: value })} />
       {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}

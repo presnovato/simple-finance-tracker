@@ -62,10 +62,6 @@ export function RhythmChart({
         <div>
           <h2>Динамика по дням</h2>
         </div>
-        <div className="chart-averages">
-          <span className="chart-average--expense"><i />Расход {formatMoney(summary.average_daily)}</span>
-          <span className="chart-average--income"><i />Доход {formatMoney(summary.average_daily_income)}</span>
-        </div>
       </div>
       {hasChartData ? (
         <div

@@ -1,10 +1,10 @@
+import { DateField } from './DateField'
 import { Toast } from './Toast'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
   TKButton,
   TKInput,
   TKNoticeBar,
-  TKNativeField,
   TKSegmented,
   TKSpinner,
 } from 'tg-mini-app-uikit'
@@ -422,8 +422,7 @@ function BackupSection() {
       {items.length === 0 && (
         <p className="sheet-hint">Сохранённых копий пока нет. Можно создать свежую.</p>
       )}
-      <TKNativeField
-        type="date"
+      <DateField
         label="Копия за дату"
         value={date || today}
         max={today || undefined}

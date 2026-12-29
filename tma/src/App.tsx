@@ -248,7 +248,7 @@ export default function App() {
         )}
       </div>
 
-      {tab !== 'service' && (
+      {tab !== 'overview' && tab !== 'service' && (
         <button className="add-fab" type="button" aria-label="Добавить" onClick={create}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
         </button>

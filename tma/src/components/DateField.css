@@ -1,0 +1,44 @@
+.date-field {
+  display: grid;
+  gap: 6px;
+  color: var(--tk-text-secondary, #777e90);
+  font-size: 13px;
+}
+
+.date-field-control {
+  position: relative;
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px;
+  border: 1px solid var(--tk-border, rgba(127, 127, 127, .25));
+  border-radius: 12px;
+  color: var(--tk-text);
+  background: var(--tk-surface, transparent);
+}
+
+.date-field-value {
+  font: inherit;
+  font-size: clamp(13px, 3.8vw, 16px);
+}
+
+.date-field-icon {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.date-field-control input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.date-field-control:focus-within {
+  outline: 2px solid var(--tk-accent, #5269ff);
+  outline-offset: 2px;
+
+}
