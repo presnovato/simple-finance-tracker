@@ -326,6 +326,8 @@ button { color: inherit; }
   font-weight: 500;
 }
 .bottom-tabs--four { grid-template-columns: repeat(4, 1fr); }
+.bottom-tabs--five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.bottom-tabs--five button { font-size: clamp(10px, 2.7vw, 12px); }
 .bottom-tabs button { display: grid; min-height: 44px; min-width: 0; gap: 3px; place-items: center; padding: 6px 3px; border: 0; border-radius: 14px; background: transparent; color: var(--tk-text-2); font-size: clamp(11px, 3vw, 12px); white-space: nowrap; }
 .bottom-tabs .tab-icon { display: block; width: 20px; height: 20px; }
 .bottom-tabs button.active { background: var(--tk-accent-12); color: var(--tk-accent); }
@@ -616,6 +618,33 @@ button { color: inherit; }
 .rhythm-day-selectors button.is-selected { border-color: var(--green); background: rgba(119,230,182,.1); color: var(--tk-text); }
 .rhythm-day-selectors button:disabled { opacity: .35; cursor: default; }
 .rhythm-day-selectors button:focus-visible { outline-offset: 1px; }
+
+/* S32: service sheet and quick capture from desktop or phone */
+.service-sheet, .capture-sheet { display: grid; gap: 14px; padding-bottom: 8px; }
+.service-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.service-nav button { min-height: 40px; padding: 6px 4px; border: 1px solid var(--line); border-radius: 11px; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
+.service-nav button.active { border-color: rgba(119,230,182,.58); background: rgba(119,230,182,.12); color: var(--green); }
+.service-form { display: grid; gap: 12px; }
+.service-loading { display: grid; min-height: 180px; place-items: center; }
+.service-help-text { margin: 0; color: var(--tk-text); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.service-commands { display: grid; gap: 5px; padding-top: 10px; border-top: 1px solid var(--line); }
+.service-commands h3 { margin: 0 0 4px; font-size: 14px; }
+.service-commands p { margin: 0; color: var(--tk-text-2); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.service-commands code { color: var(--green); font: 12px ui-monospace, monospace; }
+.backup-list { display: grid; gap: 6px; }
+.backup-list h3 { margin: 0; font-size: 14px; }
+.backup-item { display: flex; min-height: 42px; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 11px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.backup-item span { color: var(--muted); font-size: 11px; text-align: right; }
+.backup-item.active { border-color: rgba(119,230,182,.58); background: rgba(119,230,182,.1); }
+.capture-result { display: grid; gap: 10px; }
+.capture-actions { display: grid; gap: 8px; }
+.capture-details { display: grid; gap: 4px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.03); color: var(--tk-text-2); font-size: 12px; }
+.capture-details p { margin: 0; overflow-wrap: anywhere; }
+.capture-sheet [data-tk] { min-width: 0; }
+
+@media (max-width: 359px) {
+  .service-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 @media (min-width: 1100px) {
   .app-shell--overview { --page-max: 1360px; }

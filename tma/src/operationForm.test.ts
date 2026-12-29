@@ -8,6 +8,14 @@ import {
   type OperationForm,
 } from './operationForm'
 
+it('keeps recognized fields when a draft needs a manual amount', () => {
+  expect(emptyOperationForm({
+    amount: null, date: '2026-12-10', type: 'доход', category: 'Подарки', comment: 'тест',
+  })).toMatchObject({
+    amount: '', op_date: '2026-12-10', type: 'доход', category: 'Подарки', comment: 'тест',
+  })
+})
+
 function form(overrides: Partial<OperationForm> = {}): OperationForm {
   return { ...emptyOperationForm(), ...overrides }
 }

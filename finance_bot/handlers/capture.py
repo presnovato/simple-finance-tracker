@@ -2,7 +2,6 @@
 
 import logging
 from datetime import datetime, timedelta, timezone
-from decimal import ROUND_HALF_UP, Decimal
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Command
@@ -10,60 +9,40 @@ from aiogram.types import (CallbackQuery, InlineKeyboardButton,
                            InlineKeyboardMarkup, Message)
 from aiogram.utils.chat_action import ChatActionSender
 
-from finance_bot.config import plural_ru
-from finance_bot.core.dates import (effective_today, format_day_month,
+from finance_bot.core.capture_rules import (
+    BATCH_GONE_TEXT as _BATCH_GONE_TEXT,
+    EMPTY_SCREENSHOT_LIST_TEXT,
+    EMPTY_SCREENSHOT_TEXT,
+    LLM_UNAVAILABLE_TEXT,
+    MAX_TELEGRAM_FILE_BYTES,
+    PDF_CORRUPT_TEXT,
+    SCREENSHOT_BATCH_SIZE,
+    UNSUPPORTED_FILE_TEXT,
+    batch_result as _batch_result,
+    confirmation_text,
+    fmt_saved_amount,
+    has_pdf_structure,
+)
+from finance_bot.core.dates import (effective_today,
                                     resolve_relative_date,
                                     split_explicit_date_prefix)
 from finance_bot.core.parsing import parse_quick_amount, validate_operation_date
-from finance_bot.core.subscriptions import (
-    format_subscription_amount,
-    next_charge_after,
-)
 from finance_bot.database import queries
 from finance_bot.database.connection import get_pool
+from finance_bot.database.queries._common import _transaction
 from finance_bot.handlers import credit_cards, debts
 from finance_bot.handlers import manual
 from finance_bot.services import budget as budget_service
-from finance_bot.services import llm
+from finance_bot.services import capture_intake, llm
 from finance_bot.webapp import web_app_markup
 
 logger = logging.getLogger(__name__)
 
 router = Router()
 
-SCREENSHOT_BATCH_SIZE = 20
-# Bot API не отдаёт getFile для файлов больше 20 МБ.
-MAX_TELEGRAM_FILE_BYTES = 20 * 1024 * 1024
 OPENROUTER_ALERT_SETTING = "openrouter_alert_at"
 OPENROUTER_ALERT_INTERVAL = timedelta(hours=6)
-LLM_UNAVAILABLE_TEXT = (
-    "ИИ сейчас недоступен ({reason}). Сохранил черновик — ответь на это "
-    "сообщение суммой/категорией или используй /manual."
-)
-EMPTY_SCREENSHOT_TEXT = (
-    "🤷 Ничего не распознал на скриншоте — ни одной операции, ничего не записал.\n"
-    "Пришли другой скриншот (чётче и целиком) или ответь на это сообщение "
-    "суммой и категорией — например: «450 еда вне дома»."
-)
-EMPTY_SCREENSHOT_LIST_TEXT = (
-    "🤷 Ничего не распознал на скриншоте — ни одной операции, ничего не записал.\n"
-    "Пришли другой скриншот (чётче, целиком, без обрезки списка) или введи "
-    "траты текстом — например: «450 еда вне дома»."
-)
 _awaiting_many_shot = False
-
-
-def fmt_saved_amount(value: Decimal | int | float) -> str:
-    """Сумма сохранённой операции с копейками: 1250.50 → «1 250,50₽».
-
-    В отличие от ``core.dashboard.fmt_amount`` копейки не теряются: именно
-    эту сумму пользователь только что записал. Целые рубли идут без «,00».
-    """
-    amount = Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    formatted = f"{amount:,.2f}".replace(",", " ").replace(".", ",")
-    if formatted.endswith(",00"):
-        formatted = formatted[:-3]
-    return f"{formatted}₽"
 
 
 def is_many_caption(caption: str | None) -> bool:
@@ -104,23 +83,6 @@ async def handle_llm_unavailable(
         await _alert_openrouter_once(message, error)
 
 
-def confirmation_text(op: dict, duplicate: bool = False) -> str:
-    amount = fmt_saved_amount(op["amount"])
-    if op["type"] == "перевод" and op.get("transfer_direction") == "in":
-        amount = f"+{amount}"
-    parts = [f"✅ Записал: {op['type']} {amount}"]
-    if op["type"] != "перевод" and op["category"]:
-        parts[0] += f" · {op['category']}"
-    if op.get("date") and op["date"] != effective_today():
-        parts[0] += f" · за {format_day_month(op['date'])}"
-    if op.get("comment"):
-        parts.append(op["comment"])
-    if op.get("needs_review"):
-        parts.append("⚠️ Не уверен в разборе — проверь (reply, если что не так).")
-    if duplicate:
-        parts.append("❗Похоже на дубль — сегодня уже есть операция "
-                     "с такой суммой.")
-    return "\n".join(parts)
 
 
 async def save_and_confirm(
@@ -137,7 +99,10 @@ async def save_and_confirm(
     source_message_id: int | None = None,
 ) -> int | None:
     if parsed.get("intent") == "subscription":
-        await save_subscription_and_confirm(message, parsed)
+        await save_subscription_and_confirm(
+            message, parsed, source_chat_id=source_chat_id,
+            source_message_id=source_message_id, item_index=source_item_index,
+        )
         return None
     if parsed["amount"] is None or parsed["amount"] <= 0:
         amount = fmt_saved_amount(parsed["amount"]) if parsed["amount"] else "?"
@@ -216,34 +181,28 @@ async def save_and_confirm(
     return op_id
 
 
-async def save_subscription_and_confirm(message: Message, parsed: dict) -> None:
-    amount = parsed.get("amount")
-    title = parsed.get("title")
-    if amount is None or amount <= 0 or not title:
-        await message.reply("⚠️ Не разобрал платёж — укажи название и сумму.")
-        return
+def _subscription_key(chat_id: int, message_id: int, item_index: int = 0) -> str:
+    return f"subscription:telegram:{chat_id}:{message_id}:{item_index}"
 
-    period = parsed.get("period") if parsed.get("period") in {"monthly", "yearly"} \
-        else "monthly"
-    next_charge = parsed.get("next_charge")
-    if next_charge is None:
-        next_charge = next_charge_after(effective_today(), period)
-    subscription = await queries.insert_subscription(
-        title=title,
-        amount=amount,
-        period=period,
-        next_charge=next_charge,
-        category=parsed.get("category") or "Подписки",
-        comment=parsed.get("comment"),
+
+async def save_subscription_and_confirm(
+    message: Message, parsed: dict, *, source_chat_id: int | None = None,
+    source_message_id: int | None = None, item_index: int = 0,
+) -> None:
+    key = _subscription_key(
+        source_chat_id or message.chat.id, source_message_id or message.message_id, item_index,
     )
-    period_label = "/год" if period == "yearly" else "/мес"
-    text = (
-        f"✅ Платёж: {title} — "
-        f"{format_subscription_amount(amount)}{period_label}, "
-        f"следующее списание {next_charge:%d.%m}"
-    )
-    if parsed.get("subscription_defaults"):
-        text += "\n⚠️ Период и дату уточни во вкладке «Платежи»."
+    async with _transaction(get_pool()):
+        if await queries.get_idempotent_response(key) is not None:
+            return
+        result = await capture_intake.save_subscription(parsed)
+        if result["saved"]:
+            await queries.save_idempotent_response(key, 200, result)
+    text = result["message"]
+    if not result["saved"]:
+        await message.reply(text)
+        return
+    subscription = result["subscription"]
     rows = [[InlineKeyboardButton(
         text="❌ Удалить",
         callback_data=f"subdel:{subscription['id']}",
@@ -328,13 +287,6 @@ async def save_many_and_confirm(
     return saved > 0
 
 
-def _batch_result(saved: int) -> str:
-    if not saved:
-        return "Новых операций нет."
-    noun = plural_ru(saved, ("операцию", "операции", "операций"))
-    return f"Сохранил {saved} {noun}."
-
-
 async def _save_batch(
     message: Message, items: list[dict], suspected: list[bool],
     source: str, chat_id: int, message_id: int,
@@ -371,7 +323,6 @@ async def _save_batch(
     return saved
 
 
-_BATCH_GONE_TEXT = "Этого списка уже нет. Пришли скриншот ещё раз."
 _EMPTY_KEYBOARD = InlineKeyboardMarkup(inline_keyboard=[])
 
 
@@ -651,6 +602,13 @@ async def _process_file(
     source_message_id: int | None = None,
 ) -> bool:
     """Разбирает файл; True — если сохранили хотя бы одну операцию."""
+    if mime == "application/pdf":
+        if not has_pdf_structure(data):
+            await message.reply(PDF_CORRUPT_TEXT)
+            return False
+        if not llm.is_available():
+            await message.reply("Для разбора чека нужен ИИ. Для ручного ввода используй /manual.")
+            return False
     action = (
         ChatActionSender.upload_document
         if mime == "application/pdf"
@@ -735,27 +693,13 @@ async def on_photo(message: Message, bot: Bot) -> None:
         await queries.remember_capture_file(photo.file_unique_id)
 
 
-UNSUPPORTED_FILE_TEXT = (
-    "⚠️ Такой файл не разберу — принимаю только PDF-чеки и картинки.\n\n"
-    "Что подойдёт:\n"
-    "• PDF-чек из банка (Сбер, Т-Банк, Альфа): открой чек в приложении "
-    "банка, сохрани файлом и пришли сюда;\n"
-    "• фото или скриншот чека — подойдёт и для ВТБ.\n\n"
-    "Word, Excel, архивы и другие документы не открываю. "
-    "Если чека нет — напиши трату текстом: «такси 450» или используй /manual."
-)
-
-
 @router.message(F.document)
 async def on_document(message: Message, bot: Bot) -> None:
     many = _consume_many_mode(message.caption)
-    if not llm.is_available():
-        await message.reply(
-            "Для разбора чека нужен OPENROUTER_API_KEY. "
-            "Для ручного ввода используй /manual."
-        )
-        return
     doc = message.document
+    if doc.mime_type != "application/pdf" and not llm.is_available():
+        await message.reply("Для разбора чека нужен ИИ. Для ручного ввода используй /manual.")
+        return
     mime = doc.mime_type or ""
     if mime != "application/pdf" and not mime.startswith("image/"):
         await message.reply(UNSUPPORTED_FILE_TEXT)
@@ -821,6 +765,8 @@ async def on_text(message: Message) -> None:
     # Любой текст снимает ожидание скриншота-списка после /list: режим
     # живёт ровно одно сообщение. Скриншот ловится раньше, в photo/document.
     clear_list_mode()
+    if await queries.get_idempotent_response(_subscription_key(message.chat.id, message.message_id)):
+        return
     if await manual.handle_text(message):
         return
     from finance_bot.handlers import edit as edit_handler

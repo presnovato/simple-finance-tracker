@@ -8,7 +8,7 @@ from aiogram import Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import FSInputFile, Message
 
-from finance_bot.core.dates import TZ, effective_today, resolve_relative_date
+from finance_bot.core.dates import effective_today, resolve_relative_date
 from finance_bot.services import backup as backup_service
 
 router = Router()
@@ -23,49 +23,12 @@ HELP_TEXT = (
     "• /backup сейчас — создать свежую копию прямо сейчас."
 )
 
-NO_BACKUPS_TEXT = "📭 Бэкапов пока нет.\nСоздать сейчас: /backup сейчас"
+NO_BACKUPS_TEXT = backup_service.NO_BACKUPS_TEXT
 
-
-def _format_date(value: date) -> str:
-    return f"{value:%d.%m.%Y}"
-
-
-def _format_short(value: date) -> str:
-    return f"{value:%d.%m}"
-
-
-def _select_backup(
-    backups: list[backup_service.StoredBackup], requested: date
-) -> tuple[backup_service.StoredBackup | None, bool]:
-    """Выбирает копию за дату или ближайшую к ней (сначала более раннюю)."""
-    for stored in backups:
-        if stored.date == requested:
-            return stored, False
-    earlier = [stored for stored in backups if stored.date < requested]
-    if earlier:
-        return max(earlier, key=lambda stored: stored.date), True
-    later = [stored for stored in backups if stored.date > requested]
-    if later:
-        return min(later, key=lambda stored: stored.date), True
-    return None, False
-
-
-def _caption(
-    stored: backup_service.StoredBackup, requested: date, *, nearest: bool
-) -> str:
-    created_local = stored.created_at.astimezone(TZ)
-    lines = []
-    if nearest:
-        lines.append(
-            f"За {_format_short(requested)} бэкапа нет — отправляю ближайший: "
-            f"{_format_short(stored.date)}."
-        )
-    lines.append(f"💾 Бэкап за {_format_date(stored.date)}")
-    lines.append(f"Создан: {created_local:%d.%m.%Y %H:%M} ({TZ.zone})")
-    lines.append(f"Размер: {backup_service.format_size(stored.size_bytes)}")
-    lines.append(f"Операций: {stored.operations_count}")
-    lines.append(f"sha256: {stored.sha256[:12]}…")
-    return "\n".join(lines)
+_format_date = backup_service.format_backup_date
+_format_short = backup_service.format_backup_short
+_select_backup = backup_service.select_backup
+_caption = backup_service.backup_caption
 
 
 async def _send_backup(
@@ -76,11 +39,7 @@ async def _send_backup(
     nearest: bool,
 ) -> None:
     if stored.size_bytes > backup_service.MAX_UPLOAD_BYTES:
-        await message.answer(
-            f"⚠️ Бэкап за {_format_date(stored.date)} весит "
-            f"{backup_service.format_size(stored.size_bytes)} — это больше лимита "
-            "Telegram 45 МБ, файлом не отправить. Забери его с Volume вручную."
-        )
+        await message.answer(backup_service.oversize_text(stored))
         return
     await message.answer_document(
         FSInputFile(stored.archive_path, filename=stored.archive_path.name),

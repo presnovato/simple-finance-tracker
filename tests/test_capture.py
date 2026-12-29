@@ -171,7 +171,7 @@ async def test_unparsed_capture_asks_to_reply_with_amount_and_category(
     assert pending["draft"]["amount"] is None
 
 
-async def test_list_mode_is_cleared_by_text(monkeypatch):
+async def test_list_mode_is_cleared_by_text(sqlite_database, monkeypatch):
     async def handled(_message):
         return True
 
@@ -471,7 +471,7 @@ async def test_save_many_posts_card_lines_before_ordinary_save(sqlite_database, 
     assert saved == [Decimal("20")]
 
 
-async def test_on_text_sends_card_command_to_llm_when_it_is_up(monkeypatch):
+async def test_on_text_sends_card_command_to_llm_when_it_is_up(sqlite_database, monkeypatch):
     calls = []
 
     async def handle_text(_message):
@@ -513,7 +513,7 @@ async def test_on_text_sends_card_command_to_llm_when_it_is_up(monkeypatch):
     assert calls[-1] == ("post", "бот-текст", "purchase")
 
 
-async def test_on_text_saves_when_parsed_card_is_skipped(monkeypatch):
+async def test_on_text_saves_when_parsed_card_is_skipped(sqlite_database, monkeypatch):
     saved = []
 
     async def handle_text(_message):
@@ -544,7 +544,7 @@ async def test_on_text_saves_when_parsed_card_is_skipped(monkeypatch):
     assert saved == ["бот-текст"]
 
 
-async def test_on_text_keeps_explicit_card_tag_when_model_skips_it(monkeypatch):
+async def test_on_text_keeps_explicit_card_tag_when_model_skips_it(sqlite_database, monkeypatch):
     calls = []
 
     async def handle_text(_message):
@@ -684,15 +684,52 @@ async def test_empty_list_screenshot_asks_to_resend(sqlite_database, monkeypatch
     assert await queries.get_pending_capture(777) is None
 
 
+async def test_repeated_subscription_message_is_saved_once(sqlite_database, monkeypatch):
+    message = FakeMessage("подписка 899")
+    message.from_user = SimpleNamespace(id=1)
+    parsed = {"intent": "subscription", "title": "Сервис", "amount": Decimal("899")}
+    await capture.save_subscription_and_confirm(message, parsed)
+    await capture.save_subscription_and_confirm(message, parsed)
+    monkeypatch.setattr(llm, "is_available", lambda: False)
+    await capture.on_text(message)
+    assert len(await queries.list_subscriptions()) == 1
+    assert len(message.replies) == 1
+    assert _buttons(message.reply_markups[0])[0].callback_data.startswith("subdel:")
+    message.message_id += 1
+    await capture.save_subscription_and_confirm(message, parsed)
+    assert len(await queries.list_subscriptions()) == 2
+
+
+@pytest.mark.parametrize("available", [True, False])
+async def test_truncated_pdf_before_ocr(sqlite_database, monkeypatch, available):
+    monkeypatch.setattr(llm, "is_available", lambda: available)
+    message = FakeMessage()
+    message.document = SimpleNamespace(
+        mime_type="application/pdf", file_size=18, file_name="test.pdf",
+        file_unique_id="fixture", file_id="fixture",
+    )
+    bot = FakeBot()
+
+    async def download(doc):
+        return SimpleNamespace(read=lambda: b"%PDF-1.4 truncated")
+
+    monkeypatch.setattr(bot, "download", download)
+    await capture.on_document(message, bot)
+    assert message.replies == [capture.PDF_CORRUPT_TEXT]
+    assert not bot.chat_actions
+    assert await queries.get_capture_file("fixture") is None
+
+
 async def test_empty_pdf_ocr_gets_same_answer(sqlite_database, monkeypatch):
     async def empty(_data, _filename, today):
         return dict(llm.FALLBACK, date=today)
 
+    monkeypatch.setattr(capture.llm, "is_available", lambda: True)
     monkeypatch.setattr(capture.llm, "extract_from_pdf", empty)
     message = FakeMessage()
 
     await capture._process_file(
-        message, FakeBot(), b"%PDF-1.4", "application/pdf", "receipt.pdf",
+        message, FakeBot(), b"%PDF-1.4\nstartxref\n9\n%%EOF", "application/pdf", "receipt.pdf",
         False, "бот-чек",
     )
 

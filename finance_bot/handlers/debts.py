@@ -1,19 +1,22 @@
 """Кредитные и личные долги поверх обычного текстового захвата."""
 
 import itertools
-from decimal import ROUND_HALF_UP, Decimal
 
 from aiogram import F, Router
 from aiogram.types import (CallbackQuery, InlineKeyboardButton,
                            InlineKeyboardMarkup, Message)
 
-from finance_bot.core.dates import (resolve_relative_date,
-                                    split_explicit_date_prefix)
 from finance_bot.core.debts import match_records, may_contain_debt_intent
-from finance_bot.core.parsing import validate_operation_date
 from finance_bot.database import queries
 from finance_bot.services import budget as budget_service
 from finance_bot.services import llm
+from finance_bot.services.capture_intents import (
+    balance_note as _balance_note,
+    credit_label as _credit_label,
+    match_credits as _match_credits,
+    money as _money,
+    resolve_intent_date as _resolve_intent_date,
+)
 
 router = Router()
 
@@ -21,13 +24,6 @@ router = Router()
 # создаём только после нажатия кнопки. Ключ — токен из callback_data.
 _pending_choices: dict[str, dict] = {}
 _pending_seq = itertools.count(1)
-
-
-def _money(value) -> str:
-    """1250.50 → «1 250,50₽»: в подтверждениях копейки не округляем."""
-    amount = Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    formatted = f"{amount:,.2f}".replace(",", " ").replace(".", ",")
-    return f"{formatted}₽"
 
 
 def _personal_key(message: Message) -> str:
@@ -70,34 +66,6 @@ def _credit_keyboard(ref: str, debts: list[dict]) -> InlineKeyboardMarkup:
         text="Не долг", callback_data=f"crn:{ref}"
     )])
     return InlineKeyboardMarkup(inline_keyboard=rows)
-
-
-def _credit_label(row: dict) -> str:
-    title = row.get("loan_name") or row["creditor"]
-    if row.get("loan_name") and row.get("creditor"):
-        title = f"{title} · {row['creditor']}"
-    if row.get("contract_ref"):
-        title = f"{title} · {row['contract_ref']}"
-    return title
-
-
-def _balance_note(debt: dict) -> str:
-    if debt["status"] == "closed":
-        return "🎉 кредит закрыт по оценке. Проверь в TMA."
-    return (
-        f"остаток тела ≈ {_money(debt['balance'])} (оценка по ставке). "
-        "Если банк показывает другой остаток — скорректируй его в TMA."
-    )
-
-
-def _match_credits(query: str | None, records: list[dict]) -> list[dict]:
-    if not query:
-        return records
-    matches = match_records(query, records, "creditor")
-    for row in match_records(query, records, "loan_name"):
-        if row not in matches:
-            matches.append(row)
-    return matches
 
 
 def _personal_keyboard(ref: str, debts: list[dict]) -> InlineKeyboardMarkup:
@@ -147,14 +115,6 @@ async def _insert_pending_personal(intent: dict) -> int:
         needs_review=intent["needs_review"],
         transfer_direction="in" if intent.get("direction") == "owed_to_me" else "out",
     )
-
-
-def _resolve_intent_date(intent: dict, text: str, today) -> None:
-    explicit_date, _ = split_explicit_date_prefix(text, today)
-    resolved = explicit_date or resolve_relative_date(text, today)
-    if resolved is not None:
-        intent["date"], date_review = validate_operation_date(resolved, today)
-        intent["needs_review"] = intent["needs_review"] or date_review
 
 
 async def _credit_payment(message: Message, intent: dict) -> None:

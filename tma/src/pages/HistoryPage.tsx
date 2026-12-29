@@ -9,6 +9,7 @@ import {
 } from 'tg-mini-app-uikit'
 
 import { api, queryString } from '../api'
+import { CaptureSheet } from '../components/CaptureSheet'
 import { PageError } from '../components/PageState'
 import { formatDay, formatMoney } from '../format'
 import { haptic } from '../telegram'
@@ -74,7 +75,8 @@ export function HistoryPage({
   const [error, setError] = useState('')
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [editing, setEditing] = useState<Operation | null>(null)
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState<Record<string, unknown> | null>(null)
+  const [captureOpen, setCaptureOpen] = useState(false)
   const [undo, setUndo] = useState<Operation[]>([])
   const requestVersion = useRef(0)
   const activeActions = useRef(new Set<number>())
@@ -89,7 +91,7 @@ export function HistoryPage({
     )
     if (!claim.open) return
     handledCreateRequest.current = claim.handledRequest
-    setCreating(true)
+    setCreating({})
     if (pendingCreate) onPendingCreateHandled?.()
   }, [createRequest, onPendingCreateHandled, pendingCreate])
 
@@ -201,7 +203,7 @@ export function HistoryPage({
 
   const replaceItem = () => {
     setEditing(null)
-    setCreating(false)
+    setCreating(null)
     refreshHistory()
   }
 
@@ -303,6 +305,9 @@ export function HistoryPage({
           <h1 className="visually-hidden">История</h1>
         </div>
         <div className="page-heading-actions">
+          <TKButton size="sm" variant="tonal" onClick={() => setCaptureOpen(true)}>
+            Быстрый ввод
+          </TKButton>
           {onReturnToOverview && (
             <TKButton size="sm" variant="plain" onClick={onReturnToOverview}>
               К обзору
@@ -498,14 +503,24 @@ export function HistoryPage({
         </div>
       )}
 
-      <TKSheet open={creating} onClose={() => setCreating(false)} title="Новая операция">
-        <OperationEditor
-          key="new-operation"
+      <TKSheet open={Boolean(creating)} onClose={() => setCreating(null)} title="Новая операция">
+        {creating && <OperationEditor
+          draft={creating}
           operation={null}
           categories={categories}
           onSaved={replaceItem}
-        />
+        />}
       </TKSheet>
+
+      <CaptureSheet
+        open={captureOpen}
+        onClose={() => setCaptureOpen(false)}
+        onSaved={refreshHistory}
+        onManual={(draft) => {
+          setCaptureOpen(false)
+          setCreating(draft ?? {})
+        }}
+      />
     </div>
   )
 }

@@ -32,15 +32,17 @@ function localToday(): string {
   return `${today.getFullYear()}-${month}-${day}`
 }
 
-export function emptyOperationForm(): OperationForm {
+export function emptyOperationForm(draft?: Record<string, unknown>): OperationForm {
+  const type = draft?.type
+  const direction = draft?.transfer_direction
   return {
-    amount: '',
-    category: 'Прочее',
-    op_date: localToday(),
-    type: 'расход',
-    comment: '',
+    amount: Number(draft?.amount) > 0 ? String(draft?.amount) : '',
+    category: typeof draft?.category === 'string' ? draft.category : 'Прочее',
+    op_date: typeof draft?.date === 'string' ? draft.date : localToday(),
+    type: type === 'доход' || type === 'перевод' ? type : 'расход',
+    comment: typeof draft?.comment === 'string' ? draft.comment : '',
     note: '',
-    transfer_direction: 'out',
+    transfer_direction: direction === 'in' || direction === 'self' ? direction : 'out',
   }
 }
 

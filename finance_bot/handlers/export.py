@@ -1,6 +1,5 @@
 """Экспорт операций и согласованной копии SQLite через inline-меню."""
 
-from datetime import timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -15,20 +14,14 @@ from aiogram.types import (
     Message,
 )
 
-from finance_bot.core.dates import effective_today
-from finance_bot.database import connection, queries
-from finance_bot.services.export import generate_csv, generate_md
-from finance_bot.services.weekly_sync import build_finance_snapshot
+from finance_bot.database import connection
+from finance_bot.services.export_files import (
+    FORMATS,
+    PERIODS,
+    build_export,
+)
 
 router = Router()
-
-PERIODS = {
-    "1": ("1д", 1),
-    "7": ("7 дн", 7),
-    "30": ("30 дн", 30),
-    "all": ("♾️", None),
-}
-FORMATS = {"csv": ".csv", "md": ".md"}
 
 
 def _menu(period: str = "30", fmt: str = "csv") -> InlineKeyboardMarkup:
@@ -99,35 +92,19 @@ async def pick_format(callback: CallbackQuery) -> None:
     await _show_menu(callback, period, fmt)
 
 
-def _period_bounds(period: str):
-    label, days = PERIODS[period]
-    today = effective_today()
-    if days is None:
-        return label, None, None
-    return label, today - timedelta(days=days - 1), today
-
-
 @router.callback_query(F.data.startswith("export:run:"))
 async def run_export(callback: CallbackQuery) -> None:
     try:
         _, _, period, fmt = callback.data.split(":")
-        label, start, end = _period_bounds(period)
-        extension = FORMATS[fmt]
+        export = await build_export(period, fmt)
     except (KeyError, ValueError):
         await callback.answer("Некорректные параметры выгрузки", show_alert=True)
         return
 
-    operations = await queries.operations_for_export(start, end)
-    if fmt == "csv":
-        content = generate_csv(operations)
-    else:
-        content = generate_md(operations, await build_finance_snapshot())
-    suffix = f"{period}d" if period != "all" else "all"
-    filename = f"finance_export_{suffix}{extension}"
     if callback.message is not None:
         await callback.message.answer_document(
-            BufferedInputFile(content, filename=filename),
-            caption=f"Экспорт операций: {label}, {len(operations)} шт.",
+            BufferedInputFile(export["content"], filename=export["filename"]),
+            caption=export["caption"],
         )
     await callback.answer("Файл готов")
 

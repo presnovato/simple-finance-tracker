@@ -17,6 +17,14 @@ describe('mobile action and sheet layout', () => {
   })
 })
 
+describe('S32 desktop service and capture sheets', () => {
+  it('keeps a fifth service action in the bottom navigation without overflow', () => {
+    expect(styles).toMatch(/\.bottom-tabs--five\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\);/s)
+    expect(styles).toMatch(/\.service-nav\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\);/s)
+    expect(styles).toMatch(/\.service-sheet,\s*\.capture-sheet\s*\{[^}]*display:\s*grid;/s)
+  })
+})
+
 describe('wide-screen analytics layout and keyboard focus', () => {
   it('keeps a readonly hidden panel out of layout and adds a clear focus ring', () => {
     expect(styles).toMatch(/\.app-panel\[hidden\]\s*\{[^}]*display:\s*none;/)
