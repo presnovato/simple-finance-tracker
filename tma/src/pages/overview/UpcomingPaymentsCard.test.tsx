@@ -13,6 +13,7 @@ it('distinguishes a lower bound from a complete sum and an unknown total', () =>
   const total = (items: UpcomingPayment[], incomplete = false) => renderToStaticMarkup(
     <PaymentTotal title="Неделя" items={items} incomplete={incomplete} />,
   ).replace(/\s/g, '')
+  expect(total([known])).not.toContain('Платежей')
   expect(total([known])).toContain('<strong>100₽</strong>')
   expect(total([known, unknown])).toContain('<strong>от100₽</strong>')
   expect(total([known], true)).toContain('<strong>от100₽</strong>')

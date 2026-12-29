@@ -32,14 +32,12 @@ const summary: Summary = {
   categories: [{ category: 'Еда дома', total: '100.00' }],
 }
 
-it('renders keyboard day buttons with period bounds and selected state', () => {
+it('keeps keyboard navigation on the chart without a separate day picker', () => {
   const html = renderToStaticMarkup(
     <RhythmChart summary={summary} selectedDate="2026-12-01" onOpenHistory={() => undefined} />,
   )
-  expect(html).toContain('aria-label="Выбрать день для операций"')
-  expect(html).toContain('aria-label="1 декабря: расход 100 ₽, доход 0 ₽"')
-  expect(html).toContain('aria-pressed="true"')
-  expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="3 декабря/)
+  expect(html).toContain('выбери день стрелками и нажми Enter')
+  expect(html).not.toContain('rhythm-day-selectors')
 })
 
 it('keeps the empty month state without an empty day picker', () => {

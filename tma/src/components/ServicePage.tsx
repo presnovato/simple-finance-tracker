@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
   TKButton,
   TKInput,
@@ -51,160 +51,54 @@ function formatBackupDate(value: string): string {
   return day && month && year ? `${day}.${month}.${year}` : value
 }
 
-type HelpBlock =
-  | { type: 'heading'; level: number; text: string }
-  | { type: 'paragraph'; text: string }
-  | { type: 'commands' | 'list' | 'ordered' | 'quote'; items: string[] }
-
-const INLINE_PATTERN = /(`[^`\n]+`|\*\*[^*\n]+\*\*|(?<![\p{L}\p{N}_])__[^_\n]+__(?![\p{L}\p{N}_])|\*[^*\n]+\*|(?<![\p{L}\p{N}_])_[^_\n]+_(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_:/<>&])\/[A-Za-z0-9_]+)/gu
-const MARKDOWN_HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/
-const EMOJI_HEADING = /^(?:[\p{Extended_Pictographic}\u2600-\u27BF]\uFE0F?\s*){1,4}\S/u
-const COMMAND_LINE = /^\/[A-Za-z0-9_]+(?:\s|$)/
-const UNORDERED_ITEM = /^\s*[-*•]\s+(.+)$/
-const ORDERED_ITEM = /^\s*\d+[.)]\s+(.+)$/
-
-function renderInline(text: string, keyPrefix: string): ReactNode[] {
-  const nodes: ReactNode[] = []
-  let last = 0
-  for (const match of text.matchAll(INLINE_PATTERN)) {
-    const start = match.index ?? 0
-    if (start > last) nodes.push(text.slice(last, start))
-    const token = match[0]
-    const key = `${keyPrefix}-${start}`
-    if (token.startsWith('`')) {
-      nodes.push(<code key={key}>{token.slice(1, -1)}</code>)
-    } else if (token.startsWith('**') || token.startsWith('__')) {
-      nodes.push(<strong key={key}>{renderInline(token.slice(2, -2), key)}</strong>)
-    } else if (token.startsWith('*') || token.startsWith('_')) {
-      nodes.push(<em key={key}>{renderInline(token.slice(1, -1), key)}</em>)
-    } else {
-      nodes.push(<code key={key}>{token}</code>)
+function renderInline(text: string) {
+  return text.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|_[^_]+_|\/[a-z][a-z0-9_]*)/gi).map((token, i, parts) => {
+    if (i % 2 === 0) return token
+    if (token.startsWith('/')) {
+      return /[\w:/<]$/.test(parts[i - 1]) ? token : <code key={i}>{token}</code>
     }
-    last = start + token.length
-  }
-  if (last < text.length) nodes.push(text.slice(last))
-  return nodes
+    if (token.startsWith('`')) return <code key={i}>{token.slice(1, -1)}</code>
+    if (token.startsWith('**')) return <strong key={i}>{token.slice(2, -2)}</strong>
+    return <em key={i}>{token.slice(1, -1)}</em>
+  })
 }
 
-function parseHelpText(text: string): HelpBlock[] {
-  const blocks: HelpBlock[] = []
-  const lines = text.replace(/\r\n?/g, '\n').split('\n')
-  let paragraph: string[] = []
-
-  const pushParagraph = () => {
-    if (!paragraph.length) return
-    blocks.push({ type: 'paragraph', text: paragraph.join('\n') })
-    paragraph = []
+function helpBlock(block: string, key: number) {
+  const lines = block.split('\n')
+  if (lines.every(line => line.startsWith('/'))) {
+    return <ul key={key} className="service-help__command-list">
+      {lines.map((line, i) => <li key={i}>{renderInline(line)}</li>)}
+    </ul>
   }
-  const pushListItem = (type: 'commands' | 'list' | 'ordered' | 'quote', item: string) => {
-    pushParagraph()
-    const current = blocks[blocks.length - 1]
-    if (current?.type === type) current.items.push(item)
-    else blocks.push({ type, items: [item] })
+  const ordered = /^\d+[.)]\s+/
+  const marker = ordered.test(block) ? ordered : /^[-*•]\s+/
+  if (lines.every(line => marker.test(line))) {
+    const List = marker === ordered ? 'ol' : 'ul'
+    return <List key={key} className="service-help__list">
+      {lines.map((line, i) => <li key={i}>{renderInline(line.replace(marker, ''))}</li>)}
+    </List>
   }
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim()
-    if (!line) {
-      pushParagraph()
-      continue
-    }
-    const markdownHeading = MARKDOWN_HEADING.exec(line)
-    if (markdownHeading) {
-      pushParagraph()
-      blocks.push({
-        type: 'heading',
-        level: Math.min(6, markdownHeading[1].length + 1),
-        text: markdownHeading[2],
-      })
-      continue
-    }
-    if (EMOJI_HEADING.test(line)) {
-      pushParagraph()
-      blocks.push({ type: 'heading', level: 2, text: line })
-      continue
-    }
-    if (COMMAND_LINE.test(line)) {
-      pushListItem('commands', line)
-      continue
-    }
-    const unordered = UNORDERED_ITEM.exec(line)
-    if (unordered) {
-      pushListItem('list', unordered[1])
-      continue
-    }
-    const ordered = ORDERED_ITEM.exec(line)
-    if (ordered) {
-      pushListItem('ordered', ordered[1])
-      continue
-    }
-    const quote = /^>\s?(.*)$/.exec(line)
-    if (quote) {
-      pushListItem('quote', quote[1])
-      continue
-    }
-    paragraph.push(line)
-  }
-  pushParagraph()
-  return blocks
-}
-
-function HelpHeading({ level, text }: { level: number; text: string }) {
-  const Tag = `h${Math.min(6, Math.max(2, level))}` as 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
-  return <Tag>{renderInline(text, 'help-heading')}</Tag>
-}
-
-function HelpBlocks({ blocks }: { blocks: HelpBlock[] }) {
-  return (
-    <>
-      {blocks.map((block, index) => {
-        if (block.type === 'paragraph') {
-          return <p key={index}>{renderInline(block.text, `p-${index}`)}</p>
-        }
-        if (block.type === 'quote') {
-          return <blockquote key={index}>{renderInline(block.items.join(' '), `q-${index}`)}</blockquote>
-        }
-        if (block.type === 'list' || block.type === 'ordered') {
-          const List = block.type === 'list' ? 'ul' : 'ol'
-          return (
-            <List key={index} className="service-help__list">
-              {block.items.map((item, itemIndex) => (
-                <li key={itemIndex}>{renderInline(item, `l-${index}-${itemIndex}`)}</li>
-              ))}
-            </List>
-          )
-        }
-        if (block.type !== 'commands') return null
-        return (
-          <ul key={index} className="service-help__command-list">
-            {block.items.map((item, itemIndex) => (
-              <li key={itemIndex}>{renderInline(item, `c-${index}-${itemIndex}`)}</li>
-            ))}
-          </ul>
-        )
-      })}
-    </>
-  )
+  if (block.startsWith('> ')) return <blockquote key={key}>{renderInline(block.replace(/^> /gm, ''))}</blockquote>
+  return <p key={key}>{renderInline(block)}</p>
 }
 
 export function ServiceHelp({ text, commands }: Pick<HelpResponse, 'text' | 'commands'>) {
-  const groups: Array<{ heading?: Extract<HelpBlock, { type: 'heading' }>; blocks: HelpBlock[] }> = []
-  for (const block of parseHelpText(text)) {
-    if (block.type === 'heading') groups.push({ heading: block, blocks: [] })
-    else {
-      if (!groups.length) groups.push({ blocks: [] })
-      groups[groups.length - 1].blocks.push(block)
-    }
-  }
-
+  // Bot help uses emoji headings and blank lines between paragraphs.
+  const heading = /^(?:#{1,6}\s+|\p{Extended_Pictographic})/u
+  const sections = text.trim().replace(/\r\n?/g, '\n').split(/\n+(?=#{1,6}\s+|\p{Extended_Pictographic})/u)
   return (
     <article className="service-help">
-      {groups.map((group, index) => (
-        <section key={index} className="service-help__section">
-          {group.heading && <HelpHeading level={group.heading.level} text={group.heading.text} />}
-          <HelpBlocks blocks={group.blocks} />
-        </section>
-      ))}
+      {sections.map((section, index) => {
+        const [title, ...rest] = section.split('\n')
+        const hasTitle = heading.test(title)
+        const content = hasTitle ? rest.join('\n').trim() : section
+        return (
+          <section key={index} className="service-help__section">
+            {hasTitle && <h2>{renderInline(title.replace(/^#+\s+/, ''))}</h2>}
+            {content && content.split(/\n{2,}/).map(helpBlock)}
+          </section>
+        )
+      })}
       <section
         className="service-help__section service-help__section--commands"
         aria-labelledby="service-commands-heading"
@@ -213,7 +107,7 @@ export function ServiceHelp({ text, commands }: Pick<HelpResponse, 'text' | 'com
         <ul className="service-help__command-list">
           {commands.map((command) => (
             <li key={command.name}>
-              <code>/{command.name}</code> — {renderInline(command.description, `cmd-${command.name}`)}
+              <code>/{command.name}</code> — {renderInline(command.description)}
             </li>
           ))}
         </ul>

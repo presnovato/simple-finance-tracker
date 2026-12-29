@@ -122,7 +122,6 @@ export function PaymentTotal({ title, items, incomplete }: {
     <div>
       <span>{title}</span>
       <strong>{partial ? (items.length === unknown ? '—' : `от ${amount}`) : amount}</strong>
-      <small>{unknown ? `Ещё без суммы: ${unknown}` : `Платежей: ${items.length}`}</small>
     </div>
   )
 }

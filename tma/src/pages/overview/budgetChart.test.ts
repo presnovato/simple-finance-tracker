@@ -1,7 +1,16 @@
-import { describe, expect, it } from 'vitest'
+import { createElement, type ReactNode } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { BudgetCard } from './BudgetCard'
+import { vi, describe, expect, it } from 'vitest'
 
 import { budgetCategoryHistoryPreset, budgetDailySeries } from './overviewHelpers'
 import type { BudgetDailyPoint } from '../../types'
+
+vi.mock('tg-mini-app-uikit', () => ({
+  TKCard: ({ children }: { children: ReactNode }) => children,
+  TKIcon: () => null,
+  TKIconButton: () => null,
+}))
 
 const point: BudgetDailyPoint = {
   date: '2026-12-28',
@@ -34,4 +43,20 @@ describe('weekly budget chart data', () => {
       category_null: true,
     })
   })
+})
+
+it('places week navigation around seven dates and disables unavailable weeks', () => {
+  const daily = ['12-28', '12-29', '12-30', '12-31', '01-01', '01-02', '01-03']
+    .map((day) => ({ ...point, date: (day.startsWith('12') ? '2026-' : '2027-') + day }))
+  const html = renderToStaticMarkup(createElement(BudgetCard, {
+    budget: {
+      configured: true, is_current: true, week_start: point.date, week_end: '2027-01-03',
+      previous_week_start: '2026-12-21', next_week_start: null, daily,
+    },
+    onConfigure: vi.fn(), onSelectWeek: vi.fn(), onOpenHistory: vi.fn(),
+  }))
+  const strip = html.split('class="budget-daily-selectors"')[1].split('</div>')[0]
+  expect(strip.match(/aria-pressed=/g)).toHaveLength(7)
+  expect(strip).toMatch(/Предыдущая неделя.*28 декабря.*3 января.*Следующая неделя" disabled/)
+  expect(html).not.toContain('budget-daily-heading')
 })

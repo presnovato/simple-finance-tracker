@@ -23,6 +23,8 @@ import {
   progressValue,
 } from './overviewHelpers'
 
+const weekday = new Intl.DateTimeFormat('ru-RU', { weekday: 'short' })
+
 export function BudgetCard({
   budget,
   onConfigure,
@@ -62,12 +64,6 @@ export function BudgetCard({
           </span>
         </div>
         <div className="budget-heading-actions">
-          {previousWeekStart && (
-            <TKIconButton size="md" variant="surface" icon="chevronLeft" label="Предыдущая неделя" onClick={() => onSelectWeek(previousWeekStart)} />
-          )}
-          {nextWeekStart && (
-            <TKIconButton size="md" variant="surface" icon="chevronRight" label="Следующая неделя" onClick={() => onSelectWeek(nextWeekStart)} />
-          )}
           {budget.is_current && budget.configured && (
             <TKIconButton
               size="md"
@@ -80,6 +76,12 @@ export function BudgetCard({
         </div>
       </div>
 
+      {!budget.daily?.length && (previousWeekStart || nextWeekStart) && (
+        <div className="budget-value-row">
+          {previousWeekStart && <TKButton variant="plain" onClick={() => onSelectWeek(previousWeekStart)}>Предыдущая неделя</TKButton>}
+          {nextWeekStart && <TKButton variant="plain" onClick={() => onSelectWeek(nextWeekStart)}>Следующая неделя</TKButton>}
+        </div>
+      )}
       {!budget.configured ? (
         <div className="budget-empty">
           <p>Задай лимит на неделю. Лимиты по категориям можно добавить позже.</p>
@@ -87,27 +89,20 @@ export function BudgetCard({
         </div>
       ) : (
         <>
-          {budget.daily && (
-            <section className="budget-daily" aria-labelledby="budget-daily-title">
-              <div className="budget-daily-heading">
-                <h3 id="budget-daily-title">План и расход по дням</h3>
-                <div className="budget-daily-legend" aria-hidden="true">
-                  <span><i className="budget-daily-dot budget-daily-dot--spent" />Факт</span>
-                  <span><i className="budget-daily-dot budget-daily-dot--plan" />План</span>
-                </div>
-              </div>
+          {budget.daily && budget.daily.length > 0 && (
+            <section className="budget-daily" aria-label="План и расход по дням">
               <div className="budget-daily-chart" role="group" aria-label="График накопленного расхода и плана по дням недели">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart
                     data={budgetDailySeries(budget.daily)}
-                    margin={{ top: 12, right: 8, left: 0, bottom: 0 }}
+                    margin={{ top: 12, right: 0, left: 0, bottom: 0 }}
                     onClick={({ activeLabel }) => {
                       if (typeof activeLabel === 'string') setSelectedDate(activeLabel)
                     }}
                     accessibilityLayer
                   >
                     <CartesianGrid vertical={false} stroke="#242834" strokeDasharray="3 6" />
-                    <XAxis dataKey="date" tickFormatter={formatShortDay} tick={{ fill: '#777e90', fontSize: 10 }} axisLine={false} tickLine={false} interval={0} />
+                    <XAxis dataKey="date" height={22} tickFormatter={(date) => weekday.format(new Date(`${date}T12:00:00`))} tick={{ fill: '#777e90', fontSize: 10 }} axisLine={false} tickLine={false} interval={0} />
                     <YAxis tickFormatter={(value) => `${value}`} tick={{ fill: '#777e90', fontSize: 9 }} axisLine={false} tickLine={false} width={40} />
                     <Tooltip
                       contentStyle={{ background: '#171a22', border: '1px solid #2d3240', borderRadius: 12, fontSize: 11 }}
@@ -139,6 +134,10 @@ export function BudgetCard({
                 </ResponsiveContainer>
               </div>
               <div className="budget-daily-selectors" role="group" aria-label="Выбрать день для деталей расходов">
+                <button type="button" aria-label="Предыдущая неделя" disabled={!previousWeekStart}
+                  onClick={() => previousWeekStart && onSelectWeek(previousWeekStart)}>
+                  <TKIcon name="chevronLeft" size={18} />
+                </button>
                 {budget.daily.map((day) => {
                   const difference = Number(day.difference)
                   const label = `${formatDay(day.date)}: факт ${formatMoney(day.spent)}, план ${formatMoney(day.plan)}, ${difference > 0 ? 'выше' : difference < 0 ? 'ниже' : 'по плану'} на ${formatMoney(String(Math.abs(difference)))}`
@@ -155,6 +154,10 @@ export function BudgetCard({
                     </button>
                   )
                 })}
+                <button type="button" aria-label="Следующая неделя" disabled={!nextWeekStart}
+                  onClick={() => nextWeekStart && onSelectWeek(nextWeekStart)}>
+                  <TKIcon name="chevronRight" size={18} />
+                </button>
               </div>
               {(() => {
                 const day = budget.daily.find((item) => item.date === activeDate) ?? budget.daily[0]

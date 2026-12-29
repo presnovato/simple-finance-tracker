@@ -109,18 +109,14 @@ button { color: inherit; }
 .budget-category-row { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
 .budget-category-row .budget-value-row:first-child span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .budget-heading-actions { display: flex; flex: none; gap: 2px; }
-.budget-daily { margin-top: 18px; }
-.budget-daily-heading, .budget-daily-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.budget-daily h3 { margin: 0; font-size: 14px; }
-.budget-daily-legend { display: flex; gap: 10px; color: var(--muted); font-size: 10px; }
-.budget-daily-legend > span { display: flex; align-items: center; gap: 4px; }
-.budget-daily-dot { width: 7px; height: 7px; border-radius: 50%; }
-.budget-daily-dot--spent { background: #77e6b6; }
-.budget-daily-dot--plan { background: #ffca6a; }
-.budget-daily-chart { height: 166px; margin: 8px -4px 0; }
+/* The first point sits over the first day, after the arrow and half a day cell. */
+.budget-daily { --arrow: 32px; --inset: calc(var(--arrow) + (100% - 2 * var(--arrow)) / 14); }
+.budget-daily-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.budget-daily-chart { height: 166px; margin-inline: calc(var(--inset) - 40px) var(--inset); }
 .budget-daily-chart :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
-.budget-daily-selectors { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 2px; }
-.budget-daily-selectors button { min-width: 0; min-height: 34px; padding: 4px 1px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
+.budget-daily-selectors { display: grid; grid-template-columns: var(--arrow) repeat(7, minmax(0, 1fr)) var(--arrow); }
+.budget-daily-selectors button:disabled { opacity: .35; cursor: default; }
+.budget-daily-selectors button { display: grid; place-items: center; margin-inline: 1px; min-width: 0; min-height: 40px; padding: 4px 1px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
 .budget-daily-selectors button.is-selected { border-color: var(--green); background: rgba(119,230,182,.1); color: var(--tk-text); }
 .budget-daily-selectors button:focus-visible, .budget-daily-categories button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .budget-daily-detail { margin-top: 10px; padding: 9px 10px 6px; border-radius: 10px; background: rgba(255,255,255,.025); }
@@ -244,6 +240,7 @@ button.category-disclosure-trigger { cursor: pointer; }
 .history-toolbar > button { min-height: 46px; white-space: nowrap; }
 .search-box { display: flex; align-items: center; gap: 9px; height: 46px; padding: 0 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--muted); }
 .search-box input { width: 100%; border: 0; outline: 0; background: transparent; color: #fff; }
+.history-filter-options + .overview-review-card { margin-top: 16px; }
 .history-filter-options > :first-child { min-width: 0; }
 /* TKSegmented задаёт отступы кнопок в style. */
 .history-filter-options [role="radio"], .debts-page [role="radio"] { min-width: 0; padding-inline: 4px !important; }
@@ -395,7 +392,7 @@ button.category-disclosure-trigger { cursor: pointer; }
 .debt-obligation-grid > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 8px; }
 .debt-obligation-grid span { font-size: 13px; }
 .debt-obligation-grid strong { font-size: 14px; overflow-wrap: anywhere; text-align: right; }
-.debt-obligation-grid small { grid-column: 1 / -1; color: var(--tk-text-2); font-size: 12px; }
+
 .debts-page .positive { color: var(--green); }
 .debts-page .negative { color: var(--red); }
 .upcoming-payment-list { display: grid; gap: 0; margin-top: 12px; }
@@ -586,35 +583,6 @@ button.category-disclosure-trigger { cursor: pointer; }
 .category-breakdown-label { flex: 1; align-items: flex-start; }
 .category-breakdown-swatch { margin-top: 4px; }
 .category-breakdown-values b { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
-.rhythm-day-selectors {
-  display: flex;
-  gap: 4px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  margin: 4px -4px 0;
-  padding: 2px 4px 4px;
-  scrollbar-width: thin;
-  scrollbar-color: #3c4251 transparent;
-}
-.rhythm-day-selectors::-webkit-scrollbar { height: 6px; }
-.rhythm-day-selectors::-webkit-scrollbar-track { background: transparent; }
-.rhythm-day-selectors::-webkit-scrollbar-thumb { border-radius: 99px; background: #3c4251; }
-.rhythm-day-selectors button {
-  flex: 0 0 auto;
-  min-width: 40px;
-  min-height: 34px;
-  padding: 4px 6px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 11px;
-  cursor: pointer;
-}
-.rhythm-day-selectors button.is-selected { border-color: var(--green); background: rgba(119,230,182,.1); color: var(--tk-text); }
-.rhythm-day-selectors button:disabled { opacity: .35; cursor: default; }
-.rhythm-day-selectors button:focus-visible { outline-offset: 1px; }
-
 /* S32: service sheet and quick capture from desktop or phone */
 .service-sheet, .capture-sheet { display: grid; gap: 14px; padding-bottom: 8px; }
 .service-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
@@ -622,11 +590,6 @@ button.category-disclosure-trigger { cursor: pointer; }
 .service-nav button.active { border-color: rgba(119,230,182,.58); background: rgba(119,230,182,.12); color: var(--green); }
 .service-form { display: grid; gap: 12px; }
 .service-loading { display: grid; min-height: 180px; place-items: center; }
-.service-help-text { margin: 0; color: var(--tk-text); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.service-commands { display: grid; gap: 5px; padding-top: 10px; border-top: 1px solid var(--line); }
-.service-commands h3 { margin: 0 0 4px; font-size: 14px; }
-.service-commands p { margin: 0; color: var(--tk-text-2); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
-.service-commands code { color: var(--green); font: 12px ui-monospace, monospace; }
 .backup-list { display: grid; gap: 6px; }
 .backup-list h3 { margin: 0; font-size: 14px; }
 .backup-item { display: flex; min-height: 42px; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 11px; background: transparent; color: inherit; text-align: left; cursor: pointer; }

@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useImperativeHandle, useRef, type Ref } from 'react'
 import {
   Bar,
   CartesianGrid,
@@ -8,11 +8,12 @@ import {
   Tooltip,
   XAxis,
   YAxis,
+  useActiveTooltipLabel,
 } from 'recharts'
 import { TKCard } from 'tg-mini-app-uikit'
 
 import { chartSeriesLabel } from '../../chart'
-import { formatDay, formatMoney, formatPeriodAxisDay, formatShortDay } from '../../format'
+import { formatMoney, formatPeriodAxisDay } from '../../format'
 import type { HistoryPreset, Summary } from '../../types'
 import {
   dayHistoryPreset,
@@ -22,6 +23,12 @@ import {
 
 const EXPENSE_CHART = '#77e6b6'
 const INCOME_CHART = '#68b8ff'
+
+function ActiveDay({ target }: { target: Ref<string> }) {
+  const label = useActiveTooltipLabel()
+  useImperativeHandle(target, () => typeof label === 'string' ? label : '', [label])
+  return null
+}
 
 export function RhythmChart({
   summary,
@@ -38,20 +45,10 @@ export function RhythmChart({
     incomeValue: Number(day.income),
   }))
   const hasChartData = chartDays.some((day) => day.expenseValue > 0 || day.incomeValue > 0)
-  const dayStrip = useRef<HTMLDivElement | null>(null)
+  const activeDay = useRef<string>(null)
 
   const openDate = (opDate: string) => {
     if (!isDateInPeriod(opDate, summary.period_start, summary.period_end)) return
-    const strip = dayStrip.current
-    const button = strip?.querySelector<HTMLElement>(`[data-date="${opDate}"]`)
-    if (strip && button) {
-      const left = button.offsetLeft
-      const right = left + button.offsetWidth
-      if (left < strip.scrollLeft) strip.scrollLeft = left
-      else if (right > strip.scrollLeft + strip.clientWidth) {
-        strip.scrollLeft = right - strip.clientWidth
-      }
-    }
     onOpenHistory(dayHistoryPreset(opDate))
   }
 
@@ -73,80 +70,62 @@ export function RhythmChart({
         </div>
       </div>
       {hasChartData ? (
-        <>
-          <div className="bar-chart" role="group" aria-label="Динамика расходов и доходов по дням. Нажми на столбец или выбери день кнопками ниже.">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={chartDays} margin={{ top: 12, right: 10, left: 0, bottom: 0 }}>
-                <CartesianGrid vertical={false} stroke="#242834" strokeDasharray="3 6" />
-                <XAxis
-                  dataKey="op_date"
-                  tickFormatter={formatPeriodAxisDay}
-                  tick={{ fill: '#777e90', fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  minTickGap={16}
-                />
-                <YAxis
-                  tick={{ fill: '#777e90', fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={60}
-                />
-                <Tooltip
-                  cursor={{ fill: 'rgba(119, 230, 182, .08)' }}
-                  contentStyle={{ background: '#171a22', border: '1px solid #2d3240', borderRadius: 12 }}
-                  labelFormatter={(label) => formatDayLabel(String(label))}
-                  formatter={(value, _name, item) => [
-                    formatMoney(String(value)),
-                    chartSeriesLabel(item.dataKey),
-                  ]}
-                />
-                <ReferenceLine y={Number(summary.average_daily)} stroke="#ffca6a" strokeDasharray="5 5" />
-                <Bar
-                  dataKey="expenseValue"
-                  name="Расход"
-                  fill={EXPENSE_CHART}
-                  radius={[5, 5, 2, 2]}
-                  minPointSize={2}
-                  onClick={handleBarClick}
-                />
-                <Bar
-                  dataKey="incomeValue"
-                  name="Доход"
-                  fill={INCOME_CHART}
-                  radius={[5, 5, 2, 2]}
-                  minPointSize={2}
-                  onClick={handleBarClick}
-                />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-          <div
-            ref={dayStrip}
-            className="rhythm-day-selectors"
-            role="group"
-            aria-label="Выбрать день для операций"
-          >
-            {chartDays.map((day) => {
-              const available = isDateInPeriod(day.op_date, summary.period_start, summary.period_end)
-              const selected = selectedDate === day.op_date
-              return (
-                <button
-                  key={day.op_date}
-                  type="button"
-                  data-date={day.op_date}
-                  className={selected ? 'is-selected' : ''}
-                  disabled={!available}
-                  aria-pressed={selected}
-                  aria-label={`${formatDay(day.op_date)}: расход ${formatMoney(day.expense)}, доход ${formatMoney(day.income)}`}
-                  onClick={() => openDate(day.op_date)}
-                >
-                  {formatShortDay(day.op_date)}
-                </button>
-              )
-            })}
-          </div>
-        </>
+        <div
+          className="bar-chart"
+          role="group"
+          aria-label="Динамика расходов и доходов по дням. Нажми на столбец или выбери день стрелками и нажми Enter."
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && activeDay.current) openDate(activeDay.current)
+          }}
+        >
+          <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart accessibilityLayer data={chartDays} margin={{ top: 12, right: 10, left: 0, bottom: 0 }}>
+              <ActiveDay target={activeDay} />
+              {selectedDate && <ReferenceLine x={selectedDate} stroke="#777e90" strokeDasharray="3 4" />}
+              <CartesianGrid vertical={false} stroke="#242834" strokeDasharray="3 6" />
+              <XAxis
+                dataKey="op_date"
+                tickFormatter={formatPeriodAxisDay}
+                tick={{ fill: '#777e90', fontSize: 11 }}
+                axisLine={false}
+                tickLine={false}
+                minTickGap={16}
+              />
+              <YAxis
+                tick={{ fill: '#777e90', fontSize: 11 }}
+                axisLine={false}
+                tickLine={false}
+                width={60}
+              />
+              <Tooltip
+                cursor={{ fill: 'rgba(119, 230, 182, .08)' }}
+                contentStyle={{ background: '#171a22', border: '1px solid #2d3240', borderRadius: 12 }}
+                labelFormatter={(label) => formatDayLabel(String(label))}
+                formatter={(value, _name, item) => [
+                  formatMoney(String(value)),
+                  chartSeriesLabel(item.dataKey),
+                ]}
+              />
+              <ReferenceLine y={Number(summary.average_daily)} stroke="#ffca6a" strokeDasharray="5 5" />
+              <Bar
+                dataKey="expenseValue"
+                name="Расход"
+                fill={EXPENSE_CHART}
+                radius={[5, 5, 2, 2]}
+                minPointSize={2}
+                onClick={handleBarClick}
+              />
+              <Bar
+                dataKey="incomeValue"
+                name="Доход"
+                fill={INCOME_CHART}
+                radius={[5, 5, 2, 2]}
+                minPointSize={2}
+                onClick={handleBarClick}
+              />
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
       ) : (
         <div className="chart-empty">За выбранный период нет расходов и доходов для динамики.</div>
       )}
