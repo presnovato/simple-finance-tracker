@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { TKButton, TKProvider, TKSheet } from 'tg-mini-app-uikit'
-import { ServiceSheet } from './components/ServiceSheet'
+import { ServicePage } from './components/ServicePage'
 import { haptic } from './telegram'
 import type { HistoryPreset, UpcomingFocus } from './types'
 import { initialTab, type Tab } from './tab'
@@ -17,6 +17,7 @@ const tabs: { id: Tab; label: string }[] = [
   { id: 'history', label: 'История' },
   { id: 'debts', label: 'Долги' },
   { id: 'subs', label: 'Платежи' },
+  { id: 'service', label: 'Сервис' },
 ]
 
 type HistoryReturn =
@@ -42,7 +43,6 @@ export default function App() {
   const [pendingCreateTab, setPendingCreateTab] = useState<Tab | null>(null)
   const [debtCreateChoice, setDebtCreateChoice] = useState(false)
   const [debtCreateKind, setDebtCreateKind] = useState<'credit' | 'personal'>('credit')
-  const [serviceOpen, setServiceOpen] = useState(false)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const overviewScroll = useRef(0)
   const returnFocus = useRef<HTMLElement | null>(null)
@@ -242,14 +242,17 @@ export default function App() {
               )}
               {tab === 'debts' && <DebtsPage focus={upcomingFocus} createRequest={createRequest} createKind={debtCreateKind} />}
               {tab === 'subs' && <SubscriptionsPage focus={upcomingFocus} createRequest={createRequest} openUpcoming={openUpcoming} />}
+              {tab === 'service' && <ServicePage />}
             </Suspense>
           </div>
         )}
       </div>
 
-      <button className="add-fab" type="button" aria-label="Добавить" onClick={create}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-      </button>
+      {tab !== 'service' && (
+        <button className="add-fab" type="button" aria-label="Добавить" onClick={create}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        </button>
+      )}
 
       <TKSheet open={debtCreateChoice} onClose={() => setDebtCreateChoice(false)} title="Что добавить">
         <div className="add-choice-list">
@@ -271,19 +274,7 @@ export default function App() {
             {item.label}
           </button>
         ))}
-        <button
-          type="button"
-          aria-haspopup="dialog"
-          onClick={() => {
-            haptic()
-            setServiceOpen(true)
-          }}
-        >
-          <ServiceIcon />
-          Сервис
-        </button>
       </nav>
-      <ServiceSheet open={serviceOpen} onClose={() => setServiceOpen(false)} />
     </TKProvider>
   )
 }
@@ -298,6 +289,7 @@ function ServiceIcon() {
 }
 
 function TabIcon({ name }: { name: Tab }) {
+  if (name === 'service') return <ServiceIcon />
   if (name === 'overview') {
     return (
       <svg className="tab-icon" viewBox="0 0 20 20" width="20" height="20" fill="currentColor" aria-hidden="true">

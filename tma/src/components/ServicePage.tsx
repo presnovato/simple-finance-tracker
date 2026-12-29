@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
   TKButton,
   TKInput,
   TKNoticeBar,
   TKNativeField,
   TKSegmented,
-  TKSheet,
   TKSpinner,
 } from 'tg-mini-app-uikit'
 
@@ -51,34 +50,69 @@ function formatBackupDate(value: string): string {
   return day && month && year ? `${day}.${month}.${year}` : value
 }
 
-export function ServiceSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ServicePage() {
   const [section, setSection] = useState<Section>('help')
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
+
+  const select = (index: number) => {
+    const item = SECTIONS[index]
+    if (!item) return
+    setSection(item.value as Section)
+    tabRefs.current[index]?.focus()
+  }
+
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const last = SECTIONS.length - 1
+    let next: number | null = null
+    if (event.key === 'ArrowRight') next = index === last ? 0 : index + 1
+    else if (event.key === 'ArrowLeft') next = index === 0 ? last : index - 1
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = last
+    if (next === null) return
+    event.preventDefault()
+    select(next)
+  }
 
   return (
-    <TKSheet open={open} onClose={onClose} title="Сервис">
-      {open && (
-        <div className="service-sheet">
-          <div className="service-nav" role="tablist" aria-label="Разделы сервиса">
-            {SECTIONS.map((item) => (
-              <button
-                key={item.value}
-                type="button"
-                role="tab"
-                aria-selected={section === item.value}
-                className={section === item.value ? 'active' : ''}
-                onClick={() => setSection(item.value as Section)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+    <div className="page service-page">
+      <header className="page-heading">
+        <div>
+          <h1>Сервис</h1>
+        </div>
+      </header>
+      <div className="service-sheet">
+        <div className="service-nav" role="tablist" aria-label="Разделы сервиса">
+          {SECTIONS.map((item, index) => (
+            <button
+              key={item.value}
+              ref={(node) => { tabRefs.current[index] = node }}
+              type="button"
+              role="tab"
+              id={`service-tab-${item.value}`}
+              aria-selected={section === item.value}
+              aria-controls="service-tabpanel"
+              tabIndex={section === item.value ? 0 : -1}
+              className={section === item.value ? 'active' : ''}
+              onClick={() => setSection(item.value as Section)}
+              onKeyDown={(event) => onKeyDown(event, index)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <div
+          id="service-tabpanel"
+          role="tabpanel"
+          aria-labelledby={`service-tab-${section}`}
+          tabIndex={0}
+        >
           {section === 'help' && <HelpSection />}
           {section === 'reminder' && <ReminderSection />}
           {section === 'export' && <ExportSection />}
           {section === 'backup' && <BackupSection />}
         </div>
-      )}
-    </TKSheet>
+      </div>
+    </div>
   )
 }
 

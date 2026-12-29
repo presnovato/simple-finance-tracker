@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
 
 import { CaptureSheet } from './CaptureSheet'
-import { ServiceSheet } from './ServiceSheet'
+import { ServicePage } from './ServicePage'
 
 vi.mock('tg-mini-app-uikit', () => ({
   TKSheet: ({ title, children }: { title?: ReactNode; children?: ReactNode }) => (
@@ -46,13 +46,14 @@ it('renders closed capture sheet without form controls', () => {
   expect(html).not.toContain('Что записать')
 })
 
-it('shows service sections for help, reminder, export and backup', () => {
-  const closed = renderToStaticMarkup(<ServiceSheet open={false} onClose={() => {}} />)
-  expect(closed).not.toContain('Помощь')
-  const open = renderToStaticMarkup(<ServiceSheet open onClose={() => {}} />)
-  expect(open).toContain('Помощь')
-  expect(open).toContain('Напоминание')
-  expect(open).toContain('Выгрузка')
-  expect(open).toContain('Копия')
-  expect(open).toContain('Загружаю справку')
+it('shows the service page heading and sections for help, reminder, export and backup', () => {
+  const html = renderToStaticMarkup(<ServicePage />)
+  expect(html).toContain('<h1>Сервис</h1>')
+  expect(html).toContain('role="tablist"')
+  expect(html).toContain('role="tabpanel"')
+  expect(html).toContain('Помощь')
+  expect(html).toContain('Напоминание')
+  expect(html).toContain('Выгрузка')
+  expect(html).toContain('Копия')
+  expect(html).toContain('Загружаю справку')
 })

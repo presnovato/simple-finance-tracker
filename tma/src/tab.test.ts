@@ -9,6 +9,7 @@ describe('initial tab', () => {
 
   it('keeps supported tabs and defaults unknown tabs to overview', () => {
     expect(initialTab('?tab=history')).toBe('history')
+    expect(initialTab('?tab=service')).toBe('service')
     expect(initialTab('?tab=unknown')).toBe('overview')
   })
 })
