@@ -87,6 +87,7 @@ export interface Summary {
   review_count: number
   days: SummaryDay[]
   categories: SummaryCategory[]
+  category_windows?: Record<string, { start: string; end: string; categories: SummaryCategory[]; total: string }>
 }
 
 export interface CashBalance {

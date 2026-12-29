@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
-import { TKCard, TKIcon, TKProgress } from 'tg-mini-app-uikit'
+import { TKCard, TKIcon, TKProgress, TKSegmented } from 'tg-mini-app-uikit'
 
 import { formatMoney } from '../../format'
 import type { HistoryPreset, Summary } from '../../types'
@@ -8,24 +9,23 @@ import { categoryHistoryPreset } from './overviewHelpers'
 const COLORS = ['#77e6b6', '#9f8cff', '#ffca6a', '#ff7f8e', '#68b8ff', '#c7e36d']
 
 export function CategoryBreakdown({
-  categories,
-  total,
+  summary,
   open,
   onToggle,
   onOpenHistory,
-  periodStart,
-  periodEnd,
+
   selectedCategory,
 }: {
-  categories: Summary['categories']
-  total: number
+  summary: Summary
   open: boolean
   onToggle: () => void
   onOpenHistory: (preset: HistoryPreset) => void
-  periodStart: string
-  periodEnd: string
   selectedCategory: string | null
 }) {
+  const [period, setPeriod] = useState('all')
+  const range = summary.category_windows?.[period]
+  const categories = range?.categories ?? summary.categories
+  const total = Number(range?.total ?? summary.expense)
   const chartCategories = categories
     .filter((category) => Number(category.total) > 0)
     .map((category) => ({ ...category, amount: Number(category.total) }))
@@ -53,6 +53,18 @@ export function CategoryBreakdown({
       </button>
 
       <div className="category-breakdown-content">
+        {summary.category_windows && <TKSegmented
+          full
+          ariaLabel="Период расходов"
+          options={[
+            { value: '7', label: '7 дн' },
+            { value: '30', label: '30 дн' },
+            { value: 'all', label: 'Весь период' },
+          ]}
+          value={period}
+          onChange={setPeriod}
+        />}
+        {!categories.length && <p className="category-breakdown-empty">За этот период расходов нет.</p>}
         {chartCategories.length > 0 && (
           <div className="category-pie" role="img" aria-label={`Расходы по категориям: ${formatMoney(String(total))}`}>
             <div className="category-pie-center" aria-hidden="true">
@@ -97,11 +109,10 @@ export function CategoryBreakdown({
                   type="button"
                   className={`category-breakdown-row${selected ? ' is-selected' : ''}`}
                   aria-current={selected ? 'true' : undefined}
-                  onClick={() => onOpenHistory(categoryHistoryPreset(
-                    category.category,
-                    periodStart,
-                    periodEnd,
-                  ))}
+                  onClick={() => onOpenHistory({
+                    ...categoryHistoryPreset(category.category, range?.start ?? summary.period_start, range?.end ?? summary.period_end),
+                    since_anchor: !range && summary.period_mode === 'anchor',
+                  })}
                 >
                   <span className="category-breakdown-values">
                     <span className="category-breakdown-label">
@@ -122,9 +133,6 @@ export function CategoryBreakdown({
                 </button>
               )
             })}
-            {!categories.length && (
-              <p className="category-breakdown-empty">В этом периоде расходов пока нет.</p>
-            )}
           </div>
         )}
       </div>

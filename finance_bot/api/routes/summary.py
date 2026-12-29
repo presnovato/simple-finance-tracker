@@ -1,6 +1,6 @@
 """Сводка за период."""
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from aiohttp import web
@@ -107,10 +107,25 @@ async def summary_payload(
 
 async def summary(request: web.Request) -> web.Response:
     try:
+        today = effective_today()
         payload = await summary_payload(
             request.query.get("month") or None,
-            today=effective_today(),
+            today=today,
         )
+        if request.query.get("category_windows") == "1":
+            windows = {}
+            for days in (7, 30):
+                start = today - timedelta(days=days - 1)
+                rows = await queries.expenses_by_category(start, today)
+                windows[str(days)] = {
+                    "start": start.isoformat(), "end": today.isoformat(),
+                    "total": schemas.money_string(sum((row["total"] for row in rows), Decimal(0))),
+                    "categories": [
+                        {"category": row["category"], "total": schemas.money_string(row["total"])}
+                        for row in rows
+                    ],
+                }
+            payload["category_windows"] = windows
     except ValueError as exc:
         return _error(str(exc))
     return web.json_response(payload)

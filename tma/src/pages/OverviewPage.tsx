@@ -78,7 +78,7 @@ export function OverviewPage({
     setLoading(true)
     setError('')
     setPreviousSummary(null)
-    api<Summary>(`/api/summary${queryString({ month })}`)
+    api<Summary>(`/api/summary${queryString({ month, category_windows: '1' })}`)
       .then(async (data) => {
         if (!summaryRequests.current.isCurrent(token)) return
         setSummary(data)
@@ -130,7 +130,6 @@ export function OverviewPage({
   }, [budgetRefresh, budgetWeekStart])
 
   const periodReady = !balanceRefreshPending && summary !== null && (summary.period_mode === 'anchor' || summary.month === month)
-  const categoryTotal = Number(summary?.expense || 0)
   const budgetMatches = Boolean(
     budget && (!budgetWeekStart ? budget.is_current : budget.week_start === budgetWeekStart),
   )
@@ -161,7 +160,7 @@ export function OverviewPage({
       setSelectedDate(preset.date)
       setSelectedCategory(null)
     }
-    openHistory({ ...preset, since_anchor: summary?.period_mode === 'anchor' })
+    openHistory({ ...preset, since_anchor: preset.since_anchor ?? (summary?.period_mode === 'anchor') })
   }
 
   return (
@@ -170,7 +169,6 @@ export function OverviewPage({
 
       {balanceRefreshPending ? null : summary?.period_mode === 'anchor' ? (
         <div className="period-heading">
-          <span className="eyebrow">С начального остатка</span>
           <strong>С {formatDay(summary.period_start)} по {formatDay(summary.period_end)}</strong>
         </div>
       ) : (
@@ -280,13 +278,10 @@ export function OverviewPage({
             <div className="overview-column overview-column--details">
               {SHOW_CATEGORY_BREAKDOWN && (
                 <CategoryBreakdown
-                  categories={summary.categories}
-                  total={categoryTotal}
+                  summary={summary}
                   open={categoriesOpen}
                   onToggle={() => setCategoriesOpen((value) => !value)}
                   onOpenHistory={openDrilldown}
-                  periodStart={summary.period_start}
-                  periodEnd={summary.period_end}
                   selectedCategory={selectedCategory}
                 />
               )}

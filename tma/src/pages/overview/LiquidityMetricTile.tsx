@@ -1,5 +1,3 @@
-import { TKIconButton } from 'tg-mini-app-uikit'
-
 import { formatMoney } from '../../format'
 import type { CashBalance } from '../../types'
 
@@ -17,22 +15,16 @@ export function LiquidityMetricTile({
   const hasAnchor = Boolean(balance?.has_anchor && balance.amount && balance.anchor_date)
 
   return (
-    <div className="metric-tile liquidity-tile">
-      <div className="metric-tile-heading">
-        <span className="metric-label">На руках</span>
-        <span className="metric-action">
-          <TKIconButton
-            size="sm"
-            variant="plain"
-            icon="edit"
-            label={hasAnchor ? 'Сверить остаток' : 'Задать начальный остаток'}
-            disabled={saving}
-            onClick={onOpen}
-          />
-        </span>
-      </div>
+    <button
+      type="button"
+      className="metric-tile liquidity-tile"
+      aria-label={hasAnchor ? `На руках ${formatMoney(balance!.amount!)}. Сверить остаток` : 'Задать начальный остаток'}
+      disabled={saving}
+      onClick={onOpen}
+    >
+      <span className="metric-label">На руках</span>
       <strong className="metric-value">{hasAnchor ? formatMoney(balance!.amount!) : '—'}</strong>
       {error && <span className="metric-error">{error}</span>}
-    </div>
+    </button>
   )
 }

@@ -108,8 +108,8 @@ button { color: inherit; }
 .budget-category-list { display: grid; gap: 10px; margin-top: 12px; }
 .budget-category-row { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
 .budget-category-row .budget-value-row:first-child span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.overview-page :is(.metric-action, .budget-heading-actions) button:focus-visible { outline: none; }
-:is(.metric-action, .budget-heading-actions) button:focus-visible svg { box-shadow: 0 3px var(--green); }
+.overview-page .budget-heading-actions button:focus-visible { outline: none; }
+.budget-heading-actions button:focus-visible svg { box-shadow: 0 3px var(--green); }
 .budget-heading-actions { display: flex; flex: none; gap: 2px; }
 /* The first point sits over the first day, after the arrow and half a day cell. */
 .budget-daily { --arrow: 32px; --inset: calc(var(--arrow) + (100% - 2 * var(--arrow)) / 14); }
@@ -143,9 +143,8 @@ button { color: inherit; }
 .metric-value { font-variant-numeric: tabular-nums; display: block; max-width: 100%; font-size: clamp(16px, 5.5vw, 22px); line-height: 1.2; letter-spacing: -.03em; overflow-wrap: anywhere; }
 .metric-income :is(.metric-label, .metric-value) { color: var(--green); }
 .metric-expense:not(.balance-tile) .metric-label, .metric-expense .metric-value { color: var(--red); }
-.metric-tile-heading { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 8px; }
-.metric-tile-heading .metric-action { position: absolute; top: 8px; right: 8px; }
-.liquidity-tile .metric-tile-heading { padding-right: 30px; }
+.liquidity-tile { background: transparent; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.liquidity-tile:focus-visible { outline: 2px solid var(--green); outline-offset: -3px; border-radius: 12px; }
 .metric-note { display: block; color: var(--tk-text-2); font-size: 12px; line-height: 1.35; }
 .metric-error { color: var(--red); font-size: 10px; line-height: 1.35; }
 

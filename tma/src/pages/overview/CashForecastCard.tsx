@@ -56,7 +56,7 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
     if (!data) return []
     return trimEmptyStart([
       ...data.history.map((point) => ({ date: point.date, forecast: null, free: point.free === null ? null : Number(point.free), reserve: point.reserve === null ? null : Number(point.reserve) })),
-      ...data.points.map((point) => ({ date: point.date, free: null, forecast: point.ordinary === null ? null : Number(point.ordinary), reserve: data.reserve === null ? null : Number(data.reserve) })),
+      ...data.points.slice(0, 31).map((point) => ({ date: point.date, free: null, forecast: point.ordinary === null ? null : Number(point.ordinary), reserve: data.reserve === null ? null : Number(data.reserve) })),
     ])
   }, [data])
 
@@ -97,7 +97,7 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
     setTitle('')
   })
 
-  const points = data?.points ?? []
+  const points = data?.points.slice(0, 31) ?? []
   const minimum = points.reduce<{ value: string; date: string } | null>((lowest, point) => {
     const value = point.ordinary
     return value !== null && (lowest === null || Number(value) < Number(lowest.value)) ? { value, date: point.date } : lowest
@@ -122,7 +122,7 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
               <XAxis dataKey="date" interval="preserveStartEnd" tickFormatter={formatPeriodAxisDay} tick={{ fill: '#777e90', fontSize: 11 }} axisLine={false} tickLine={false} minTickGap={28} />
               <YAxis tick={{ fill: '#777e90', fontSize: 11 }} axisLine={false} tickLine={false} width={60} />
               <Tooltip contentStyle={{ background: '#171a22', border: '1px solid #2d3240', borderRadius: 12 }} labelFormatter={(value) => formatFullDate(String(value))} formatter={(value, name) => [value == null ? 'Нет данных' : formatMoney(String(value)), name === 'free' ? 'Свободно · факт' : name === 'forecast' ? 'Свободно · прогноз' : 'Заначка и брони']} />
-              <ReferenceLine x={data.today} stroke="#ffca6a" strokeDasharray="4 4" label={{ value: 'Сегодня', position: 'insideTopRight', fill: '#ffca6a', fontSize: 10 }} />
+              <ReferenceLine x={data.today} stroke="#ffca6a" strokeDasharray="4 4" />
               {data.free_balance !== null && <ReferenceDot x={data.today} y={Number(data.free_balance)} ifOverflow="extendDomain" r={4} fill="#68b8ff" stroke="none" />}
               <Line type="linear" dataKey="forecast" stroke="#68b8ff" strokeDasharray="5 4" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
               <Line type="linear" dataKey="free" name="free" stroke="#68b8ff" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
@@ -135,7 +135,7 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
           <span>Свободно сейчас</span><strong>{data.free_balance === null ? '—' : formatMoney(data.free_balance)}</strong>
           <span>Заначка и брони</span><strong>{data.reserve === null ? '—' : formatMoney(data.reserve)}</strong>
           <span>Минимум{minimum && ' · ' + formatFullDate(minimum.date)}</span><strong>{minimum ? formatMoney(minimum.value) : '—'}</strong>
-          <span>Через 90 дней</span><strong>{end ? formatMoney(end) : '—'}</strong>
+          <span>Через 30 дней</span><strong>{end ? formatMoney(end) : '—'}</strong>
         </div>
         <section className="cash-forecast-form" aria-label="Настройка резерва">
           <h3>Заначка и брони</h3>
