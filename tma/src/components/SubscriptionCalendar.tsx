@@ -1,3 +1,4 @@
+import { AppIcon } from './AppIcon'
 import { useRef, useState } from 'react'
 import { formatDay, formatMoney, monthTitle, shiftMonth } from '../format'
 import type { UpcomingCharge } from '../types'
@@ -43,8 +44,8 @@ export function SubscriptionCalendar({ today, charges, onOpen }: Props) {
         }}>
         <div className="sub-month">
           <b>{monthTitle(month)}</b>
-          <button aria-label="Предыдущий месяц" disabled={!offset} onClick={() => move(-1)}>‹</button>
-          <button aria-label="Следующий месяц" disabled={offset === 12} onClick={() => move(1)}>›</button>
+          <button aria-label="Предыдущий месяц" disabled={!offset} onClick={() => move(-1)}><AppIcon name="chevronLeft" /></button>
+          <button aria-label="Следующий месяц" disabled={offset === 12} onClick={() => move(1)}><AppIcon name="chevronRight" /></button>
         </div>
         <div className="sub-grid" key={month}>
           {['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(label => <small key={label}>{label}</small>)}

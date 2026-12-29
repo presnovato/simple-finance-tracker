@@ -317,7 +317,16 @@ button.category-disclosure-trigger { cursor: pointer; }
 .bottom-tabs button.active { background: var(--tk-accent-12); color: var(--tk-accent); }
 .add-fab { position: relative; z-index: 1; align-self: flex-end; flex: 0 0 auto; display: grid; width: 50px; height: 50px; margin: 4px max(16px, calc((100vw - var(--page-max)) / 2 + env(safe-area-inset-right))) 8px 0; place-items: center; border: 0; border-radius: 50%; background: var(--green); color: #0b0d12; box-shadow: 0 8px 24px rgba(0,0,0,.32); }
 .app-shell:has([aria-modal="true"]) .add-fab { opacity: 0; pointer-events: none; }
-.add-fab svg { width: 25.2px; height: 25.2px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.app-icon-button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--green); cursor: pointer; }
+.month-controls .app-icon-button { background: var(--tk-surface); color: inherit; }
+.app-icon-button:disabled { opacity: .4; cursor: default; }
+.date-field-icon, .icon-button { display: grid; place-items: center; }
+.icon-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; padding: 0; margin: 0; border: 0; }
+@media (min-width: 700px) { .icon-picker { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.icon-picker legend { padding: 0; margin-bottom: 8px; font-size: 15px; font-weight: 700; }
+.icon-picker button { display: grid; place-items: center; gap: 6px; padding: 12px 4px; background: var(--tk-surface); color: var(--tk-text-2); border: 1px solid var(--line); border-radius: 12px; font-size: 12px; cursor: pointer; }
+.icon-picker button[aria-pressed="true"] { background: rgba(119,230,182,.12); border-color: var(--green); color: var(--green); }
+.icon-picker button span { display: flex; gap: 9px; }
 .add-choice-list { display: grid; gap: 10px; padding-bottom: 8px; }
 
 .sheet-backdrop { position: fixed; z-index: 30; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: rgba(3,4,7,.7); backdrop-filter: blur(5px); }

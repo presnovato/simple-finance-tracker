@@ -1,6 +1,7 @@
+import { AppIcon } from '../../components/AppIcon'
 import { Toast } from '../../components/Toast'
 import { useEffect, useState } from 'react'
-import { TKCard, TKCell, TKIcon, TKNoticeBar } from 'tg-mini-app-uikit'
+import { TKCard, TKCell, TKNoticeBar } from 'tg-mini-app-uikit'
 
 import { getUpcoming } from '../../api'
 import { formatDay, formatMoney } from '../../format'
@@ -65,10 +66,9 @@ export function UpcomingPaymentsCard({
         </span>
         <span className="category-disclosure-summary">
           {items.length > 0 && <b className="upcoming-count">{items.length}</b>}
-          <TKIcon
+          <AppIcon
             name="chevronDown"
             size={20}
-            strokeWidth={2.2}
             className={`disclosure-icon${open ? ' is-open' : ''}`}
           />
         </span>

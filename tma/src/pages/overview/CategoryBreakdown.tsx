@@ -1,6 +1,7 @@
+import { AppIcon } from '../../components/AppIcon'
 import { useState } from 'react'
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
-import { TKCard, TKIcon, TKProgress, TKSegmented } from 'tg-mini-app-uikit'
+import { TKCard, TKProgress, TKSegmented } from 'tg-mini-app-uikit'
 
 import { formatMoney } from '../../format'
 import type { HistoryPreset, Summary } from '../../types'
@@ -43,10 +44,9 @@ export function CategoryBreakdown({
           <span className="category-disclosure-title">Расходы по категориям</span>
         </span>
         <span className="category-disclosure-summary">
-          <TKIcon
+          <AppIcon
             name="chevronDown"
             size={20}
-            strokeWidth={2.2}
             className={`disclosure-icon${open ? ' is-open' : ''}`}
           />
         </span>

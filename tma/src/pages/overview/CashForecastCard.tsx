@@ -1,3 +1,4 @@
+import { AppIcon } from '../../components/AppIcon'
 import { trimEmptyStart } from '../../chart'
 import { DateField, formatFullDate } from '../../components/DateField'
 import { Toast } from '../../components/Toast'
@@ -6,7 +7,7 @@ import {
   CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, ResponsiveContainer,
   Tooltip, XAxis, YAxis,
 } from 'recharts'
-import { TKButton, TKCard, TKIcon, TKNoticeBar, TKSpinner } from 'tg-mini-app-uikit'
+import { TKButton, TKCard, TKNoticeBar, TKSpinner } from 'tg-mini-app-uikit'
 
 import {
   addExpectedIncome, getCashForecast, linkExpectedIncome,
@@ -108,7 +109,7 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
     <TKCard className="cash-forecast-card">
       <button type="button" className="category-disclosure-trigger" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="category-disclosure-title">Факт и прогноз денег</span>
-        <TKIcon name="chevronDown" size={20} className={`disclosure-icon${open ? ' is-open' : ''}`} />
+        <AppIcon name="chevronDown" size={20} className={`disclosure-icon${open ? ' is-open' : ''}`} />
       </button>
       {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
       {error && <TKButton size="sm" variant="surface" loading={busy} onClick={() => void save()}>Повторить загрузку</TKButton>}

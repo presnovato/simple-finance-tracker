@@ -1,3 +1,4 @@
+import { AppIcon } from './AppIcon'
 import './DateField.css'
 
 export function formatFullDate(value: string): string {
@@ -24,7 +25,7 @@ export function DateField({
       <span>{label}</span>
       <span className="date-field-control">
         <span className="date-field-value">{formatFullDate(value) || 'ДД.ММ.ГГГГ'}</span>
-        <span className="date-field-icon" aria-hidden="true">▦</span>
+        <span className="date-field-icon" aria-hidden="true"><AppIcon name="calendarDays" /></span>
         <input
           aria-label={label}
           type="date"

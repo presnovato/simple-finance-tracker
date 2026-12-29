@@ -1,3 +1,4 @@
+import { AppIcon } from '../../components/AppIcon'
 import { useState } from 'react'
 import {
   CartesianGrid,
@@ -9,7 +10,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { TKButton, TKCard, TKIcon, TKIconButton, TKProgress } from 'tg-mini-app-uikit'
+import { TKButton, TKCard, TKProgress } from 'tg-mini-app-uikit'
 
 import { formatDay, formatMoney, formatShortDay } from '../../format'
 import type { BudgetResponse, HistoryPreset } from '../../types'
@@ -65,13 +66,10 @@ export function BudgetCard({
         </div>
         <div className="budget-heading-actions">
           {budget.is_current && budget.configured && (
-            <TKIconButton
-              size="md"
-              variant="plain"
-              icon="edit"
-              label="Настроить бюджет"
+            <button type="button" className="app-icon-button"
+              aria-label="Настроить бюджет"
               onClick={onConfigure}
-            />
+            ><AppIcon name="edit" /></button>
           )}
         </div>
       </div>
@@ -136,7 +134,7 @@ export function BudgetCard({
               <div className="budget-daily-selectors" role="group" aria-label="Выбрать день для деталей расходов">
                 <button type="button" aria-label="Предыдущая неделя" disabled={!previousWeekStart}
                   onClick={() => previousWeekStart && onSelectWeek(previousWeekStart)}>
-                  <TKIcon name="chevronLeft" size={18} />
+                  <AppIcon name="chevronLeft" size={18} />
                 </button>
                 {budget.daily.map((day) => {
                   const difference = Number(day.difference)
@@ -156,7 +154,7 @@ export function BudgetCard({
                 })}
                 <button type="button" aria-label="Следующая неделя" disabled={!nextWeekStart}
                   onClick={() => nextWeekStart && onSelectWeek(nextWeekStart)}>
-                  <TKIcon name="chevronRight" size={18} />
+                  <AppIcon name="chevronRight" size={18} />
                 </button>
               </div>
               {(() => {
@@ -200,10 +198,9 @@ export function BudgetCard({
                 <span className="budget-overall-value">
                   <strong>{formatMoney(overall.remaining)}</strong>
                   {hasCategories && (
-                    <TKIcon
+                    <AppIcon
                       name="chevronDown"
                       size={18}
-                      strokeWidth={2.2}
                       className={`disclosure-icon${categoriesOpen ? ' is-open' : ''}`}
                     />
                   )}

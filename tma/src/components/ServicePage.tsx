@@ -1,3 +1,4 @@
+import { IconPicker } from './AppIcon'
 import { DateField } from './DateField'
 import { Toast } from './Toast'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
@@ -148,6 +149,7 @@ export function ServicePage() {
         </div>
       </header>
       <div className="service-sheet">
+        <IconPicker />
         <div className="service-nav" role="tablist" aria-label="Разделы сервиса">
           {SECTIONS.map((item, index) => (
             <button

@@ -3,6 +3,7 @@ import { Component, StrictMode, type ErrorInfo, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import App from './App'
+import { IconProvider } from './components/AppIcon'
 import './styles.css'
 import './notifications.css'
 import 'tg-mini-app-uikit/style.css'
@@ -49,6 +50,6 @@ try {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ErrorBoundary><App /></ErrorBoundary>
+    <ErrorBoundary><IconProvider><App /></IconProvider></ErrorBoundary>
   </StrictMode>,
 )

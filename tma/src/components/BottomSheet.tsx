@@ -1,3 +1,4 @@
+import { AppIcon } from './AppIcon'
 import { useEffect, type ReactNode } from 'react'
 
 interface Props {
@@ -24,7 +25,7 @@ export function BottomSheet({ title, onClose, children }: Props) {
         <div className="sheet-handle" />
         <div className="sheet-header">
           <h2>{title}</h2>
-          <button className="icon-button" onClick={onClose} aria-label="Закрыть">×</button>
+          <button className="icon-button" onClick={onClose} aria-label="Закрыть"><AppIcon name="x" /></button>
         </div>
         {children}
       </section>

@@ -1,0 +1,11 @@
+Huge Icons
+Author: Hugeicons
+Source: https://icon-sets.iconify.design/icon-sets/hugeicons/
+
+Declared license: MIT (SPDX: MIT)
+Declared by: @iconify-json/hugeicons 1.2.37 (package.json and info.json)
+
+Note: The local reference material did not include the Huge Icons license
+text, copyright line, or copyright year, and the installed package contains
+no LICENSE file. Only the MIT declaration from package metadata is available
+locally. The full upstream MIT notice should be added before redistribution.

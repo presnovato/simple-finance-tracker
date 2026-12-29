@@ -1,6 +1,7 @@
+import { AppIcon } from '../components/AppIcon'
 import { Toast } from '../components/Toast'
 import { useEffect, useRef, useState } from 'react'
-import { TKButton, TKIconButton, TKNoticeBar, TKSheet } from 'tg-mini-app-uikit'
+import { TKButton, TKNoticeBar, TKSheet } from 'tg-mini-app-uikit'
 
 import { api, getBudget, queryString } from '../api'
 import { PageError, PageLoading } from '../components/PageState'
@@ -173,24 +174,18 @@ export function OverviewPage({
         </div>
       ) : (
         <div className="month-controls">
-          <TKIconButton
-            size="md"
-            variant="surface"
-            icon="chevronLeft"
-            label="Предыдущий месяц"
+          <button type="button" className="app-icon-button"
+            aria-label="Предыдущий месяц"
             onClick={() => changeMonth(shiftMonth(month, -1))}
-          />
+          ><AppIcon name="chevronLeft" /></button>
           <div className="month-period-title">
             <strong>{monthTitle(month)}</strong>
           </div>
-          <TKIconButton
-            size="md"
-            variant="surface"
-            icon="chevronRight"
-            label="Следующий месяц"
+          <button type="button" className="app-icon-button"
+            aria-label="Следующий месяц"
             disabled={month >= todayMonth()}
             onClick={() => changeMonth(shiftMonth(month, 1))}
-          />
+          ><AppIcon name="chevronRight" /></button>
         </div>
       )}
 

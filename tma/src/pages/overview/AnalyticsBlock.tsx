@@ -1,6 +1,7 @@
+import { AppIcon } from '../../components/AppIcon'
 import { Toast } from '../../components/Toast'
 import { useEffect, useRef, useState } from 'react'
-import { TKCard, TKIcon, TKNoticeBar, TKSpinner } from 'tg-mini-app-uikit'
+import { TKCard, TKNoticeBar, TKSpinner } from 'tg-mini-app-uikit'
 
 import { getCategoryComparison } from '../../api'
 import { formatDay, formatMoney } from '../../format'
@@ -82,10 +83,9 @@ export function AnalyticsBlock({
           <span className="category-disclosure-title">Сравнение по категориям</span>
         </span>
         <span className="category-disclosure-summary">
-          <TKIcon
+          <AppIcon
             name="chevronDown"
             size={20}
-            strokeWidth={2.2}
             className={`disclosure-icon${open ? ' is-open' : ''}`}
           />
         </span>
