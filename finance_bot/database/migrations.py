@@ -437,6 +437,16 @@ async def _migrate_credit_card_minimums(conn: aiosqlite.Connection) -> None:
     )
 
 
+async def _migrate_credit_card_limits(conn: aiosqlite.Connection) -> None:
+    """Необязательный лимит кредитной карты в копейках."""
+    await _ensure_column(
+        conn,
+        "debts",
+        "credit_limit",
+        "credit_limit INTEGER CHECK (credit_limit IS NULL OR credit_limit > 0)",
+    )
+
+
 async def _migrate_personal_debt_ledger(conn: aiosqlite.Connection) -> None:
     """Журнал личного долга: выдачи и возвраты с направлением и отменой."""
     await _ensure_column(
@@ -609,6 +619,7 @@ _MIGRATIONS = (
     (17, "remove_crypto", _migrate_remove_crypto),
     (18, "cash_forecast", _migrate_cash_forecast),
     (19, "monthly_income", _migrate_monthly_income),
+    (20, "credit_card_limits", _migrate_credit_card_limits),
 )
 
 

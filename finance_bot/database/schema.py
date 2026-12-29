@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS debts (
   archived    INTEGER NOT NULL DEFAULT 0,
   kind        TEXT    NOT NULL DEFAULT 'loan',
   card_tag    TEXT,
+  credit_limit INTEGER CHECK (credit_limit IS NULL OR credit_limit > 0),
   schedule_base_date TEXT,
   schedule_base_payment_id INTEGER,
   schedule_manual INTEGER NOT NULL DEFAULT 0,

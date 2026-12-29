@@ -2,7 +2,7 @@ import { TKButton, TKCard } from 'tg-mini-app-uikit'
 
 import { formatDay, formatMoney } from '../../format'
 import type { PersonalDebt } from '../../types'
-import { dueStatus, isStale, personalSubtitle } from './debtHelpers'
+import { dueStatus, isStale } from './debtHelpers'
 
 
 export function PersonalDebtCard({
@@ -22,7 +22,7 @@ export function PersonalDebtCard({
   onMore: () => void
   onRestore: () => void
 }) {
-  const payLabel = debt.direction === 'owed_to_me' ? 'Получить возврат' : 'Погасить долг'
+  const payLabel = debt.direction === 'owed_to_me' ? 'Возврат' : 'Погасить долг'
   const advanceLabel = debt.direction === 'owed_to_me' ? 'Выдать ещё' : 'Занять ещё'
   const due = debt.due_date && debt.status === 'open' && !debt.archived
     ? dueStatus(debt.due_date)
@@ -36,7 +36,6 @@ export function PersonalDebtCard({
         </div>
         <strong>{formatMoney(debt.balance)}</strong>
       </div>
-      <p className="personal-debt-subtitle">{personalSubtitle(debt)}</p>
       {due && debt.due_date && (
         <div className={`debt-due-status ${due.tone}`}>
           <strong>{due.label}</strong>

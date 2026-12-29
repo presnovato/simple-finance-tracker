@@ -44,11 +44,6 @@ export function formatPercent(value: string | number): string {
   return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(amount)
 }
 
-export function repaidPrincipalAmount(principal: string, balance: string): number {
-  const amount = Number(principal) - Number(balance)
-  return Number.isFinite(amount) ? Math.max(0, amount) : 0
-}
-
 export function formatChartAxis(value: number | string): string {
   const amount = Number(value)
   if (!Number.isFinite(amount)) return ''
@@ -130,13 +125,6 @@ export function sumPayments(payments: UpcomingPayment[], predicate: (payment: Up
   return payments.reduce((total, payment) => (
     predicate(payment) ? total + (payment.amount ?? 0) : total
   ), 0)
-}
-
-export function personalSubtitle(debt: PersonalDebt): string {
-  const pieces = [`открыт ${formatDay(debt.opened_at)}`]
-  if (debt.comment) pieces.push(debt.comment)
-  if (isStale(debt)) pieces.push('требует внимания')
-  return pieces.join(' · ')
 }
 
 export function personalDebtHistoryTitle(

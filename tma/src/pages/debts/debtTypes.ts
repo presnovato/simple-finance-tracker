@@ -7,7 +7,6 @@ export const PURPLE = '#9f8cff'
 // animate over each other when moving from "Ещё" to an action form.
 export const SHEET_SWITCH_DELAY_MS = 420
 
-export type PersonalScope = 'open' | 'closed' | 'archived'
 export type DebtTarget = { kind: 'credit'; debt: Debt } | { kind: 'personal'; debt: PersonalDebt }
 export type DebtLoadSection = 'credits' | 'summary' | 'personal'
 export type DueTone = 'overdue' | 'today' | 'soon'

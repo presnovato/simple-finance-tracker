@@ -5,6 +5,7 @@
 """
 
 from datetime import date
+from decimal import Decimal
 
 from finance_bot.core.credit_cards import normalize_card_tag
 
@@ -23,12 +24,18 @@ from ._common import (
 )
 
 
+def _credit_limit(value: object) -> Decimal | None:
+    if value in (None, ""):
+        return None
+    return money(value)
+
+
 def debt_create(payload: object) -> dict:
     data = _payload(payload, {
         "creditor", "loan_name", "contract_ref", "principal", "rate",
         "min_payment", "next_payment_amount", "opened_at",
-        "next_payment_date", "minimum_payment_percent", "priority", "due_date",
-        "maturity_date", "kind", "card_tag",
+        "next_payment_date", "minimum_payment_percent", "credit_limit",
+        "priority", "due_date", "maturity_date", "kind", "card_tag",
     }, require_values=False)
     kind = data.get("kind") or "loan"
     if kind not in {"loan", "credit_card"}:
@@ -49,6 +56,7 @@ def debt_create(payload: object) -> dict:
                 if data.get("next_payment_amount") not in (None, "")
                 else (money(data["min_payment"]) if data.get("min_payment") not in (None, "") else None),
             "minimum_payment_percent": _percentage(data.get("minimum_payment_percent")),
+            "credit_limit": _credit_limit(data.get("credit_limit")),
             "opened_at": None,
             "next_payment_date": _nullable_date(data.get("next_payment_date"), "next_payment_date"),
             "priority": None,
@@ -56,6 +64,8 @@ def debt_create(payload: object) -> dict:
         }
     if data.get("minimum_payment_percent") not in (None, ""):
         raise ValidationError("minimum_payment_percent доступен только для кредитной карты")
+    if data.get("credit_limit") not in (None, ""):
+        raise ValidationError("credit_limit доступен только для кредитной карты")
     maturity_value = data.get("maturity_date", data.get("due_date"))
     if "maturity_date" in data and "due_date" in data:
         if _nullable_date(data.get("maturity_date"), "maturity_date") != \
@@ -81,7 +91,7 @@ def debt_create(payload: object) -> dict:
         "next_payment_date": next_payment_date,
         "priority": _priority(data.get("priority")),
         "due_date": _nullable_date(maturity_value, "maturity_date"),
-        "kind": "loan", "card_tag": None,
+        "kind": "loan", "card_tag": None, "credit_limit": None,
     }
 
 
@@ -89,11 +99,13 @@ def debt_patch(payload: object, current: dict) -> dict:
     data = _payload(payload, {
         "creditor", "loan_name", "contract_ref", "principal", "rate",
         "min_payment", "next_payment_amount", "opened_at",
-        "next_payment_date", "minimum_payment_percent", "priority", "due_date",
-        "maturity_date", "status",
+        "next_payment_date", "minimum_payment_percent", "credit_limit",
+        "priority", "due_date", "maturity_date", "status",
     })
     if "minimum_payment_percent" in data and current.get("kind") != "credit_card":
         raise ValidationError("minimum_payment_percent доступен только для кредитной карты")
+    if "credit_limit" in data and current.get("kind") != "credit_card":
+        raise ValidationError("credit_limit доступен только для кредитной карты")
     result: dict = {}
     if "creditor" in data:
         result["creditor"] = _required_text(data["creditor"], "creditor", 120)
@@ -117,6 +129,8 @@ def debt_patch(payload: object, current: dict) -> dict:
             if data["next_payment_amount"] not in (None, "") else None
     if "minimum_payment_percent" in data:
         result["minimum_payment_percent"] = _percentage(data["minimum_payment_percent"])
+    if "credit_limit" in data:
+        result["credit_limit"] = _credit_limit(data["credit_limit"])
     if "opened_at" in data:
         result["opened_at"] = _nullable_date(data["opened_at"], "opened_at")
     if "next_payment_date" in data:

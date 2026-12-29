@@ -134,6 +134,7 @@ async def insert_debt(
     next_payment_date: date | None = None,
     kind: str = "loan",
     card_tag: str | None = None,
+    credit_limit: Decimal | None = None,
 ) -> dict:
     if kind not in {"loan", "credit_card"}:
         raise DebtPaymentError("неизвестный вид долга")
@@ -141,6 +142,7 @@ async def insert_debt(
         raise DebtPaymentError("у кредитной карты нужен тег")
     if kind != "credit_card":
         card_tag = None
+        credit_limit = None
     principal_cents = to_cents(principal)
     planned_payment = (
         next_payment_amount if next_payment_amount is not None else min_payment
@@ -151,9 +153,9 @@ async def insert_debt(
           creditor, loan_name, contract_ref, principal, balance, rate,
           min_payment, next_payment_amount, opened_at, next_payment_date,
           payment_day, priority, due_date, kind, card_tag,
-          minimum_payment_percent
+          credit_limit, minimum_payment_percent
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         RETURNING *
         """,
         creditor,
@@ -171,6 +173,7 @@ async def insert_debt(
         _date_value(due_date),
         kind,
         card_tag,
+        to_cents(credit_limit) if credit_limit is not None else None,
         to_cents(minimum_payment_percent) if minimum_payment_percent is not None else None,
     )
     if row is None:
@@ -188,6 +191,7 @@ async def patch_debt(debt_id: int, fields: dict) -> dict | None:
         "min_payment",
         "next_payment_amount",
         "minimum_payment_percent",
+        "credit_limit",
         "opened_at",
         "next_payment_date",
         "priority",

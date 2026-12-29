@@ -48,7 +48,6 @@ import {
   SHEET_SWITCH_DELAY_MS,
   type DebtLoadSection,
   type DebtTarget,
-  type PersonalScope,
 } from './debts/debtTypes'
 import {
   buildUpcomingPayments,
@@ -67,11 +66,8 @@ export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | nu
   const [archivedCredits, setArchivedCredits] = useState<Debt[]>([])
   const [summary, setSummary] = useState<DebtSummary | null>(null)
   const [openPersonal, setOpenPersonal] = useState<PersonalDebt[]>([])
-  const [closedPersonal, setClosedPersonal] = useState<PersonalDebt[]>([])
-  const [archivedPersonal, setArchivedPersonal] = useState<PersonalDebt[]>([])
   const [direction, setDirection] = useState<PersonalDebtDirection>('owed_to_me')
   const [section, setSection] = useState<DebtTarget['kind']>('credit')
-  const [personalScope, setPersonalScope] = useState<PersonalScope>('open')
   const [creating, setCreating] = useState(false)
   const [editingCredit, setEditingCredit] = useState<Debt | null>(null)
   const [creatingPersonal, setCreatingPersonal] = useState(false)
@@ -147,19 +143,18 @@ export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | nu
     }
 
     const loadPersonal = async () => {
-      const results = await Promise.allSettled([
-        api<PersonalDebtPage>('/api/personal-debts?status=open'),
-        api<PersonalDebtPage>('/api/personal-debts?status=closed'),
-        api<PersonalDebtPage>('/api/personal-debts?archived=1'),
-      ])
-      if (version !== requestVersion.current) return
-      const [openPage, personalClosedPage, personalArchivedPage] = results
-      if (openPage.status === 'fulfilled') setOpenPersonal(openPage.value.items)
-      if (personalClosedPage.status === 'fulfilled') setClosedPersonal(personalClosedPage.value.items)
-      if (personalArchivedPage.status === 'fulfilled') setArchivedPersonal(personalArchivedPage.value.items)
-      const errors = rejectedMessages(results)
-      if (errors.length) setSectionErrors((current) => ({ ...current, personal: errors.join(' · ') }))
-      setSectionLoading((current) => ({ ...current, personal: false }))
+      try {
+        const page = await api<PersonalDebtPage>('/api/personal-debts?status=open')
+        if (version === requestVersion.current) setOpenPersonal(page.items)
+      } catch (reason) {
+        if (version === requestVersion.current) {
+          setSectionErrors((current) => ({ ...current, personal: errorMessage(reason) }))
+        }
+      } finally {
+        if (version === requestVersion.current) {
+          setSectionLoading((current) => ({ ...current, personal: false }))
+        }
+      }
     }
 
     await Promise.allSettled([loadCredits(), loadSummary(), loadPersonal()])
@@ -213,7 +208,6 @@ export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | nu
       return
     }
     setSection('personal')
-    setPersonalScope('open')
     setDirection('i_owe')
     setHighlightedFocus(resolution.focus)
     window.setTimeout(() => {
@@ -232,17 +226,13 @@ export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | nu
   }, [])
 
   const inactiveCredits = [...closedCredits, ...archivedCredits]
-  const personal = personalScope === 'open'
-    ? openPersonal
-    : personalScope === 'closed' ? closedPersonal : archivedPersonal
-  const shownPersonal = personal.filter((item) => item.direction === direction)
-  const personalTotals = useMemo(() => [...openPersonal, ...closedPersonal].reduce((totals, item) => {
+  const shownPersonal = openPersonal.filter((item) => item.direction === direction)
+  const personalTotals = useMemo(() => openPersonal.reduce((totals, item) => {
     const amount = Number(item.balance)
     if (item.direction === 'owed_to_me') totals.owedToMe += amount
     else totals.iOwe += amount
     return totals
-  }, { owedToMe: 0, iOwe: 0 }), [openPersonal, closedPersonal])
-  const netBalance = personalTotals.owedToMe - personalTotals.iOwe
+  }, { owedToMe: 0, iOwe: 0 }), [openPersonal])
   const activeTotalMismatch = summary !== null && !sectionLoading.credits && !sectionLoading.summary && !sectionErrors.credits &&
     Math.abs(activeCredits.reduce((total, debt) => total + Number(debt.balance), 0) - Number(summary.total_balance)) >= 0.01
   const upcomingPayments = useMemo(
@@ -325,12 +315,10 @@ export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | nu
             {summary && !sectionLoading.summary && !sectionErrors.summary && summary.active_count > 0 && (
               <>
                 <div className="debt-total-copy">
-                  <div>
-                    <span>Остаток долга</span>
-                    <strong>{formatRubles(summary.total_balance)}</strong>
-                  </div>
-                  <small>Погашено тела {formatRubles(summary.total_paid)} ({formatPercent(summary.progress)}%) из {formatRubles(summary.total_principal)}</small>
-                  {Number(summary.card_balance) > 0 && <small>Долг по картам {formatRubles(summary.card_balance)}</small>}
+                  <MetricTile label="Тело долга" value={formatRubles(summary.total_principal)} />
+                  <MetricTile label="Остаток долга" value={formatRubles(summary.total_balance)} />
+                  <MetricTile label="Погашено" value={formatPercent(summary.progress) + '%'} />
+                  <MetricTile label="Долг по картам" value={formatRubles(summary.card_balance)} />
                 </div>
                 <TKProgress
                   value={Number(summary.progress)}
@@ -350,12 +338,12 @@ export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | nu
             <div className="debt-inline-loading"><TKSpinner label="Загружаю кредиты" /></div>
           ) : (
             <>
-              <div className="credit-grid">
-                {activeCredits.map(renderCredit)}
-              </div>
               {activeCredits.length > 0 && (
                 <UpcomingPayments payments={upcomingPayments} onPay={setPaying} />
               )}
+              <div className="credit-grid">
+                {activeCredits.map(renderCredit)}
+              </div>
               {inactiveCredits.length > 0 && (
                 <details className="closed-credits">
                   <summary>Закрытые кредиты ({inactiveCredits.length})</summary>
@@ -367,37 +355,6 @@ export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | nu
         </section>
       ) : (
         <section className="debt-section personal-section" aria-label="Личные долги">
-          {sectionErrors.personal && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить часть личных долгов: {sectionErrors.personal}</TKNoticeBar></Toast>}
-          {!sectionLoading.personal && (
-            <div className="personal-debt-totals" aria-label="Итоги личных долгов">
-              <MetricTile
-                className="positive"
-                label="Мне должны"
-                value={formatRubles(personalTotals.owedToMe)}
-              />
-              <MetricTile
-                className="negative"
-                label="Я должен"
-                value={formatRubles(personalTotals.iOwe)}
-              />
-              <MetricTile
-                className={`personal-debt-net${netBalance < 0 ? ' negative' : netBalance > 0 ? ' positive' : ''}`}
-                label="Сальдо"
-                value={formatRubles(netBalance)}
-              />
-            </div>
-          )}
-          <TKSegmented
-            full
-            ariaLabel="Фильтр личных долгов"
-            options={[
-              { value: 'open', label: `Открытые (${openPersonal.length})` },
-              { value: 'closed', label: `Закрытые (${closedPersonal.length})` },
-              { value: 'archived', label: `Архив (${archivedPersonal.length})` },
-            ]}
-            value={personalScope}
-            onChange={(value) => setPersonalScope(value as PersonalScope)}
-          />
           <TKSegmented
             full
             ariaLabel="Направление личного долга"
@@ -409,6 +366,13 @@ export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | nu
             onChange={(value) => setDirection(value as PersonalDebtDirection)}
           />
 
+          {sectionErrors.personal && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить часть личных долгов: {sectionErrors.personal}</TKNoticeBar></Toast>}
+          {!sectionLoading.personal && !sectionErrors.personal && (
+            <TKCard className="personal-debt-totals">
+              <MetricTile className="positive" label="Мне должны" value={formatRubles(personalTotals.owedToMe)} />
+              <MetricTile className="negative" label="Я должен" value={formatRubles(personalTotals.iOwe)} />
+            </TKCard>
+          )}
           {sectionLoading.personal ? (
             <div className="debt-inline-loading"><TKSpinner label="Загружаю личные долги" /></div>
           ) : shownPersonal.length ? (
@@ -428,7 +392,7 @@ export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | nu
             </div>
           ) : (
             <TKEmptyState
-              title={personalScope === 'archived' ? 'Архив личных долгов пуст' : personalScope === 'closed' ? 'Закрытых личных долгов нет' : direction === 'owed_to_me' ? 'Никто не должен' : 'Ты никому не должен'}
+              title={direction === 'owed_to_me' ? 'Никто не должен' : 'Ты никому не должен'}
             />
           )}
         </section>

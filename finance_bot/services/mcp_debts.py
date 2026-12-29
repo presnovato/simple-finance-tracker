@@ -20,12 +20,12 @@ from finance_bot.services.mcp_operations import (
 
 DEBT_PATCH_FIELDS = {
     "creditor", "loan_name", "contract_ref", "principal", "rate",
-    "min_payment", "minimum_payment_percent", "next_payment_amount", "opened_at", "next_payment_date",
+    "min_payment", "minimum_payment_percent", "credit_limit", "next_payment_amount", "opened_at", "next_payment_date",
     "priority", "due_date", "maturity_date", "status",
 }
 STRING_FIELDS = (
     "creditor", "loan_name", "contract_ref", "principal", "rate",
-    "min_payment", "minimum_payment_percent", "next_payment_amount", "opened_at", "next_payment_date",
+    "min_payment", "minimum_payment_percent", "credit_limit", "next_payment_amount", "opened_at", "next_payment_date",
     "due_date", "maturity_date", "kind", "card_tag",
 )
 
@@ -101,7 +101,7 @@ def _expected_matches(current: dict, expected: object) -> bool:
         if field == "principal":
             expected_value = schemas.money(value)
             actual_value = current["principal"]
-        elif field in {"min_payment", "next_payment_amount"}:
+        elif field in {"min_payment", "next_payment_amount", "credit_limit"}:
             expected_value = None if value in (None, "") else schemas.money(value)
             actual_value = current.get(field)
         elif field in {"rate", "minimum_payment_percent"}:

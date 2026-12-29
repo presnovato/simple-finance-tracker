@@ -20,6 +20,7 @@ MONEY_COLUMNS = {
     "balance",
     "min_payment",
     "next_payment_amount",
+    "credit_limit",
     "total",
     "expense",
     "income",

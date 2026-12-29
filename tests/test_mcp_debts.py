@@ -63,7 +63,7 @@ WRITE_NAMES = [
 ]
 DEBT_PATCH_FIELDS = {
     "creditor", "loan_name", "contract_ref", "principal", "rate",
-    "min_payment", "minimum_payment_percent", "next_payment_amount", "opened_at", "next_payment_date",
+    "min_payment", "minimum_payment_percent", "credit_limit", "next_payment_amount", "opened_at", "next_payment_date",
     "priority", "due_date", "maturity_date", "status",
 }
 

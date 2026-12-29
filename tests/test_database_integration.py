@@ -1056,6 +1056,7 @@ async def test_schema_migration_history_is_recorded(sqlite_database):
         {"version": 17, "name": "remove_crypto"},
         {"version": 18, "name": "cash_forecast"},
         {"version": 19, "name": "monthly_income"},
+        {"version": 20, "name": "credit_card_limits"},
     ]
 
 
@@ -1096,6 +1097,7 @@ async def test_legacy_schema_is_migrated_before_indexes(tmp_path, monkeypatch):
         "  archived    INTEGER NOT NULL DEFAULT 0,\n",
         "  kind        TEXT    NOT NULL DEFAULT 'loan',\n",
         "  card_tag    TEXT,\n",
+        "  credit_limit INTEGER CHECK (credit_limit IS NULL OR credit_limit > 0),\n",
         "  cash_effect  TEXT    NOT NULL DEFAULT 'movement'\n"
         "               CHECK (cash_effect IN ('movement','already_in_balance')),\n",
         "  cash_effect      TEXT    NOT NULL DEFAULT 'movement'\n"
@@ -1132,6 +1134,13 @@ async def test_legacy_schema_is_migrated_before_indexes(tmp_path, monkeypatch):
             "payment_type", "reason", "idempotency_key", "cash_effect",
             "principal_amount", "voided",
         } <= columns
+        debt_columns = {
+            row["name"]
+            for row in await connection.get_pool().fetch(
+                "PRAGMA table_info(debts)"
+            )
+        }
+        assert "credit_limit" in debt_columns
         assert {
             "idx_debt_payments_idempotency",
             "idx_personal_debt_payments_idempotency",

@@ -23,7 +23,7 @@ def money(value: object) -> Decimal:
         amount = Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     except (InvalidOperation, ValueError) as exc:
         raise ValidationError("некорректная сумма") from exc
-    if amount <= 0 or amount >= MAX_ABS_AMOUNT:
+    if not amount.is_finite() or amount <= 0 or amount >= MAX_ABS_AMOUNT:
         raise ValidationError("сумма вне допустимого диапазона")
     return amount
 

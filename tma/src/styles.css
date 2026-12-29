@@ -362,10 +362,12 @@ body:has(.app-shell--history) :is([role="dialog"], [data-tk-scrim], .sheet, .she
 .section-heading > span.negative { color: var(--red); }
 .debts-loader { display: grid; min-height: 280px; place-items: center; }
 .debt-total-card, .credit-card { min-width: 0; }
-.debt-total-copy { display: grid; gap: 8px; margin-bottom: 14px; }
-.debt-total-copy > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
-.debt-total-copy span, .debt-total-copy small { color: var(--muted); font-size: 11px; }
-.debt-total-copy strong { font-size: 22px; white-space: nowrap; }
+.debt-total-copy, .personal-debt-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.debt-total-copy { margin-bottom: 14px; }
+.debt-total-copy .metric-tile { background: var(--tk-surface-2); border-radius: 12px; padding: 12px 6px; }
+.personal-debt-totals .metric-tile { padding: 2px 0; }
+.debts-page .metric-label { font-size: 10px; }
+.debts-page .metric-value { font-size: clamp(14px, 4vw, 18px); }
 .debt-chart-note { margin: 14px 0 0; color: var(--tg-theme-hint-color, #969baa); font-size: 13px; }
 .debt-inline-loading { display: grid; min-height: 88px; place-items: center; }
 .debt-priority-card { border-color: rgba(119,230,182,.28); background: linear-gradient(145deg, rgba(24, 37, 36, .98), rgba(18, 25, 29, .98)); }
@@ -387,9 +389,9 @@ body:has(.app-shell--history) :is([role="dialog"], [data-tk-scrim], .sheet, .she
 .upcoming-payment-copy span, .upcoming-payment-amount span { overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .upcoming-payment-amount { text-align: right; }
 .upcoming-payment-amount strong { font-size: 13px; white-space: nowrap; }
-.upcoming-payment-row.overdue .upcoming-payment-amount span, .debt-due-status.overdue strong { color: var(--red); }
-.upcoming-payment-row.today .upcoming-payment-amount span, .debt-due-status.today strong { color: var(--yellow); }
-.upcoming-payment-row.soon .upcoming-payment-amount span, .debt-due-status.soon strong { color: var(--green); }
+.upcoming-payment-row.overdue .upcoming-payment-amount span, .credit-due.overdue, .debt-due-status.overdue strong { color: var(--red); }
+.upcoming-payment-row.today .upcoming-payment-amount span, .credit-due.today, .debt-due-status.today strong { color: var(--yellow); }
+.upcoming-payment-row.soon .upcoming-payment-amount span, .credit-due.soon, .debt-due-status.soon strong { color: var(--green); }
 .debt-priority-empty, .debt-priority-more { margin: 14px 0 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
 .debt-priority-more { display: block; text-align: center; }
 .card-heading h3 { margin: 3px 0 0; font-size: 16px; }
@@ -400,9 +402,9 @@ body:has(.app-shell--history) :is([role="dialog"], [data-tk-scrim], .sheet, .she
 .credit-card-head { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .credit-card-head > div { min-width: 0; }
 .credit-card-head h3 { overflow: hidden; margin: 3px 0 0; font-size: 17px; text-overflow: ellipsis; white-space: nowrap; }
-.credit-card-subtitle { display: block; overflow: hidden; margin-top: 4px; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.credit-card-head > strong { flex: none; font-size: 17px; white-space: nowrap; }
-.credit-progress-caption { margin-top: 8px; color: var(--muted); font-size: 10px; }
+.credit-balance { display: grid; justify-items: end; gap: 4px; flex: none; }
+.credit-due { font-size: 12px; font-weight: 600; color: var(--muted); }
+.credit-balance strong { font-size: 17px; white-space: nowrap; }
 .credit-meta { display: grid; gap: 5px; margin-top: 11px; color: var(--muted); font-size: 11px; line-height: 1.4; }
 .debt-due-status { display: flex; min-width: 0; align-items: baseline; justify-content: space-between; gap: 10px; padding: 7px 9px; border-radius: 9px; background: rgba(255,255,255,.035); }
 .debt-due-status strong { flex: none; font-size: 11px; }
@@ -417,12 +419,6 @@ body:has(.app-shell--history) :is([role="dialog"], [data-tk-scrim], .sheet, .she
 .personal-debt-head > div { min-width: 0; }
 .personal-debt-head h3 { overflow-wrap: anywhere; margin: 3px 0 0; font-size: 16px; }
 .personal-debt-head > strong { flex: none; font-size: 17px; white-space: nowrap; }
-.personal-debt-subtitle { margin: 10px 0 0; overflow-wrap: anywhere; color: var(--muted); font-size: 11px; line-height: 1.4; }
-.personal-debt-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.personal-debt-totals > div { gap: 4px; padding: 10px 9px; border: 1px solid rgba(255,255,255,.06); border-radius: 12px; background: rgba(255,255,255,.035); }
-.personal-debt-totals span { color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
-.personal-debt-totals strong { font-size: 13px; overflow-wrap: anywhere; }
-.personal-debt-net { border-color: rgba(159,140,255,.2) !important; }
 .debt-history { display: grid; gap: 8px; }
 .payment-quick-actions { display: flex; justify-content: flex-end; }
 .debt-history-summary { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding: 4px 0 10px; }
@@ -470,8 +466,6 @@ body:has(.app-shell--history) :is([role="dialog"], [data-tk-scrim], .sheet, .she
   .credit-actions { justify-content: flex-start; }
   .credit-actions button { flex: 1 1 auto; }
   .debts-page .page-heading { gap: 8px; }
-  .personal-debt-totals { gap: 5px; }
-  .personal-debt-totals > div { padding-right: 7px; padding-left: 7px; }
   .upcoming-payment-row { grid-template-columns: minmax(0, 1fr) auto; }
   .upcoming-payment-row > button { grid-column: 1 / -1; justify-self: stretch; }
 }
