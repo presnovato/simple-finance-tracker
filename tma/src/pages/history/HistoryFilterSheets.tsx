@@ -1,166 +1,91 @@
+import { useState } from 'react'
+import { TKButton, TKChip, TKNoticeBar, TKSegmented, TKSheet } from 'tg-mini-app-uikit'
+
+import { AppIcon } from '../../components/AppIcon'
 import { DateField } from '../../components/DateField'
 import { Toast } from '../../components/Toast'
-import {
-  TKButton,
-  TKChip,
-  TKNoticeBar,
-  TKSheet,
-} from 'tg-mini-app-uikit'
+import { todayMonth } from '../../format'
+import type { OperationType } from '../../types'
 
-import { formatDay } from '../../format'
-import type { Categories, OperationType } from '../../types'
+const months = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек']
 
-export function HistoryFilterSheets({
-  filterOpen,
-  showDeleted,
-  onToggleDeleted,
-  periodOpen,
-  category,
-  categoryNull,
-  type,
-  date,
-  needsReview,
-  categoryChips,
-  periodLabel,
-  periodDraft,
-  periodError,
-  activeFilterCount,
-  onCloseFilter,
-  onClosePeriod,
-  onCategory,
-  onToggleCategoryNull,
-  onDate,
-  onToggleNeedsReview,
-  onOpenPeriod,
-  onPeriodDraft,
-  onApplyPeriod,
-  onClearPeriod,
-  onClearFilters,
-}: {
-  filterOpen: boolean
-  showDeleted: boolean
-  onToggleDeleted: () => void
-  periodOpen: boolean
-  category: string
-  categoryNull: boolean
+export function shortMonth(month: string) {
+  return months[Number(month.slice(5)) - 1] + ' ' + month.slice(0, 4)
+}
+
+export function monthEnd(month: string) {
+  const [year, number] = month.split('-').map(Number)
+  return month + '-' + new Date(year, number, 0).getDate()
+}
+
+export function HistoryPeriod({ from, to, onApply, onClose }: {
+  from: string
+  to: string
+  onApply: (from: string, to: string) => void
+  onClose: () => void
+}) {
+  const [year, setYear] = useState(Number((from || to || todayMonth()).slice(0, 4)))
+  const [start, setStart] = useState(from)
+  const [end, setEnd] = useState(to)
+  const [custom, setCustom] = useState(false)
+  const [error, setError] = useState(false)
+  return (
+    <TKSheet open onClose={onClose} title="Период">
+      <div className="history-period-form">
+        <div className="history-year">
+          <button aria-label="Предыдущий год" onClick={() => setYear(year - 1)}><AppIcon name="chevronLeft" /></button>
+          <strong>{year}</strong>
+          <button aria-label="Следующий год" onClick={() => setYear(year + 1)}><AppIcon name="chevronRight" /></button>
+        </div>
+        <div className="history-months">
+          {months.map((label, index) => {
+            const month = year + '-' + String(index + 1).padStart(2, '0')
+            return <button key={month} aria-pressed={from === month + '-01' && to === monthEnd(month)}
+              onClick={() => onApply(month + '-01', monthEnd(month))}>{label}</button>
+          })}
+        </div>
+        <TKButton full variant="tonal" onClick={() => onApply('', '')}>Всё время</TKButton>
+        {custom ? <>
+          <div className="history-period-fields">
+            <DateField label="От" value={start} onChange={setStart} />
+            <DateField label="До" value={end} onChange={setEnd} />
+          </div>
+          {error && <Toast><TKNoticeBar tone="red" role="alert">Начало периода не может быть позже конца.</TKNoticeBar></Toast>}
+          <TKButton full onClick={() => {
+            if (start && end && start > end) setError(true)
+            else onApply(start, end)
+          }}>Применить период</TKButton>
+        </> : <TKButton full variant="plain" onClick={() => setCustom(true)}>Другой период</TKButton>}
+      </div>
+    </TKSheet>
+  )
+}
+
+export function HistoryFilters({ open, onClose, type, setType, needsReview, onToggleReview, deleted, onToggleDeleted, onClear }: {
+  open: boolean
+  onClose: () => void
   type: OperationType | ''
-  date: string
+  setType: (type: OperationType | '') => void
   needsReview: boolean
-  categoryChips: Array<{ value: string; type: 'расход' | 'доход'; label: string }>
-  periodLabel: string
-  periodDraft: { from: string; to: string }
-  periodError: string
-  activeFilterCount: number
-  onCloseFilter: () => void
-  onClosePeriod: () => void
-  onCategory: (value: string, type: 'расход' | 'доход') => void
-  onToggleCategoryNull: () => void
-  onDate: (value: string) => void
-  onToggleNeedsReview: () => void
-  onOpenPeriod: () => void
-  onPeriodDraft: (draft: { from: string; to: string }) => void
-  onApplyPeriod: () => void
-  onClearPeriod: () => void
-  onClearFilters: () => void
+  onToggleReview: () => void
+  deleted: boolean
+  onToggleDeleted: () => void
+  onClear: () => void
 }) {
   return (
-    <>
-      <TKSheet
-        open={filterOpen}
-        onClose={onCloseFilter}
-        title="Фильтры истории"
-      >
-        <div className="history-filter-sheet">
-          <section className="history-filter-section">
-            <div className="history-filter-section-heading">
-              <strong>Период</strong>
-              {(periodLabel || date) && <span>{periodLabel || `День ${formatDay(date)}`}</span>}
-            </div>
-            <TKButton
-              full
-              variant="tonal"
-              onClick={() => {
-                onCloseFilter()
-                onOpenPeriod()
-              }}
-            >
-              {periodLabel ? `Изменить: ${periodLabel}` : 'Выбрать период'}
-            </TKButton>
-            {date && (
-              <TKChip selected removable onClick={() => onDate('')} onRemove={() => onDate('')}>
-                День · {formatDay(date)}
-              </TKChip>
-            )}
-          </section>
-
-          <section className="history-filter-section">
-            <div className="history-filter-section-heading">
-              <strong>Категория</strong>
-              {(needsReview || categoryNull || category) && <span>{[needsReview ? 'На проверке' : null, categoryNull ? 'Без категории' : null, categoryChips.find((chip) => chip.value === category && chip.type === type)?.label || category || null].filter(Boolean).join(' · ')}</span>}
-            </div>
-            <div className="history-category-options">
-              <TKChip selected={needsReview} onClick={onToggleNeedsReview}>
-                На проверке
-              </TKChip>
-              <TKChip selected={categoryNull} onClick={onToggleCategoryNull}>
-                Без категории
-              </TKChip>
-              {categoryChips.map((chip) => (
-                <TKChip
-                  key={`${chip.type}:${chip.value}`}
-                  selected={category === chip.value && type === chip.type}
-                  onClick={() => onCategory(category === chip.value && type === chip.type ? '' : chip.value, chip.type)}
-                >
-                  {chip.label}
-                </TKChip>
-              ))}
-            </div>
-          </section>
-
-          <div className="history-category-options">
-            <TKChip selected={showDeleted} onClick={onToggleDeleted}>Удалённые</TKChip>
-          </div>
-
-          {activeFilterCount > 0 && (
-            <TKButton
-              full
-              variant="plain"
-              onClick={() => {
-                onClearFilters()
-                onCloseFilter()
-              }}
-            >
-              Сбросить фильтры
-            </TKButton>
-          )}
+    <TKSheet open={open} onClose={onClose} title="Фильтры">
+      <div className="history-filter-sheet">
+        <TKSegmented full ariaLabel="Тип операции" value={type} onChange={value => setType(value as OperationType | '')}
+          options={[
+            { value: '', label: 'Все' }, { value: 'расход', label: 'Расход' },
+            { value: 'доход', label: 'Доход' }, { value: 'перевод', label: 'Перевод' },
+          ]} />
+        <div className="history-category-options">
+          <TKChip selected={needsReview} onClick={onToggleReview}>На проверке</TKChip>
+          <TKChip selected={deleted} onClick={onToggleDeleted}>Удалённые</TKChip>
         </div>
-      </TKSheet>
-
-      <TKSheet
-        open={periodOpen}
-        onClose={onClosePeriod}
-        title="Период истории"
-      >
-        <div className="history-period-form">
-          <div className="history-period-fields">
-            <DateField
-              label="От"
-              value={periodDraft.from}
-              onChange={(value) => onPeriodDraft({ ...periodDraft, from: value })}
-            />
-            <DateField
-              label="До"
-              value={periodDraft.to}
-              onChange={(value) => onPeriodDraft({ ...periodDraft, to: value })}
-            />
-          </div>
-          {periodError && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{periodError}</TKNoticeBar></Toast>}
-          <TKButton full variant="filled" onClick={onApplyPeriod}>Применить период</TKButton>
-          {(periodDraft.from || periodDraft.to) && (
-            <TKButton full variant="plain" onClick={onClearPeriod}>Очистить период</TKButton>
-          )}
-        </div>
-      </TKSheet>
-    </>
+        <TKButton full variant="plain" onClick={() => { onClear(); onClose() }}>Сбросить фильтры</TKButton>
+      </div>
+    </TKSheet>
   )
 }

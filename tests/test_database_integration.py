@@ -268,6 +268,27 @@ async def test_operations_date_range_and_totals_share_the_same_filters(
     }
 
 
+async def test_history_breakdown_includes_only_external_transfers(sqlite_database):
+    day = date(2026, 12, 31)
+    for direction, source in [
+        ("in", "text"), ("out", "text"), ("self", "text"), ("in", "balance_adjustment"),
+    ]:
+        await queries.insert_operation(
+            day, "перевод", Decimal("10.50"), None, "", "Карта", source, False, direction,
+        )
+    for kind in ("доход", "расход"):
+        await queries.insert_operation(
+            day, kind, Decimal("20.25"), "Прочее", "", "Карта", "text", False,
+        )
+    filters = dict(date_from=day, date_to=day, groups=("transfer", "доход:Прочее"))
+    parts = await queries.history_breakdown(**filters)
+    assert {(row["flow"], row["type"], row["cents"]) for row in parts} == {
+        ("income", "перевод", 1050), ("expense", "перевод", 1050), ("income", "доход", 2025),
+    }
+    assert len(await queries.list_operations(flow="income", **filters)) == 2
+    assert (await queries.operations_totals(flow="expense", **filters))["total_count"] == 1
+
+
 async def test_soft_delete_excludes_and_restore_returns_operation(
     sqlite_database,
 ):

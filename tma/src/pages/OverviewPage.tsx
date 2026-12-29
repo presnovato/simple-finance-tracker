@@ -18,14 +18,11 @@ import { AnchorForm } from './overview/AnchorForm'
 import { BudgetCard } from './overview/BudgetCard'
 import { BudgetSettingsForm } from './overview/BudgetSettingsForm'
 import { CashForecastCard } from './overview/CashForecastCard'
-import { CategoryBreakdown } from './overview/CategoryBreakdown'
 import { LiquidityMetricTile } from './overview/LiquidityMetricTile'
 import { MetricTile } from './overview/MetricTile'
 import { RhythmChart } from './overview/RhythmChart'
 import { UpcomingPaymentsCard } from './overview/UpcomingPaymentsCard'
 import { periodComparison } from './overview/overviewHelpers'
-
-const SHOW_CATEGORY_BREAKDOWN = true
 
 interface Props {
   openHistory: (preset: HistoryPreset) => void
@@ -62,7 +59,6 @@ export function OverviewPage({
   const [budgetLoading, setBudgetLoading] = useState(true)
   const [budgetRefresh, setBudgetRefresh] = useState(0)
   const [budgetSheetOpen, setBudgetSheetOpen] = useState(false)
-  const [categoriesOpen, setCategoriesOpen] = useState(true)
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const summaryRequests = useRef(createLatestRequest())
@@ -81,7 +77,7 @@ export function OverviewPage({
     setLoading(true)
     setError('')
     setPreviousSummary(null)
-    api<Summary>(`/api/summary${queryString({ month, category_windows: '1' })}`)
+    api<Summary>(`/api/summary${queryString({ month })}`)
       .then(async (data) => {
         if (!summaryRequests.current.isCurrent(token)) return
         setSummary(data)
@@ -277,15 +273,6 @@ export function OverviewPage({
             </div>
 
             <div className="overview-column overview-column--details">
-              {SHOW_CATEGORY_BREAKDOWN && (
-                <CategoryBreakdown
-                  summary={summary}
-                  open={categoriesOpen}
-                  onToggle={() => setCategoriesOpen((value) => !value)}
-                  onOpenHistory={openDrilldown}
-                  selectedCategory={selectedCategory}
-                />
-              )}
               <AnalyticsBlock
                 periodReady={periodReady}
                 refreshToken={summaryRefresh}

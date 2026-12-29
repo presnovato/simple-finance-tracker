@@ -1,0 +1,106 @@
+.history-toolbar {
+  position: sticky;
+  z-index: 4;
+  top: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px 40px;
+  align-items: center;
+  gap: 6px;
+  margin: 0 -16px;
+  padding: 8px 16px 12px;
+  background: #0b0d12;
+}
+.history-toolbar > button, .history-categories header button, .history-categories-list button, .history-year button, .history-months button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  gap: 4px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.history-toolbar > button { border-radius: 22px; color: var(--tk-text-2); }
+.history-toolbar .history-pick {
+  color: var(--tk-text);
+  background: var(--tk-surface);
+  font-size: clamp(12px, 3.5vw, 14px);
+  font-weight: 600;
+  padding-inline: 5px;
+}
+.history-pick span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.history-pick svg { flex: none; }
+.history-toolbar > :not(button) { grid-column: 1 / -1; min-width: 0; }
+.history-toolbar [aria-pressed=true], .history-toolbar [aria-expanded=true], .history-months [aria-pressed=true] {
+  background: var(--tk-accent-12);
+  color: var(--green);
+}
+.history-active-filters { padding-bottom: 12px; }
+.history-totals, .history-months { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.history-totals button {
+  display: grid;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--tk-r-lg);
+  background: var(--tk-surface);
+  cursor: pointer;
+}
+.history-totals [aria-expanded=true] { background: var(--tk-surface-2); }
+.history-totals .metric-tile { gap: 3px; padding: 12px 6px; }
+.history-totals .metric-value { order: -1; }
+.history-totals .metric-label { font-size: 12px; }
+.history-no-flow { text-align: center; color: var(--tk-text-2); }
+.history-year { display: flex; align-items: center; justify-content: space-between; }
+.history-year button { width: 44px; }
+.history-months { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.history-months button { border-radius: 12px; background: var(--tk-surface-2); }
+.history-categories {
+  position: fixed;
+  inset: 0;
+  width: min(100%, var(--page-max));
+  height: 100dvh;
+  max-width: 100%;
+  max-height: 100dvh;
+  margin: auto;
+  padding: calc(12px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+  border: 0;
+  color: var(--tk-text);
+  background: #0b0d12;
+}
+.history-categories[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 12px; }
+.history-categories::backdrop { background: #0b0d12; }
+.history-categories header { display: flex; align-items: center; gap: 10px; }
+.history-categories header button { min-width: 40px; color: var(--green); font-size: 14px; }
+.history-categories h2 { margin: 0 auto 0 0; font-size: 20px; }
+.history-categories-list { overflow-y: auto; overscroll-behavior: contain; }
+.history-categories-list button {
+  width: 100%;
+  gap: 12px;
+  min-height: 56px;
+  text-align: left;
+  padding: 7px 4px;
+  overflow-wrap: anywhere;
+}
+.history-pictogram, .history-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--green);
+  background: var(--tk-accent-12);
+}
+.history-categories-list button:nth-child(3n + 2) .history-pictogram { background: #27344a; color: #8dcaff; }
+.history-categories-list button:nth-child(3n) .history-pictogram { background: #362e50; color: #c1aeff; }
+.history-check { margin-left: auto; width: 23px; height: 23px; border: 1px solid var(--tk-text-2); background: transparent; }
+[aria-checked=true] .history-check { color: #0b0d12; background: var(--green); border-color: var(--green); }
+
+.history-legend summary { color: var(--tk-text-2); cursor: pointer; font-size: 14px; padding-block: 4px; }
+.history-legend[open] summary { margin-bottom: 8px; }
+@media (max-width: 370px) {
+  .history-toolbar { gap: 4px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) 36px 36px; }
+  .history-pick[aria-pressed=true] svg { display: none; }
+}

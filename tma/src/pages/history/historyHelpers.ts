@@ -27,14 +27,23 @@ export function compareOperations(left: Operation, right: Operation): number {
   return right.op_date.localeCompare(left.op_date) || right.id - left.id
 }
 
-export function calculateDayTotals(operations: Pick<Operation, 'amount' | 'type' | 'card_effect'>[]) {
+type DailyOperation = Pick<Operation, 'amount' | 'type' | 'card_effect' | 'balance_adjustment'>
+  & Partial<Pick<Operation, 'transfer_direction'>>
+
+export function calculateDayTotals(operations: DailyOperation[]) {
   return operations.reduce(
     (result, operation) => {
       if (operation.card_effect === 'purchase') return result
       const amount = Number(operation.amount)
       if (operation.type === 'расход') result.expense += amount
       if (operation.type === 'доход') result.income += amount
-      if (operation.type === 'перевод') result.transfer += amount
+      if (operation.type === 'перевод') {
+        result.transfer += amount
+        if (!operation.balance_adjustment && operation.transfer_direction !== 'self') {
+          if (operation.transfer_direction === 'in') result.income += amount
+          else result.expense += amount
+        }
+      }
       return result
     },
     { expense: 0, income: 0, transfer: 0 },

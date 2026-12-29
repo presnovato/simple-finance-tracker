@@ -157,7 +157,6 @@ button { color: inherit; }
 .overview-review-card .chart-heading { margin-bottom: 0; }
 .chart-empty { display: grid; min-height: 168px; margin-top: 12px; padding: 20px; place-items: center; border-radius: 14px; background: var(--tk-surface-2); color: var(--muted); font-size: 12px; line-height: 1.5; text-align: center; }
 
-.category-breakdown-card { margin-bottom: 18px; }
 .category-disclosure-trigger { display: flex; width: 100%; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
 button.category-disclosure-trigger { cursor: pointer; }
 .category-disclosure-copy { display: grid; min-width: 0; gap: 3px; }
@@ -169,7 +168,7 @@ button.category-disclosure-trigger { cursor: pointer; }
 .category-pie .recharts-tooltip-wrapper { z-index: 1; max-width: 100%; inset: 50% auto auto 50% !important; transform: translate(-50%, -50%) !important; width: max-content; }
 .category-pie .recharts-default-tooltip { white-space: normal !important; overflow-wrap: anywhere; }
 .category-pie-center { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; pointer-events: none; }
-.category-pie-center strong { font-size: 21px; letter-spacing: -.04em; }
+.category-pie-center strong { font-size: clamp(15px, 5vw, 19px); letter-spacing: -.04em; }
 .category-breakdown-list { display: grid; gap: 12px; }
 .category-breakdown-row { display: grid; gap: 6px; padding: 10px 0 0; border: 0; border-top: 1px solid var(--line); background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .category-breakdown-values { display: flex; min-width: 0; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; }
@@ -224,24 +223,13 @@ button.category-disclosure-trigger { cursor: pointer; }
 
 .history-page .page-heading { margin-bottom: 16px; }
 .history-page .page-heading:has(.page-heading-actions:empty) { margin-bottom: 0; }
-.history-toolbar { position: sticky; z-index: 4; top: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin: 0 -16px; padding: 8px 16px 10px; background: linear-gradient(#0b0d12 78%, rgba(11,13,18,.84) 92%, transparent); }
-.history-toolbar > * { min-width: 0; }
-.history-toolbar > button { min-height: 46px; white-space: nowrap; }
 .search-box { display: flex; align-items: center; gap: 9px; height: 46px; padding: 0 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--muted); }
 .search-box input { width: 100%; border: 0; outline: 0; background: transparent; color: #fff; }
-.history-filter-options + .overview-review-card { margin-top: 16px; }
-.history-filter-options > :first-child { min-width: 0; }
-/* TKSegmented задаёт отступы кнопок в style. */
-.history-filter-options [role="radio"], .debts-page [role="radio"] { min-width: 0; padding-inline: 4px !important; }
-.history-filter-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 14px; }
+.history-filter-sheet [role="radio"], .debts-page [role="radio"] { min-width: 0; padding-inline: 4px !important; }
 .history-active-filters { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 0 16px 2px; scrollbar-width: none; }
 .history-active-filters::-webkit-scrollbar { display: none; }
 .history-active-filters > * { flex: 0 0 auto; white-space: nowrap; }
 .history-filter-sheet { display: grid; gap: 24px; padding-bottom: 8px; }
-.history-filter-section { display: grid; gap: 11px; }
-.history-filter-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.history-filter-section-heading strong { font-size: 15px; }
-.history-filter-section-heading span { color: var(--muted); font-size: 11px; text-align: right; }
 .history-category-options { display: flex; flex-wrap: wrap; gap: 8px; }
 .history-period-form, .history-editor-form { display: grid; gap: 14px; padding-bottom: 8px; }
 .history-period-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -318,6 +306,9 @@ button.category-disclosure-trigger { cursor: pointer; }
 .bottom-tabs .tab-icon { display: block; width: 20px; height: 20px; }
 .bottom-tabs button.active { background: var(--tk-accent-12); color: var(--tk-accent); }
 .add-fab { position: relative; z-index: 1; align-self: flex-end; flex: 0 0 auto; display: grid; width: 50px; height: 50px; margin: 4px max(16px, calc((100vw - var(--page-max)) / 2 + env(safe-area-inset-right))) 8px 0; place-items: center; border: 0; border-radius: 50%; background: var(--green); color: #0b0d12; box-shadow: 0 8px 24px rgba(0,0,0,.32); }
+.app-shell--history .add-fab { margin-top: -54px; }
+.history-page { padding-bottom: 65px; }
+[data-testid="history-create"], [data-tk-scrim]:has(+ [data-testid="history-create"]) { animation: none !important; transition: none !important; }
 .app-shell:has([aria-modal="true"]) .add-fab { opacity: 0; pointer-events: none; }
 .app-icon-button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--green); cursor: pointer; }
 .month-controls .app-icon-button { background: var(--tk-surface); color: inherit; }

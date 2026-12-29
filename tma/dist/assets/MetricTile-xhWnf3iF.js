@@ -1,1 +1,0 @@
-import{tt as e}from"./index-DOzLQXmz.js";var t=e();function n({label:e,value:n,className:r=``,note:i}){return(0,t.jsxs)(`div`,{className:`metric-tile ${r}`.trim(),children:[(0,t.jsx)(`span`,{className:`metric-label`,children:e}),(0,t.jsx)(`strong`,{className:`metric-value`,children:n}),i&&(0,t.jsx)(`span`,{className:`metric-note`,children:i})]})}export{n as t};

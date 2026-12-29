@@ -18,6 +18,9 @@ PAGE_SIZE = 40
 async def operations_payload(
     *,
     before: tuple | None = None,
+    breakdown: bool = False,
+    groups: tuple[str, ...] = (),
+    flow: str | None = None,
     category: str | None = None,
     category_null: bool | None = None,
     type_: str | None = None,
@@ -35,20 +38,15 @@ async def operations_payload(
         if category_null is None:
             category_null = True
     query = (q or "").strip()[:100] or None
-    rows = await queries.list_operations(
-        before=before,
-        category=category,
-        category_null=category_null,
-        type_=type_,
-        query=query,
-        needs_review=needs_review,
-        op_date=op_date,
-        date_from=date_from,
-        date_to=date_to,
-        deleted=deleted,
-        start_ts=start_ts,
-        limit=PAGE_SIZE + 1,
+    filters = dict(
+        category=category, category_null=category_null, type_=type_, query=query,
+        needs_review=needs_review, op_date=op_date, date_from=date_from,
+        date_to=date_to, deleted=deleted, start_ts=start_ts,
     )
+    if groups:
+        filters["groups"] = groups
+    list_filters = {**filters, "flow": flow} if flow else filters
+    rows = await queries.list_operations(before=before, limit=PAGE_SIZE + 1, **list_filters)
     has_more = len(rows) > PAGE_SIZE
     rows = rows[:PAGE_SIZE]
     ids = [row["id"] for row in rows]
@@ -59,19 +57,8 @@ async def operations_payload(
         row.update(debt_annotations.get(row["id"], {}))
     next_cursor = schemas.encode_cursor(rows[-1]["op_date"], rows[-1]["id"]) \
         if has_more and rows else None
-    totals = await queries.operations_totals(
-        category=category,
-        category_null=category_null,
-        type_=type_,
-        query=query,
-        needs_review=needs_review,
-        op_date=op_date,
-        date_from=date_from,
-        date_to=date_to,
-        deleted=deleted,
-        start_ts=start_ts,
-    )
-    return {
+    totals = await queries.operations_totals(**list_filters)
+    payload = {
         "items": [schemas.operation_json(row) for row in rows],
         "next_cursor": next_cursor,
         "totals": {
@@ -81,6 +68,9 @@ async def operations_payload(
             "transfer": schemas.money_string(totals["transfer"]),
         },
     }
+    if breakdown and before is None:
+        payload["breakdown"] = await queries.history_breakdown(**filters)
+    return payload
 
 
 async def annotated_operation_json(operation: dict) -> dict:
@@ -97,6 +87,15 @@ async def operations(request: web.Request) -> web.Response:
     try:
         before = schemas.decode_cursor(request.query["before"]) \
             if request.query.get("before") else None
+        flow = request.query.get("flow") or None
+        if flow not in (None, "expense", "income"):
+            raise schemas.ValidationError("неизвестное направление")
+        groups = tuple(request.query.getall("group", []))
+        if len(groups) > 200 or any(
+            key not in ("none", "transfer") and not key.startswith(("доход:", "расход:"))
+            for key in groups
+        ):
+            raise schemas.ValidationError("некорректный фильтр категорий")
         type_ = request.query.get("type") or None
         if type_ is not None and type_ not in OPERATION_TYPES:
             raise schemas.ValidationError("неизвестный тип операции")
@@ -117,6 +116,9 @@ async def operations(request: web.Request) -> web.Response:
 
     return web.json_response(await operations_payload(
         before=before,
+        groups=groups,
+        flow=flow,
+        breakdown=request.query.get("breakdown") == "1",
         category=request.query.get("category") or None,
         category_null=category_null,
         type_=type_,

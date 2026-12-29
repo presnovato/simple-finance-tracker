@@ -21,3 +21,14 @@ describe('historyCategoryChips', () => {
     ])
   })
 })
+
+it('counts external transfers in the daily balance but skips internal moves and adjustments', () => {
+  const transfer = { type: 'перевод', amount: '10.50' } as const
+  expect(calculateDayTotals([
+    { ...transfer, transfer_direction: 'in' },
+    { ...transfer, transfer_direction: 'out' },
+    { ...transfer, transfer_direction: 'self' },
+    { ...transfer, transfer_direction: 'in', balance_adjustment: true },
+    { ...transfer, transfer_direction: null },
+  ])).toMatchObject({ income: 10.5, expense: 21 })
+})

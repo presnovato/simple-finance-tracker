@@ -103,7 +103,17 @@ export interface CashAdjustment extends CashBalance {
   operation_id: number | null
 }
 
+export type HistoryFlow = 'income' | 'expense'
+
+export interface HistorySlice {
+  type: OperationType
+  flow: HistoryFlow
+  category: string | null
+  cents: number
+}
+
 export interface OperationPage {
+  breakdown?: HistorySlice[]
   items: Operation[]
   next_cursor: string | null
   totals?: OperationTotals

@@ -128,11 +128,45 @@ async def get_operation(
     return _row(row) if row else None
 
 
+# В истории движение денег учитывается при погашении карты, а не при покупке.
+_HISTORY_FLOW = """
+    CASE
+      WHEN source = 'balance_adjustment' THEN NULL
+      WHEN type = 'перевод' THEN CASE coalesce(transfer_direction, 'out')
+        WHEN 'in' THEN 'income' WHEN 'out' THEN 'expense' END
+      WHEN type = 'доход' THEN 'income'
+      WHEN type = 'расход' AND NOT EXISTS (
+        SELECT 1 FROM card_movements m
+        WHERE m.operation_id = operations.id AND m.effect = 'purchase'
+      ) THEN 'expense'
+    END
+"""
+
+
+async def history_breakdown(**filters) -> list[dict]:
+    conditions, args = _operation_filter_parts(**filters)
+    rows = await get_pool().fetch(
+        f"""
+        SELECT {_HISTORY_FLOW} AS flow, type,
+               CASE WHEN type != 'перевод' THEN category END AS category, sum(amount) AS cents
+        FROM operations
+        WHERE {' AND '.join(conditions)}
+        GROUP BY 1, 2, 3
+        HAVING flow IS NOT NULL
+        ORDER BY cents DESC, category
+        """,
+        *args,
+    )
+    return [dict(row) for row in rows]
+
+
 async def list_operations(
     *,
     before: tuple[date, int] | None = None,
     category: str | None = None,
     category_null: bool | None = None,
+    groups: tuple[str, ...] = (),
+    flow: str | None = None,
     type_: str | None = None,
     query: str | None = None,
     needs_review: bool | None = None,
@@ -147,6 +181,8 @@ async def list_operations(
         before=before,
         category=category,
         category_null=category_null,
+        groups=groups,
+        flow=flow,
         type_=type_,
         query=query,
         needs_review=needs_review,
@@ -176,6 +212,8 @@ def _operation_filter_parts(
     before: tuple[date, int] | None = None,
     category: str | None = None,
     category_null: bool | None = None,
+    groups: tuple[str, ...] = (),
+    flow: str | None = None,
     type_: str | None = None,
     query: str | None = None,
     needs_review: bool | None = None,
@@ -207,6 +245,14 @@ def _operation_filter_parts(
         conditions.append(f"category = {bind(category)}")
     elif category_null:
         conditions.append("category IS NULL")
+    if groups:
+        params = ", ".join(bind(group) for group in groups)
+        conditions.append(f"""(CASE
+            WHEN type = 'перевод' THEN 'transfer'
+            WHEN category IS NULL THEN 'none'
+            ELSE type || ':' || category END) IN ({params})""")
+    if flow:
+        conditions.append(f"({_HISTORY_FLOW}) = {bind(flow)}")
     if type_:
         conditions.append(f"type = {bind(type_)}")
     if query:
@@ -233,6 +279,8 @@ async def operations_totals(
     *,
     category: str | None = None,
     category_null: bool | None = None,
+    groups: tuple[str, ...] = (),
+    flow: str | None = None,
     type_: str | None = None,
     query: str | None = None,
     needs_review: bool | None = None,
@@ -245,6 +293,8 @@ async def operations_totals(
     conditions, args = _operation_filter_parts(
         category=category,
         category_null=category_null,
+        groups=groups,
+        flow=flow,
         type_=type_,
         query=query,
         needs_review=needs_review,

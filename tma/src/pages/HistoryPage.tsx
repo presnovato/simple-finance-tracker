@@ -5,7 +5,6 @@ import {
   TKChip,
   TKNoticeBar,
   TKSearch,
-  TKSegmented,
   TKSheet,
 } from 'tg-mini-app-uikit'
 
@@ -17,11 +16,17 @@ import { haptic } from '../telegram'
 import type {
   Categories,
   HistoryPreset,
+  HistoryFlow,
+  HistorySlice,
   Operation,
   OperationPage,
   OperationType,
 } from '../types'
-import { HistoryFilterSheets } from './history/HistoryFilterSheets'
+import { HistoryFilters, HistoryPeriod, monthEnd, shortMonth } from './history/HistoryFilterSheets'
+import { HistoryCategories, HistoryIcon } from './history/HistoryCategories'
+import { HistoryTotals } from './history/HistoryTotals'
+import { AppIcon } from '../components/AppIcon'
+import './history/history.css'
 import { HistoryGroups } from './history/HistoryGroups'
 import { claimHistoryCreateRequest } from './history/historyCreateRequest'
 import { historyCategoryChips } from './history/historyHelpers'
@@ -38,13 +43,6 @@ interface Props {
   onReturnToOverview?: () => void
 }
 
-const TYPE_OPTIONS = [
-  { value: '', label: 'Все' },
-  { value: 'расход', label: 'Расход' },
-  { value: 'доход', label: 'Доход' },
-  { value: 'перевод', label: 'Перевод' },
-]
-
 export function HistoryPage({
   preset,
   presetVersion,
@@ -56,14 +54,16 @@ export function HistoryPage({
 }: Props) {
   const [items, setItems] = useState<Operation[]>([])
   const [categories, setCategories] = useState<Categories>({ expense: [], income: [], archived_expense: [] })
-  const [category, setCategory] = useState('')
-  const [categoryNull, setCategoryNull] = useState(false)
+  const [groups, setGroups] = useState<string[]>([])
+  const [categoryOpen, setCategoryOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [flow, setFlow] = useState<HistoryFlow | null>(null)
+  const [breakdown, setBreakdown] = useState<HistorySlice[]>()
+  const [useAnchor, setUseAnchor] = useState(false)
   const [type, setType] = useState<OperationType | ''>('')
   const [date, setDate] = useState('')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
-  const [periodDraft, setPeriodDraft] = useState({ from: '', to: '' })
-  const [periodError, setPeriodError] = useState('')
   const [filterSheetOpen, setFilterSheetOpen] = useState(false)
   const [periodSheetOpen, setPeriodSheetOpen] = useState(false)
   const [needsReview, setNeedsReview] = useState(false)
@@ -107,48 +107,53 @@ export function HistoryPage({
   }, [refreshVersion])
 
   useEffect(() => {
-    const presetCategory = preset.category || ''
-    if (preset.category_null || presetCategory === 'Без категории') {
-      setCategory('')
-      setCategoryNull(true)
-    } else {
-      setCategory(presetCategory)
-      setCategoryNull(false)
-    }
-    setType(preset.type || '')
+    const uncategorized = preset.category_null || preset.category === 'Без категории'
+    const category = preset.category
+    setGroups(uncategorized ? ['none'] : category
+      ? (preset.type ? [preset.type] : ['расход', 'доход']).map(kind => kind + ':' + category)
+      : [])
+    setType(category && !uncategorized ? '' : preset.type || '')
+    setFlow(null)
+    setUseAnchor(Boolean(preset.since_anchor && (preset.date || preset.date_from)))
     setDate(preset.date || '')
     setDateFrom(preset.date_from || '')
     setDateTo(preset.date_to || '')
     setNeedsReview(Boolean(preset.needs_review))
-  }, [presetVersion, preset.category, preset.category_null, preset.date, preset.date_from, preset.date_to, preset.needs_review, preset.type])
+  }, [presetVersion, preset.since_anchor, preset.category, preset.category_null, preset.date, preset.date_from, preset.date_to, preset.needs_review, preset.type])
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300)
     return () => window.clearTimeout(timer)
   }, [searchInput])
 
-  const filterQuery = useMemo(() => ({
-    category: category || undefined,
-    category_null: categoryNull ? true : undefined,
-    type: type || undefined,
-    date: date || undefined,
-    since_anchor: preset.since_anchor && (date || dateFrom) === (preset.date || preset.date_from) || undefined,
-    date_from: dateFrom || undefined,
-    date_to: dateTo || undefined,
-    q: search || undefined,
-    needs_review: needsReview ? true : undefined,
-    deleted: showDeleted ? true : undefined,
-  }), [preset.since_anchor, preset.date, preset.date_from, category, categoryNull, type, date, dateFrom, dateTo, search, needsReview, showDeleted])
+  const filterQuery = useMemo(() => {
+    const params = new URLSearchParams(queryString({
+      type: type || undefined,
+      flow: flow || undefined,
+      date: date || undefined,
+      since_anchor: useAnchor || undefined,
+      date_from: dateFrom || undefined,
+      date_to: dateTo || undefined,
+      q: search || undefined,
+      needs_review: needsReview || undefined,
+      deleted: showDeleted || undefined,
+    }))
+    groups.forEach(group => params.append('group', group))
+    return params.toString()
+  }, [useAnchor, groups, type, flow, date, dateFrom, dateTo, search, needsReview, showDeleted])
 
   useEffect(() => {
     const version = ++requestVersion.current
+    sentinel.current?.closest('.app-content')?.scrollTo(0, 0)
     setItems([])
+    setBreakdown(undefined)
     setCursor(null)
     setLoading(true)
     setError('')
-    api<OperationPage>(`/api/operations${queryString(filterQuery)}`)
+    api<OperationPage>(`/api/operations?breakdown=1&${filterQuery}`)
       .then((page) => {
         if (version !== requestVersion.current) return
+        setBreakdown(page.breakdown)
         setItems(page.items)
         setCursor(page.next_cursor)
       })
@@ -162,7 +167,7 @@ export function HistoryPage({
     setLoading(true)
     try {
       const page = await api<OperationPage>(
-        `/api/operations${queryString({ ...filterQuery, before: cursor })}`,
+        `/api/operations?before=${encodeURIComponent(cursor)}&${filterQuery}`,
       )
       if (version !== requestVersion.current) return
       setItems((current) => {
@@ -233,8 +238,10 @@ export function HistoryPage({
   }
 
   const clearFilters = () => {
-    setCategory('')
-    setCategoryNull(false)
+    setGroups([])
+    setUseAnchor(false)
+    setFlow(null)
+    setSearchOpen(false)
     setType('')
     setDate('')
     setDateFrom('')
@@ -246,58 +253,23 @@ export function HistoryPage({
   }
 
   const openReviewQueue = () => {
-    setCategory('')
-    setCategoryNull(false)
-    setType('')
-    setDate('')
-    setDateFrom('')
-    setDateTo('')
-    setShowDeleted(false)
-    setSearchInput('')
-    setSearch('')
+    clearFilters()
     setNeedsReview(true)
   }
-  const hasFilters = Boolean(
-    category || categoryNull || type || date || dateFrom || dateTo || needsReview || showDeleted || searchInput,
-  )
-
-  const openPeriodSheet = () => {
-    setPeriodDraft({ from: dateFrom, to: dateTo })
-    setPeriodError('')
-    setPeriodSheetOpen(true)
-  }
-
-  const applyPeriod = () => {
-    if (periodDraft.from && periodDraft.to && periodDraft.from > periodDraft.to) {
-      setPeriodError('Начало периода не может быть позже конца.')
-      return
-    }
-    setDate('')
-    setDateFrom(periodDraft.from)
-    setDateTo(periodDraft.to)
-    setPeriodSheetOpen(false)
-  }
-
-  const clearPeriod = () => {
-    setPeriodDraft({ from: '', to: '' })
-    setDateFrom('')
-    setDateTo('')
-  }
-
-  const categoryChips = historyCategoryChips(categories)
-  const selectedCategoryLabel = categoryChips.find(
-    (chip) => chip.value === category && chip.type === type,
-  )?.label ?? category
-  const periodLabel = dateFrom || dateTo
-    ? dateFrom && dateTo
-      ? `${formatDay(dateFrom)} — ${formatDay(dateTo)}`
-      : `${dateFrom ? 'С' : 'По'} ${formatDay(dateFrom || dateTo)}`
-    : ''
-  const activeFilterCount = Number(needsReview) + Number(showDeleted)
-    + Number(Boolean(dateFrom || dateTo))
-    + Number(Boolean(date))
-    + Number(Boolean(category))
-    + Number(categoryNull)
+  const hasFilters = Boolean(groups.length || type || flow || date || dateFrom || dateTo || needsReview || showDeleted || searchInput)
+  const month = dateFrom.slice(0, 7)
+  const periodLabel = date ? formatDay(date)
+    : month && dateFrom === month + '-01' && dateTo === monthEnd(month) && !useAnchor ? shortMonth(month)
+    : dateFrom && dateTo ? `${formatDay(dateFrom)} — ${formatDay(dateTo)}`
+    : dateFrom ? 'С ' + formatDay(dateFrom) : dateTo ? 'По ' + formatDay(dateTo) : 'Всё время'
+  const options = [
+    ...historyCategoryChips(categories).map(chip => ({ ...chip, key: chip.type + ':' + chip.value })),
+    { key: 'transfer', label: 'Переводы', value: 'Переводы' },
+    { key: 'none', label: 'Без категории', value: '' },
+  ]
+  const groupLabel = groups.length === 1
+    ? options.find(option => option.key === groups[0])?.label ?? groups[0].split(':').slice(1).join(':')
+    : groups.length ? `Выбрано: ${groups.length}` : 'Категории'
 
   return (
     <div className="page history-page">
@@ -316,72 +288,36 @@ export function HistoryPage({
               К бюджету недели
             </TKButton>
           )}
-          {hasFilters && (
-            <TKButton size="sm" variant="plain" onClick={clearFilters}>Сбросить</TKButton>
-          )}
         </div>
       </header>
 
       <div className="history-toolbar">
-        <TKSearch
-          value={searchInput}
-          onChange={setSearchInput}
-          placeholder="Комментарий"
-          showCancelAction={false}
-        />
-        <TKButton size="sm" variant="tonal" onClick={() => setFilterSheetOpen(true)}>
-          {activeFilterCount ? `Фильтры · ${activeFilterCount}` : 'Фильтры'}
-        </TKButton>
+        <button className="history-pick" aria-label={`Период: ${periodLabel}`} aria-pressed={Boolean(date || dateFrom || dateTo)}
+          onClick={() => setPeriodSheetOpen(true)}>
+          <span>{periodLabel}</span><AppIcon name="chevronDown" size={16} />
+        </button>
+        <button className="history-pick" aria-label={`Категории: ${groupLabel}`} aria-pressed={!!groups.length}
+          onClick={() => setCategoryOpen(true)}>
+          <span>{groupLabel}</span><AppIcon name="chevronDown" size={16} />
+        </button>
+        <button aria-label="Поиск по комментарию" aria-expanded={searchOpen}
+          onClick={() => { setSearchOpen(!searchOpen); setSearchInput(''); setSearch('') }}>
+          <HistoryIcon name="search-01" />
+        </button>
+        <button aria-label="Фильтры" aria-pressed={Boolean(type || needsReview || showDeleted)}
+          onClick={() => setFilterSheetOpen(true)}><HistoryIcon name="filter-horizontal" /></button>
+        {searchOpen && <TKSearch value={searchInput} onChange={setSearchInput} placeholder="Комментарий" showCancelAction={false} />}
       </div>
-
-      <div className="history-filter-options">
-        <TKSegmented
-          full
-          ariaLabel="Тип операции"
-          options={TYPE_OPTIONS}
-          value={type}
-          onChange={(value) => setType(value as OperationType | '')}
-        />
-        {activeFilterCount > 0 && (
-          <div className="history-active-filters">
-            {showDeleted && (
-              <TKChip selected removable onClick={() => setShowDeleted(false)} onRemove={() => setShowDeleted(false)}>
-                Удалённые
-              </TKChip>
-            )}
-            {needsReview && (
-              <TKChip
-                selected
-                removable
-                onClick={() => setNeedsReview(false)}
-                onRemove={() => setNeedsReview(false)}
-              >
-                На проверке
-              </TKChip>
-            )}
-            {periodLabel && (
-              <TKChip selected removable onClick={openPeriodSheet} onRemove={clearPeriod}>
-                {periodLabel}
-              </TKChip>
-            )}
-            {date && (
-              <TKChip selected removable onClick={() => setDate('')} onRemove={() => setDate('')}>
-                День · {formatDay(date)}
-              </TKChip>
-            )}
-            {category && (
-              <TKChip selected removable onClick={() => setCategory('')} onRemove={() => setCategory('')}>
-                {selectedCategoryLabel}
-              </TKChip>
-            )}
-            {categoryNull && (
-              <TKChip selected removable onClick={() => setCategoryNull(false)} onRemove={() => setCategoryNull(false)}>
-                Без категории
-              </TKChip>
-            )}
-          </div>
-        )}
-      </div>
+      {(showDeleted || needsReview || type) && (
+        <div className="history-active-filters">
+          {showDeleted && <TKChip selected removable onClick={() => setShowDeleted(false)} onRemove={() => setShowDeleted(false)}>Удалённые</TKChip>}
+          {needsReview && <TKChip selected removable onClick={() => setNeedsReview(false)} onRemove={() => setNeedsReview(false)}>На проверке</TKChip>}
+          {type && <TKChip selected removable onClick={() => setType('')} onRemove={() => setType('')}>{type}</TKChip>}
+        </div>
+      )}
+      <HistoryTotals data={breakdown} flow={flow} onFlow={setFlow} onCategory={row => {
+        setGroups([row.type === 'перевод' ? 'transfer' : row.category ? row.type + ':' + row.category : 'none'])
+      }} />
 
       <ReviewQueueCard count={reviewCount} onOpen={openReviewQueue} />
 
@@ -410,42 +346,28 @@ export function HistoryPage({
         />
       )}
 
-      <HistoryFilterSheets
-        filterOpen={filterSheetOpen}
-        showDeleted={showDeleted}
-        onToggleDeleted={() => setShowDeleted((value) => !value)}
-        periodOpen={periodSheetOpen}
-        category={category}
-        categoryNull={categoryNull}
-        type={type}
-        date={date}
-        needsReview={needsReview}
-        categoryChips={categoryChips}
-        periodLabel={periodLabel}
-        periodDraft={periodDraft}
-        periodError={periodError}
-        activeFilterCount={activeFilterCount}
-        onCloseFilter={() => setFilterSheetOpen(false)}
-        onClosePeriod={() => setPeriodSheetOpen(false)}
-        onCategory={(value, categoryType) => {
-          setCategory(value)
-          if (value) {
-            setCategoryNull(false)
-            setType(categoryType)
-          }
-        }}
-        onToggleCategoryNull={() => {
-          setCategory('')
-          setCategoryNull((value) => !value)
-        }}
-        onDate={setDate}
-        onToggleNeedsReview={() => setNeedsReview((value) => !value)}
-        onOpenPeriod={openPeriodSheet}
-        onPeriodDraft={setPeriodDraft}
-        onApplyPeriod={applyPeriod}
-        onClearPeriod={clearPeriod}
-        onClearFilters={clearFilters}
-      />
+      {categoryOpen && <HistoryCategories options={options} selected={groups}
+        onClose={() => setCategoryOpen(false)}
+        onApply={keys => {
+          setGroups(keys)
+          setCategoryOpen(false)
+          setType('')
+          setFlow(null)
+        }} />}
+      {periodSheetOpen && <HistoryPeriod from={date || dateFrom} to={date || dateTo}
+        onClose={() => setPeriodSheetOpen(false)}
+        onApply={(from, to) => {
+          setDate('')
+          setUseAnchor(false)
+          setDateFrom(from)
+          setDateTo(to)
+          setPeriodSheetOpen(false)
+        }} />}
+      <HistoryFilters open={filterSheetOpen} onClose={() => setFilterSheetOpen(false)}
+        type={type} setType={value => { setType(value); setFlow(null) }}
+        needsReview={needsReview} onToggleReview={() => setNeedsReview(!needsReview)}
+        deleted={showDeleted} onToggleDeleted={() => setShowDeleted(!showDeleted)}
+        onClear={clearFilters} />
 
       <TKSheet
         open={Boolean(editing)}
@@ -499,7 +421,7 @@ export function HistoryPage({
         </div></Toast>
       )}
 
-      <TKSheet open={Boolean(creating)} onClose={() => setCreating(null)} title="Новая операция">
+      <TKSheet testId="history-create" open={Boolean(creating)} onClose={() => setCreating(null)} title="Новая операция">
         {creating && <OperationEditor
           draft={creating}
           onCapture={() => {
