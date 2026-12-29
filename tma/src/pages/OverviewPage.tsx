@@ -237,9 +237,6 @@ export function OverviewPage({
               className={`balance-tile${Number(summary.balance) < 0 ? ' metric-expense' : ''}`}
               label="Баланс периода"
               value={formatMoney(summary.balance)}
-              note={Number(summary.transfer_in) || Number(summary.transfer_out)
-                ? 'доходы − расходы ± переводы'
-                : 'доходы − расходы'}
             />
             <LiquidityMetricTile
               balance={cashBalance}

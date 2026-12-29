@@ -109,7 +109,6 @@ export function HistoryGroups({
       {!loading && !items.length && (
         <TKEmptyState
           title={hasFilters ? 'Ничего не найдено' : 'История пока пуста'}
-          text={hasFilters ? 'Измени или сбрось фильтры.' : 'Нажми «+ Операция» или отправь боту «такси 450».'}
         />
       )}
 

@@ -355,7 +355,6 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
                   <div className="debt-empty">
                     <TKEmptyState
                       title={creditScope === 'archived' ? 'Архив кредитов пуст' : creditScope === 'closed' ? 'Закрытых кредитов нет' : 'Кредитов пока нет'}
-                      text={creditScope === 'active' ? 'Добавь банковский кредит или рассрочку — платежи затем можно записывать сообщением боту.' : 'Здесь появятся записи после изменения их статуса.'}
                     />
                   </div>
                 )}
@@ -433,7 +432,6 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
             ) : (
               <TKEmptyState
                 title={personalScope === 'archived' ? 'Архив личных долгов пуст' : personalScope === 'closed' ? 'Закрытых личных долгов нет' : direction === 'owed_to_me' ? 'Никто не должен' : 'Ты никому не должен'}
-                text={personalScope === 'open' ? 'Добавь личный долг кнопкой выше или текстом через бота.' : 'Здесь появятся записи после изменения их статуса.'}
               />
             )}
           </section>

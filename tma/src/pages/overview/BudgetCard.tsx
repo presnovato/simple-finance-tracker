@@ -162,28 +162,18 @@ export function BudgetCard({
               {(() => {
                 const day = budget.daily.find((item) => item.date === activeDate) ?? budget.daily[0]
                 if (!day) return null
-                const difference = Number(day.difference)
                 return (
-                  <div className="budget-daily-detail" aria-live="polite">
-                    <div className="budget-daily-detail-heading">
-                      <strong>{formatDay(day.date)}</strong>
-                      <span className={difference > 0 ? 'budget-daily-over' : difference < 0 ? 'budget-daily-under' : ''}>
-                        {difference > 0 ? '+' : difference < 0 ? '−' : ''}{formatMoney(String(Math.abs(difference)))} {difference > 0 ? 'выше плана' : difference < 0 ? 'ниже плана' : 'по плану'}
-                      </span>
-                    </div>
-                    <div className="budget-daily-values"><span>Факт {formatMoney(day.spent)}</span><span>План {formatMoney(day.plan)}</span></div>
-                    <div className="budget-daily-categories">
-                      {day.categories.length ? day.categories.map((item) => (
-                        <button
-                          type="button"
-                          key={item.category ?? 'uncategorized'}
-                          onClick={() => onOpenHistory(budgetCategoryHistoryPreset(day.date, item.category))}
-                        >
-                          <span>{item.category || 'Без категории'}</span>
-                          <strong>{formatMoney(item.spent)}</strong>
-                        </button>
-                      )) : <span>Расходов выбранных категорий нет</span>}
-                    </div>
+                  <div className="budget-daily-categories" aria-live="polite">
+                    {day.categories.length ? day.categories.map((item) => (
+                      <button
+                        type="button"
+                        key={item.category ?? 'uncategorized'}
+                        onClick={() => onOpenHistory(budgetCategoryHistoryPreset(day.date, item.category))}
+                      >
+                        <span>{item.category || 'Без категории'}</span>
+                        <strong>{formatMoney(item.spent)}</strong>
+                      </button>
+                    )) : <span>Нет расходов в выбранных категориях</span>}
                   </div>
                 )
               })()}
@@ -234,11 +224,6 @@ export function BudgetCard({
                 label={`Общий бюджет: ${overall.percent}%`}
                 size="sm"
               />
-              {outsideValue !== null && (
-                <div className="budget-value-row budget-subvalue">
-                  <span>Остаток и процент считаются по выбранным категориям</span>
-                </div>
-              )}
             </div>
           ) : (
             <div className="budget-category-only">

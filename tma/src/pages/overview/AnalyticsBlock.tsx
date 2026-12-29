@@ -186,9 +186,6 @@ export function AnalyticsBlock({
           {!loading && !error && cash && (
             <section className="analytics-section">
               {compareMonth && <h3>Деньги на руках</h3>}
-              <p className="analytics-hint">
-                Только счета и наличные; долги не входят. Разрывы — дни без снимка.
-              </p>
               {hasCash ? (
                 <div
                   className="analytics-chart"

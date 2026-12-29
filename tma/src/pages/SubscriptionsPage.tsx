@@ -296,7 +296,7 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
                 ))}
               </TKListGroup>
             ) : (
-              <TKEmptyState title="Платежей пока нет" text="Добавь регулярный расход, сумму и дату оплаты." />
+              <TKEmptyState title="Платежей пока нет" />
             )}
           </section>
 
@@ -338,7 +338,7 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
                   />
                 ))}
               </TKListGroup>
-            ) : <TKEmptyState title="Архив пуст" text="Отменённые платежи появятся здесь." />)}
+            ) : <TKEmptyState title="Архив пуст" />)}
           </details>
         </>
       )}

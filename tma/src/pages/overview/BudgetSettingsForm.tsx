@@ -97,9 +97,7 @@ export function BudgetSettingsForm({ onSaved }: { onSaved: () => void }) {
         inputMode="decimal"
         value={overallLimit}
         onChange={(value) => setOverallLimit(value.replace(',', '.'))}
-        hint="Обязателен для сохранения бюджета; определяет общий статус и уведомления."
       />
-      <p className="sheet-hint">Категории и их лимиты необязательны. Если категории не выбраны, общий бюджет считает все расходы за неделю.</p>
       <div className="budget-settings-list">
         {categories.map((category) => {
           const entry = entries[category]
@@ -122,7 +120,6 @@ export function BudgetSettingsForm({ onSaved }: { onSaved: () => void }) {
                       ...current,
                       [category]: { ...current[category], limit: value.replace(',', '.') },
                     }))}
-                    hint="Необязательно: оставь пустым, если для категории не нужен отдельный лимит."
                   />
                 )}
             </div>

@@ -115,13 +115,13 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
           <TKButton size="sm" variant={scenario === 'ordinary' ? 'filled' : 'surface'} onClick={() => setScenario('ordinary')}>Обычный расход</TKButton>
           <TKButton size="sm" variant={scenario === 'saving' ? 'filled' : 'surface'} onClick={() => setScenario('saving')}>Экономия 20%</TKButton>
         </div>
-        <p className="cash-forecast-hint">Дневная норма: {data.daily_norm ? formatMoney(Number(data.daily_norm) * (scenario === 'saving' ? 0.8 : 1)) : 'не задана в недельном бюджете'}. Обязательные платежи и поступления одинаковы в обоих сценариях.</p>
+        <p className="cash-forecast-hint">Дневная норма: {data.daily_norm ? formatMoney(Number(data.daily_norm) * (scenario === 'saving' ? 0.8 : 1)) : 'не задана в недельном бюджете'}</p>
         {(data.free_balance === null || data.daily_norm === null) && <p className="chart-empty">{data.free_balance === null ? 'Задай начальный остаток в блоке «Ликвидность», чтобы построить прогноз.' : 'Настрой недельный лимит, чтобы рассчитать дневную норму.'}</p>}
         <div className="cash-forecast-summary">
           <span>Свободно сейчас</span><strong>{data.free_balance === null ? '—' : formatMoney(data.free_balance)}</strong>
           <span>Заначка и брони</span><strong>{data.reserve === null ? '—' : formatMoney(data.reserve)}</strong>
         </div>
-        <p className="cash-forecast-hint">Синяя линия показывает свободные деньги. Пунктир — прогноз на конец дня. Фиолетовая линия — резерв.</p>
+        <p className="cash-forecast-hint">Синий — свободные деньги, пунктир — прогноз, фиолетовый — резерв.</p>
         {chart.length > 0 && <div className="cash-forecast-chart" role="img" aria-label="Свободный остаток и резерв: история и прогноз">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={chart} margin={{ top: 12, right: 10, left: 0, bottom: 0 }}>
@@ -141,7 +141,6 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
           <span>Минимум · {minimum ? formatFullDate(minimum.date) : (scenario === 'ordinary' ? 'обычный расход' : 'экономия 20%')}</span><strong>{minimum ? formatMoney(minimum.value) : '—'}</strong>
           <span>Через 90 дней</span><strong>{end ? formatMoney(end) : '—'}</strong>
         </div>
-        <p className="cash-forecast-hint">Баланс берётся из «Денег на руках» и не считается балансом карты. Пустые участки означают, что данных нет.</p>
         <section className="cash-forecast-form" aria-label="Настройка резерва">
           <h3>Заначка и брони</h3>
           {data.reserve === null ? <>

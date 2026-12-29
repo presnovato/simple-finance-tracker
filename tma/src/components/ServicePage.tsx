@@ -259,9 +259,6 @@ function ReminderSection() {
 
   return (
     <div className="service-form">
-      <p className="sheet-hint">
-        Вечерний пинг приходит раз в день в это время. Повторной рассылки нет.
-      </p>
       <TKInput
         label="Время напоминания"
         placeholder="21:30"
@@ -307,7 +304,7 @@ function ExportSection() {
   return (
     <div className="service-form">
       <p className="sheet-hint">
-        Файл придёт в чат с ботом. Выгрузку видит только владелец.
+        Файл придёт в чат с ботом.
       </p>
       <TKSegmented
         full
@@ -399,7 +396,7 @@ function BackupSection() {
   return (
     <div className="service-form">
       <p className="sheet-hint">
-        Копия отправляется в чат с ботом. Если за дату копии нет, бот пришлёт ближайшую или объяснит отсутствие.
+        Если копии за эту дату нет, бот пришлёт ближайшую.
       </p>
       {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
       {items.length > 0 && (
@@ -420,7 +417,7 @@ function BackupSection() {
         </div>
       )}
       {items.length === 0 && (
-        <p className="sheet-hint">Сохранённых копий пока нет. Можно создать свежую.</p>
+        <p className="sheet-hint">Сохранённых копий пока нет.</p>
       )}
       <DateField
         label="Копия за дату"

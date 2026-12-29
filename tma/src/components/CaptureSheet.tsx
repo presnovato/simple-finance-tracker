@@ -322,12 +322,6 @@ export function CaptureSheet({ open, onClose, onSaved, onManual }: Props) {
             {mode === 'text' ? 'Записать' : 'Разобрать файл'}
           </TKButton>
         )}
-        {!result && (
-          <p className="sheet-hint">
-            Повторная отправка после сбоя не создаст вторую запись.
-            {' '}Ручная форма — кнопка «+».
-          </p>
-        )}
       </div>
       )}
     </TKSheet>
