@@ -3,7 +3,7 @@ import { TKCell, TKEmptyState, TKListGroup, TKSpinner } from 'tg-mini-app-uikit'
 
 import { formatDay, formatMoney } from '../../format'
 import type { Operation } from '../../types'
-import { calculateDayTotals, compareOperations, formatDayNet } from './historyHelpers'
+import { calculateDayTotals, compareOperations, dayNetTone, formatDayNet } from './historyHelpers'
 import { finishHistorySwipe, type SwipeStart } from './historySwipe'
 
 const EXPENSE = '#ff7f8e'
@@ -47,7 +47,7 @@ export function HistoryGroups({
               title={(
                 <span className="history-day-title">
                   <strong>{formatDay(opDate)}</strong>
-                  <span className={`history-day-net ${dayNet > 0 ? 'positive' : dayNet < 0 ? 'negative' : ''}`}>
+                  <span className={`history-day-net ${dayNetTone(dayNet)}`}>
                     {formatDayNet(dayNet)}
                   </span>
                 </span>
