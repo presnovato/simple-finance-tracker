@@ -1,3 +1,4 @@
+import { trimEmptyStart } from '../../chart'
 import { DateField, formatFullDate } from '../../components/DateField'
 import { Toast } from '../../components/Toast'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -52,10 +53,10 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
 
   const chart = useMemo(() => {
     if (!data) return []
-    return [
+    return trimEmptyStart([
       ...data.history.map((point) => ({ date: point.date, forecast: null, free: point.free === null ? null : Number(point.free), reserve: point.reserve === null ? null : Number(point.reserve) })),
       ...data.points.map((point) => ({ date: point.date, free: null, forecast: point[scenario] === null ? null : Number(point[scenario]), reserve: data.reserve === null ? null : Number(data.reserve) })),
-    ]
+    ])
   }, [data, scenario])
 
   const save = async (action?: () => Promise<unknown>) => {
@@ -104,7 +105,7 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
   return (
     <TKCard className="cash-forecast-card">
       <div className="chart-heading">
-        <div><h2>Факт и прогноз денег</h2><p className="cash-forecast-hint">90 дней истории и 90 дней вперёд</p></div>
+        <div><h2>Факт и прогноз денег</h2><p className="cash-forecast-hint">До 90 дней истории и 90 дней вперёд</p></div>
       </div>
       {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
       {error && <TKButton size="sm" variant="surface" loading={busy} onClick={() => void save()}>Повторить загрузку</TKButton>}
@@ -125,9 +126,9 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={chart} margin={{ top: 12, right: 10, left: 0, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke="#242834" strokeDasharray="3 6" />
-              <XAxis dataKey="date" tickFormatter={formatPeriodAxisDay} tick={{ fill: '#777e90', fontSize: 11 }} axisLine={false} tickLine={false} minTickGap={28} />
+              <XAxis dataKey="date" interval="preserveStartEnd" tickFormatter={formatPeriodAxisDay} tick={{ fill: '#777e90', fontSize: 11 }} axisLine={false} tickLine={false} minTickGap={28} />
               <YAxis tick={{ fill: '#777e90', fontSize: 11 }} axisLine={false} tickLine={false} width={60} />
-              <Tooltip labelFormatter={(value) => formatFullDate(String(value))} formatter={(value, name) => [value == null ? 'Нет данных' : formatMoney(String(value)), name === 'free' ? 'Свободно · факт' : name === 'forecast' ? 'Свободно · прогноз' : 'Заначка и брони']} />
+              <Tooltip contentStyle={{ background: '#171a22', border: '1px solid #2d3240', borderRadius: 12 }} labelFormatter={(value) => formatFullDate(String(value))} formatter={(value, name) => [value == null ? 'Нет данных' : formatMoney(String(value)), name === 'free' ? 'Свободно · факт' : name === 'forecast' ? 'Свободно · прогноз' : 'Заначка и брони']} />
               <ReferenceLine x={data.today} stroke="#ffca6a" strokeDasharray="4 4" label={{ value: 'Сегодня', position: 'insideTopRight', fill: '#ffca6a', fontSize: 10 }} />
               {data.free_balance !== null && <ReferenceDot x={data.today} y={Number(data.free_balance)} ifOverflow="extendDomain" r={4} fill="#68b8ff" stroke="none" />}
               <Line type="linear" dataKey="forecast" stroke="#68b8ff" strokeDasharray="5 4" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />

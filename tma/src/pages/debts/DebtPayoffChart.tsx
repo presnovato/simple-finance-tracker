@@ -57,7 +57,7 @@ export function DebtPayoffChart({ summary, loading, error, today }: {
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={points} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
                 <CartesianGrid vertical={false} stroke="#242834" strokeDasharray="3 6" />
-                <XAxis dataKey="label" interval="preserveStartEnd" minTickGap={12} tick={{ fill: '#777e90', fontSize: 10 }} axisLine={false} tickLine={false} />
+                <XAxis dataKey="label" tickFormatter={(label: string) => label.slice(0, 5)} interval="preserveStartEnd" minTickGap={12} tick={{ fill: '#777e90', fontSize: 10 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: '#777e90', fontSize: 10 }} tickFormatter={formatChartAxis} axisLine={false} tickLine={false} width={70} />
                 <ReferenceLine x={current?.label} stroke="#f4b95f" strokeDasharray="4 4" label={{ value: 'Сегодня', fill: '#f4b95f', fontSize: 10, position: 'insideTopRight' }} />
                 <Tooltip

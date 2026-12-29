@@ -67,7 +67,7 @@ export function BudgetCard({
           {budget.is_current && budget.configured && (
             <TKIconButton
               size="md"
-              variant="surface"
+              variant="plain"
               icon="edit"
               label="Настроить бюджет"
               onClick={onConfigure}

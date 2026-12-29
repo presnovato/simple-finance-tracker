@@ -108,6 +108,8 @@ button { color: inherit; }
 .budget-category-list { display: grid; gap: 10px; margin-top: 12px; }
 .budget-category-row { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
 .budget-category-row .budget-value-row:first-child span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overview-page :is(.metric-action, .budget-heading-actions) button:focus-visible { outline: none; }
+:is(.metric-action, .budget-heading-actions) button:focus-visible svg { box-shadow: 0 3px var(--green); }
 .budget-heading-actions { display: flex; flex: none; gap: 2px; }
 /* The first point sits over the first day, after the arrow and half a day cell. */
 .budget-daily { --arrow: 32px; --inset: calc(var(--arrow) + (100% - 2 * var(--arrow)) / 14); }
@@ -169,6 +171,8 @@ button.category-disclosure-trigger { cursor: pointer; }
 .category-disclosure-summary svg { transition: transform .18s ease; }
 .category-breakdown-content { display: grid; gap: 16px; margin-top: 16px; }
 .category-pie { position: relative; height: 220px; overflow: hidden; border-radius: 16px; background: var(--tk-surface-2); }
+.category-pie .recharts-tooltip-wrapper { z-index: 1; max-width: 100%; inset: 50% auto auto 50% !important; transform: translate(-50%, -50%) !important; width: max-content; }
+.category-pie .recharts-default-tooltip { white-space: normal !important; overflow-wrap: anywhere; }
 .category-pie-center { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; pointer-events: none; }
 .category-pie-center strong { font-size: 21px; letter-spacing: -.04em; }
 .category-pie-center span { color: var(--tk-text-2); font-size: 11px; }

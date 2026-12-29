@@ -26,7 +26,7 @@ export function formatShortDay(value: string): string {
 
 export function formatPeriodAxisDay(value: string | number): string {
   const dateValue = String(value)
-  return formatFullDate(dateValue) || dateValue
+  return formatFullDate(dateValue).slice(0, 5) || dateValue
 }
 
 export function monthTitle(value: string): string {
