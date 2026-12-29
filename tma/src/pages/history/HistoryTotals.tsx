@@ -1,6 +1,7 @@
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import { TKProgress } from 'tg-mini-app-uikit'
 
+import { AppIcon } from '../../components/AppIcon'
 import { formatMoney, formatRubles } from '../../format'
 import type { HistoryFlow, HistorySlice } from '../../types'
 import { MetricTile } from '../overview/MetricTile'
@@ -59,6 +60,7 @@ export function HistoryTotals({ data, flow, onFlow, onCategory }: {
                   ))}
                 </Pie>
                 <Tooltip
+                  isAnimationActive={false}
                   contentStyle={{ background: '#171a22', border: '1px solid #2d3240', borderRadius: 12 }}
                   formatter={(value, name) => [formatMoney(Number(value) / 100), String(name)]}
                 />
@@ -66,7 +68,9 @@ export function HistoryTotals({ data, flow, onFlow, onCategory }: {
             </ResponsiveContainer>
           </div>
           <details className="history-legend" key={flow}>
-            <summary>По категориям · {chartCategories.length}</summary>
+            <summary aria-label={`По категориям · ${chartCategories.length}`}>
+              <AppIcon name="chevronDown" size={18} />
+            </summary>
             <div className="category-breakdown-list">
               {chartCategories.map(({ category, cents, row }, index) => {
                 const color = COLORS[index % COLORS.length]

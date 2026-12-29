@@ -98,8 +98,23 @@
 .history-check { margin-left: auto; width: 23px; height: 23px; border: 1px solid var(--tk-text-2); background: transparent; }
 [aria-checked=true] .history-check { color: #0b0d12; background: var(--green); border-color: var(--green); }
 
-.history-legend summary { color: var(--tk-text-2); cursor: pointer; font-size: 14px; padding-block: 4px; }
-.history-legend[open] summary { margin-bottom: 8px; }
+.history-page .category-breakdown-content { position: relative; gap: 0; }
+.history-legend summary {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--tk-accent-12);
+  color: var(--green);
+  cursor: pointer;
+}
+.history-legend summary::-webkit-details-marker { display: none; }
+.history-legend[open] summary svg { transform: rotate(180deg); }
+.history-legend[open] .category-breakdown-list { margin-top: 16px; }
 @media (max-width: 370px) {
   .history-toolbar { gap: 4px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) 36px 36px; }
   .history-pick[aria-pressed=true] svg { display: none; }

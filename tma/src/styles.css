@@ -308,7 +308,8 @@ button.category-disclosure-trigger { cursor: pointer; }
 .add-fab { position: relative; z-index: 1; align-self: flex-end; flex: 0 0 auto; display: grid; width: 50px; height: 50px; margin: 4px max(16px, calc((100vw - var(--page-max)) / 2 + env(safe-area-inset-right))) 8px 0; place-items: center; border: 0; border-radius: 50%; background: var(--green); color: #0b0d12; box-shadow: 0 8px 24px rgba(0,0,0,.32); }
 .app-shell--history .add-fab { margin-top: -54px; }
 .history-page { padding-bottom: 65px; }
-[data-testid="history-create"], [data-tk-scrim]:has(+ [data-testid="history-create"]) { animation: none !important; transition: none !important; }
+body:has(.app-shell--history) :is([role="dialog"], [data-tk-scrim], .sheet, .sheet-backdrop),
+.history-page :is(dialog, .card) { animation: none !important; transition: none !important; }
 .app-shell:has([aria-modal="true"]) .add-fab { opacity: 0; pointer-events: none; }
 .app-icon-button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--green); cursor: pointer; }
 .month-controls .app-icon-button { background: var(--tk-surface); color: inherit; }

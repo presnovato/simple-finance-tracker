@@ -11,7 +11,7 @@ import {
 import { api, queryString } from '../api'
 import { CaptureSheet } from '../components/CaptureSheet'
 import { PageError } from '../components/PageState'
-import { formatDay, formatMoney } from '../format'
+import { formatDay, formatMoney, todayMonth } from '../format'
 import { haptic } from '../telegram'
 import type {
   Categories,
@@ -44,7 +44,7 @@ interface Props {
 }
 
 export function HistoryPage({
-  preset,
+  preset: requestedPreset,
   presetVersion,
   createRequest,
   pendingCreate = false,
@@ -52,6 +52,11 @@ export function HistoryPage({
   onReturnToBudget,
   onReturnToOverview,
 }: Props) {
+  const preset = useMemo<HistoryPreset>(() => {
+    if (Object.keys(requestedPreset).length) return requestedPreset
+    const month = todayMonth()
+    return { date_from: month + '-01', date_to: monthEnd(month) }
+  }, [requestedPreset])
   const [items, setItems] = useState<Operation[]>([])
   const [categories, setCategories] = useState<Categories>({ expense: [], income: [], archived_expense: [] })
   const [groups, setGroups] = useState<string[]>([])
@@ -61,9 +66,9 @@ export function HistoryPage({
   const [breakdown, setBreakdown] = useState<HistorySlice[]>()
   const [useAnchor, setUseAnchor] = useState(false)
   const [type, setType] = useState<OperationType | ''>('')
-  const [date, setDate] = useState('')
-  const [dateFrom, setDateFrom] = useState('')
-  const [dateTo, setDateTo] = useState('')
+  const [date, setDate] = useState(preset.date || '')
+  const [dateFrom, setDateFrom] = useState(preset.date_from || '')
+  const [dateTo, setDateTo] = useState(preset.date_to || '')
   const [filterSheetOpen, setFilterSheetOpen] = useState(false)
   const [periodSheetOpen, setPeriodSheetOpen] = useState(false)
   const [needsReview, setNeedsReview] = useState(false)
