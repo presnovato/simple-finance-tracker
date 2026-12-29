@@ -26,7 +26,7 @@ export function ArchiveForm({ target, onSaved }: { target: DebtTarget; onSaved: 
   return (
     <div className="debt-form">
       <p className="sheet-hint">Запись будет скрыта из активного списка. История и восстановление останутся доступны в архиве.</p>
-      {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
+      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
       <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>Переместить в архив</TKButton>
     </div>
   )

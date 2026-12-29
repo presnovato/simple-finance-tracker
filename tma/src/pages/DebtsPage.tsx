@@ -284,11 +284,11 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
 
   return (
     <div className="page debts-page">
-      {actionError && <TKNoticeBar tone="red">Не удалось выполнить действие: {actionError}</TKNoticeBar>}
+      {actionError && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось выполнить действие: {actionError}</TKNoticeBar>}
       {(sectionErrors.credits || sectionErrors.summary || sectionErrors.personal) && (
         <TKNoticeBar
-          tone="orange"
-          action={<TKButton size="sm" variant="plain" onClick={refresh}>Повторить</TKButton>}
+          className="notification-toast" role="alert" aria-live="assertive"
+          tone="orange" action={<TKButton size="sm" variant="plain" onClick={refresh}>Повторить</TKButton>}
         >
           Часть данных не загрузилась
         </TKNoticeBar>
@@ -310,8 +310,8 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
             {creditScope === 'active' && activeTotalMismatch && (
               <TKNoticeBar tone="orange">Сумма активных записей не совпадает со сводкой. Проверь список кредитов; долги не изменены.</TKNoticeBar>
             )}
-            {sectionErrors.summary && <TKNoticeBar tone="red">Не удалось загрузить сводку: {sectionErrors.summary}</TKNoticeBar>}
-            {sectionErrors.credits && <TKNoticeBar tone="red">Не удалось загрузить часть кредитов: {sectionErrors.credits}</TKNoticeBar>}
+            {sectionErrors.summary && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить сводку: {sectionErrors.summary}</TKNoticeBar>}
+            {sectionErrors.credits && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить часть кредитов: {sectionErrors.credits}</TKNoticeBar>}
             {sectionLoading.credits ? (
               <div className="debt-inline-loading"><TKSpinner label="Загружаю кредиты" /></div>
             ) : (
@@ -373,7 +373,7 @@ export function DebtsPage({ focus, createRequest, createKind }: { focus?: Upcomi
                 <h2 id="personal-heading">Личные долги</h2>
               </div>
             </div>
-            {sectionErrors.personal && <TKNoticeBar tone="red">Не удалось загрузить часть личных долгов: {sectionErrors.personal}</TKNoticeBar>}
+            {sectionErrors.personal && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить часть личных долгов: {sectionErrors.personal}</TKNoticeBar>}
             {!sectionLoading.personal && (
               <div className="personal-debt-totals" aria-label="Итоги личных долгов">
                 <div>

@@ -116,7 +116,7 @@ export function PersonalDebtForm({
         {cashEffect === 'already_in_balance' && (
           <p className="sheet-hint">Запишет выдачу в историю без перевода: свои деньги не изменятся.</p>
         )}
-        {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
+        {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
         <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>{payLabel}</TKButton>
       </div>
     )
@@ -155,7 +155,7 @@ export function PersonalDebtForm({
           </p>
         </>
       )}
-      {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
+      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
       <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>{debt ? 'Сохранить изменения' : 'Добавить долг'}</TKButton>
     </div>
   )

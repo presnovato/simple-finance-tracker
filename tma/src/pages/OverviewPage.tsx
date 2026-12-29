@@ -208,7 +208,7 @@ export function OverviewPage({
         <div hidden={!periodReady} className="overview-period">
           {error && (
             <TKNoticeBar
-              tone="red"
+              className="notification-toast" role="alert" aria-live="assertive" tone="red"
               action={(
                 <TKButton size="sm" variant="plain" onClick={() => setSummaryRefresh((value) => value + 1)}>
                   Повторить
@@ -256,7 +256,7 @@ export function OverviewPage({
                   <PageLoading label="Загружаю бюджет" />
                 </div>
               )}
-              {budgetError && !budgetMatches && <TKNoticeBar tone="red">{budgetError}</TKNoticeBar>}
+              {budgetError && !budgetMatches && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{budgetError}</TKNoticeBar>}
               {budgetMatches && budget && (
                 <BudgetCard
                   budget={budget}
@@ -266,7 +266,7 @@ export function OverviewPage({
                 />
               )}
               {budgetError && budgetMatches && (
-                <TKNoticeBar tone="red">{budgetError}</TKNoticeBar>
+                <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{budgetError}</TKNoticeBar>
               )}
             </div>
 

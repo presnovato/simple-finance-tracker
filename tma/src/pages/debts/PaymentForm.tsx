@@ -140,7 +140,7 @@ export function PaymentForm({ target, onSaved }: { target: DebtTarget; onSaved: 
             : 'Запишет платёж в историю, но не создаст расход. Тело уменьшится только на указанную часть.'}
         </p>
       )}
-      {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
+      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
       <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>{saveLabel}</TKButton>
     </div>
   )

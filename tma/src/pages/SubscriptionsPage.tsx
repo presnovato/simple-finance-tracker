@@ -218,7 +218,7 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
     <div className="page subscriptions-page">
       <h1 className="visually-hidden">Платежи</h1>
 
-      {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
+      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
 
       {data && (
         <>
@@ -422,7 +422,7 @@ function SubscriptionForm({
       <TKNativeField type="date" label="Ближайшая дата оплаты" value={form.next_charge} onChange={(value) => setForm({ ...form, next_charge: value })} />
       <TKInput label="Категория" value={form.category} onChange={(value) => setForm({ ...form, category: value })} />
       <TKTextarea label="Комментарий" rows={2} value={form.comment} onChange={(value) => setForm({ ...form, comment: value })} />
-      {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
+      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
       <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>
         {subscription ? 'Сохранить' : 'Добавить платёж'}
       </TKButton>

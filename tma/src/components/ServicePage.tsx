@@ -202,7 +202,7 @@ function HelpSection() {
   if (error) {
     return (
       <div className="service-form">
-        <TKNoticeBar tone="red">{error}</TKNoticeBar>
+        <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>
         <TKButton full variant="tonal" onClick={load}>Повторить</TKButton>
       </div>
     )
@@ -267,8 +267,8 @@ function ReminderSection() {
         value={time}
         onChange={(value) => { setTime(value); setSaved('') }}
       />
-      {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
-      {saved && !error && <TKNoticeBar tone="green">⏰ Напоминание сохранено: {saved}</TKNoticeBar>}
+      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
+      {saved && !error && <TKNoticeBar className="notification-toast" role="status" aria-live="polite" tone="green">⏰ Напоминание сохранено: {saved}</TKNoticeBar>}
       <TKButton full variant="filled" loading={busy} onClick={() => void submit()}>
         Сохранить время
       </TKButton>
@@ -330,9 +330,9 @@ function ExportSection() {
           setResult(null)
         }}
       />
-      {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
+      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
       {result && (
-        <TKNoticeBar tone={sent ? 'green' : 'red'}>
+        <TKNoticeBar className="notification-toast" role={sent ? 'status' : 'alert'} aria-live={sent ? 'polite' : 'assertive'} tone={sent ? 'green' : 'red'}>
           {result.message || result.error || 'Не удалось отправить файл.'}
         </TKNoticeBar>
       )}
@@ -400,7 +400,7 @@ function BackupSection() {
       <p className="sheet-hint">
         Копия отправляется в чат с ботом. Если за дату копии нет, бот пришлёт ближайшую или объяснит отсутствие.
       </p>
-      {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
+      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
       {items.length > 0 && (
         <div className="backup-list">
           <h3>Сохранённые копии</h3>
@@ -433,7 +433,7 @@ function BackupSection() {
         }}
       />
       {result && (
-        <TKNoticeBar tone={sent ? 'green' : 'red'}>
+        <TKNoticeBar className="notification-toast" role={sent ? 'status' : 'alert'} aria-live={sent ? 'polite' : 'assertive'} tone={sent ? 'green' : 'red'}>
           {result.message || result.error || 'Не удалось получить копию.'}
         </TKNoticeBar>
       )}

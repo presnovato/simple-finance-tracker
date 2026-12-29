@@ -14,7 +14,7 @@ export function PageLoading({ label = 'Загружаю' }: { label?: string }) 
 export function PageError({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div className="page-state page-state--error">
-      <TKNoticeBar tone="red">{message}</TKNoticeBar>
+      <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{message}</TKNoticeBar>
       {onRetry && (
         <TKButton variant="tonal" onClick={onRetry}>Повторить</TKButton>
       )}

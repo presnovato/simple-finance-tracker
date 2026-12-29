@@ -74,7 +74,7 @@ export function UpcomingPaymentsCard({
       </button>
       {open && (
         <div className="upcoming-payments-list">
-          {error && <TKNoticeBar tone="red">Не удалось загрузить ближайшие платежи: {error}</TKNoticeBar>}
+          {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить ближайшие платежи: {error}</TKNoticeBar>}
           {!data && !error && <p role="status">Загружаю платежи…</p>}
           {includeContext && data && (
             <div className="debt-obligation-grid" aria-label="Сводка платежей">

@@ -29,7 +29,7 @@ export function HistoryContent({ target }: { target: DebtTarget }) {
   }, [target])
 
   if (loading) return <div className="debts-loader"><TKSpinner label="Загружаю историю" /></div>
-  if (error) return <TKNoticeBar tone="red">{error}</TKNoticeBar>
+  if (error) return <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>
   if (!items.length) {
     return (
       <TKEmptyState

@@ -389,7 +389,7 @@ export function HistoryPage({
       )}
       {error && items.length > 0 && (
         <TKNoticeBar
-          tone="red"
+          className="notification-toast" role="alert" aria-live="assertive" tone="red"
           action={<TKButton size="sm" variant="plain" onClick={refreshHistory}>Обновить</TKButton>}
         >
           {error}

@@ -139,7 +139,7 @@ export function AnalyticsBlock({
       {open && (
         <div className="analytics-content">
           {loading && <TKSpinner label="Считаю аналитику" />}
-          {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
+          {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
           {!loading && !error && compareMonth && comparison?.month === compareMonth && (
             <section className="analytics-section">
               <div className="analytics-section-heading">

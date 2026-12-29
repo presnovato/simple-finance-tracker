@@ -128,7 +128,7 @@ export function BudgetSettingsForm({ onSaved }: { onSaved: () => void }) {
           )
         })}
       </div>
-      {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
+      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
       <TKButton full variant="filled" loading={saving} disabled={!canSave} onClick={() => void submit()}>
         Сохранить бюджет
       </TKButton>

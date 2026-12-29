@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 
 import App from './App'
 import './styles.css'
+import './notifications.css'
 import 'tg-mini-app-uikit/style.css'
 import { initTelegram } from './telegram'
 
@@ -28,7 +29,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   render(): ReactNode {
     if (this.state.error) {
       return (
-        <div className="page-state error" role="alert">
+        <div className="page-state error notification-toast" role="alert" aria-live="assertive">
           <p>Не удалось открыть приложение.</p>
           <button className="text-button" onClick={() => window.location.reload()}>Перезагрузить</button>
         </div>

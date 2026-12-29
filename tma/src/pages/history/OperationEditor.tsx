@@ -161,7 +161,7 @@ export function OperationEditor({ draft, operation, categories, onSaved, onCaptu
           </span>
         </div>
       )}
-      {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
+      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
       {operation?.needs_review && onConfirm && (
         <TKButton full variant="tonal" onClick={onConfirm}>Подтвердить запись</TKButton>
       )}

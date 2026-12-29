@@ -1,0 +1,40 @@
+.notification-toast {
+  position: fixed !important;
+  z-index: 10000;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(88px + env(safe-area-inset-bottom));
+  left: max(16px, env(safe-area-inset-left));
+  width: min(520px, calc(100vw - 32px));
+  max-height: min(45vh, 360px);
+  overflow-y: auto;
+  margin: 0 auto !important;
+  pointer-events: auto;
+  box-shadow: 0 14px 35px rgba(0, 0, 0, .4);
+}
+
+.undo-toast {
+  position: fixed;
+  z-index: 40;
+  right: 18px;
+  bottom: calc(92px + env(safe-area-inset-bottom));
+  left: 18px;
+  display: grid;
+  gap: 6px;
+  max-width: 440px;
+  max-height: 35vh;
+  overflow-y: auto;
+  margin: auto;
+  padding: 13px 15px;
+  border: 1px solid #3a404f;
+  border-radius: 14px;
+  background: #222631;
+  box-shadow: 0 14px 35px rgba(0, 0, 0, .4);
+  font-size: 12px;
+}
+
+.undo-toast button {
+  border: 0;
+  background: transparent;
+  color: var(--green);
+  font-weight: 800;
+}

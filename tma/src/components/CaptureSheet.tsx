@@ -227,10 +227,10 @@ export function CaptureSheet({ open, onClose, onSaved, onManual }: Props) {
           </>
         )}
 
-        {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
+        {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
         {result && (
-          <div className="capture-result" role="status">
-            <TKNoticeBar tone={resultTone(result)}>
+          <div className="capture-result notification-toast" role={resultTone(result) === 'red' ? 'alert' : 'status'} aria-live={resultTone(result) === 'red' ? 'assertive' : 'polite'}>
+            <TKNoticeBar role={resultTone(result) === 'red' ? 'alert' : 'status'} aria-live={resultTone(result) === 'red' ? 'assertive' : 'polite'} tone={resultTone(result)}>
               {result.message || 'Готово.'}
             </TKNoticeBar>
             {result.details && result.details.length > 0 && (

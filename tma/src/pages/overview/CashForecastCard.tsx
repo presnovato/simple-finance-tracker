@@ -95,7 +95,7 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
       <div className="chart-heading">
         <div><h2>Факт и прогноз денег</h2><p className="cash-forecast-hint">90 дней истории и 90 дней вперёд</p></div>
       </div>
-      {error && <TKNoticeBar tone="red">{error}</TKNoticeBar>}
+      {error && <TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar>}
       {error && <TKButton size="sm" variant="surface" loading={busy} onClick={() => void save()}>Повторить загрузку</TKButton>}
       {!data && !error && <TKSpinner label="Загружаю прогноз" />}
       {data && <>
