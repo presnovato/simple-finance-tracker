@@ -20,6 +20,15 @@ it('keeps the payment calendar visible even when there are no active subscriptio
   expect(html).toContain('В этом месяце списаний больше нет')
 })
 
+it('keeps removed overview-style blocks off the Платежи page', () => {
+  expect(subscriptionsPage).not.toContain('UpcomingPaymentsCard')
+  expect(subscriptionsPage).not.toContain('Отменённые платежи')
+  expect(subscriptionsPage).not.toContain('subscription-archive')
+  expect(subscriptionsPage).not.toContain('subscription-metric')
+  expect(subscriptionsPage).not.toMatch(/label="В месяц"/)
+  expect(subscriptionsPage).not.toMatch(/label="В год"/)
+})
+
 it('hides category comparison in anchor mode and keeps it for calendar months', () => {
   expect(comparisonMonth('anchor', '2026-12')).toBeNull()
   expect(comparisonMonth('month', '2026-12')).toBe('2026-12')

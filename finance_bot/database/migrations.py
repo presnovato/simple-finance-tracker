@@ -599,6 +599,16 @@ async def _migrate_monthly_income(conn: aiosqlite.Connection) -> None:
     await conn.execute("CREATE UNIQUE INDEX idx_income_occurrence ON cash_forecast_income(series_id, expected_date)")
 
 
+async def _migrate_expected_expenses(conn: aiosqlite.Connection) -> None:
+    await _ensure_column(
+        conn,
+        "cash_forecast_income",
+        "kind",
+        "kind TEXT NOT NULL DEFAULT 'income' "
+        "CHECK (kind IN ('income', 'expected_expense'))",
+    )
+
+
 _MIGRATIONS = (
     (1, "legacy_columns", _migrate_legacy_columns),
     (2, "indexes_after_columns", _migrate_indexes),
@@ -620,6 +630,7 @@ _MIGRATIONS = (
     (18, "cash_forecast", _migrate_cash_forecast),
     (19, "monthly_income", _migrate_monthly_income),
     (20, "credit_card_limits", _migrate_credit_card_limits),
+    (21, "expected_expenses", _migrate_expected_expenses),
 )
 
 

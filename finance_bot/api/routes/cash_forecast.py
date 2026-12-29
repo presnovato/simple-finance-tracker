@@ -64,7 +64,7 @@ async def transfer_reserve(request: web.Request) -> web.Response:
     return web.json_response(result)
 
 
-async def add_expected_income(request: web.Request) -> web.Response:
+async def _add_expected(request: web.Request, kind: str) -> web.Response:
     try:
         data = await request.json()
         if not isinstance(data, dict) or set(data) - {"monthly"} != {"date", "amount", "title"}:
@@ -75,16 +75,25 @@ async def add_expected_income(request: web.Request) -> web.Response:
         expected_date = schemas.iso_date(data["date"])
         today = effective_today()
         if not today <= expected_date <= today + timedelta(days=90):
-            raise schemas.ValidationError("дата поступления должна быть в пределах 90 дней")
+            label = "поступления" if kind == "income" else "ожидаемого расхода"
+            raise schemas.ValidationError(
+                f"дата {label} должна быть в пределах 90 дней"
+            )
         title = data["title"].strip() if isinstance(data["title"], str) else ""
         if not title or len(title) > 120:
             raise schemas.ValidationError("название должно содержать от 1 до 120 символов")
         key = request.headers.get("Idempotency-Key", "").strip()
         if not key or len(key) > 200:
             return _error("нужен корректный Idempotency-Key")
-        result = await cash_forecast.add_expected_income(
-            schemas.money(data["amount"]), expected_date, title, key, monthly=monthly
-        )
+        amount = schemas.money(data["amount"])
+        if kind == "income":
+            result = await cash_forecast.add_expected_income(
+                amount, expected_date, title, key, monthly=monthly
+            )
+        else:
+            result = await cash_forecast.add_expected_expense(
+                amount, expected_date, title, key, monthly=monthly
+            )
     except schemas.ValidationError as exc:
         return _error(str(exc))
     except ValueError as exc:
@@ -92,6 +101,14 @@ async def add_expected_income(request: web.Request) -> web.Response:
     except (web.HTTPBadRequest, TypeError, AttributeError):
         return _error("некорректный JSON")
     return web.json_response(result, status=201)
+
+
+async def add_expected_income(request: web.Request) -> web.Response:
+    return await _add_expected(request, "income")
+
+
+async def add_expected_expense(request: web.Request) -> web.Response:
+    return await _add_expected(request, "expected_expense")
 
 
 async def link_expected_income(request: web.Request) -> web.Response:
@@ -118,4 +135,5 @@ def register(app: web.Application) -> None:
     app.router.add_put("/api/cash-forecast/reserve", save_reserve)
     app.router.add_post("/api/cash-forecast/reserve/transfers", transfer_reserve)
     app.router.add_post("/api/cash-forecast/incomes", add_expected_income)
+    app.router.add_post("/api/cash-forecast/expenses", add_expected_expense)
     app.router.add_post("/api/cash-forecast/incomes/{income_id}/link", link_expected_income)

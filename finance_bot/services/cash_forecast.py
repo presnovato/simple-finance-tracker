@@ -24,7 +24,8 @@ async def get_forecast(today: date) -> dict:
         horizon = today + timedelta(days=90)
         series = await pool.fetch(
             """
-            SELECT p.id, p.expected_date, p.amount, p.title, MAX(c.expected_date) AS last_date
+            SELECT p.id, p.expected_date, p.amount, p.title, p.kind,
+                   MAX(c.expected_date) AS last_date
             FROM cash_forecast_income p
             LEFT JOIN cash_forecast_income c ON c.series_id = p.id
             WHERE p.monthly = 1 AND p.series_id IS NULL
@@ -36,9 +37,11 @@ async def get_forecast(today: date) -> dict:
             last = date.fromisoformat(plan["last_date"]) if plan["last_date"] else anchor
             while (last := next_charge_after(last, "monthly", anchor.day)) <= horizon:
                 await pool.execute(
-                    "INSERT INTO cash_forecast_income (expected_date, amount, title, monthly, series_id) "
-                    "VALUES (?, ?, ?, 1, ?) ON CONFLICT(series_id, expected_date) DO NOTHING",
-                    last.isoformat(), plan["amount"], plan["title"], plan["id"],
+                    "INSERT INTO cash_forecast_income "
+                    "(expected_date, amount, title, monthly, series_id, kind) "
+                    "VALUES (?, ?, ?, 1, ?, ?) "
+                    "ON CONFLICT(series_id, expected_date) DO NOTHING",
+                    last.isoformat(), plan["amount"], plan["title"], plan["id"], plan["kind"],
                 )
         incomes = await pool.fetch(
             """
@@ -46,7 +49,8 @@ async def get_forecast(today: date) -> dict:
             FROM cash_forecast_income p
             LEFT JOIN operations o ON o.id = p.operation_id AND o.deleted_at IS NULL
                 AND o.type = 'доход' AND o.amount = p.amount
-            WHERE p.expected_date <= ? AND (p.expected_date >= ? OR o.id IS NULL)
+            WHERE p.kind = 'income'
+              AND p.expected_date <= ? AND (p.expected_date >= ? OR o.id IS NULL)
             ORDER BY p.expected_date, p.id
             """, horizon.isoformat(), today.isoformat(),
         )
@@ -217,31 +221,58 @@ async def transfer_reserve(
             "operation_id": operation["id"]}
 
 
-async def add_expected_income(
-    amount: Decimal, expected_date: date, title: str, key: str | None = None, *, monthly: bool = False
+async def _add_expected_plan(
+    kind: str, amount: Decimal, expected_date: date, title: str,
+    key: str | None = None, *, monthly: bool = False,
 ) -> dict:
     row = await get_pool().fetchrow(
         """
-        INSERT INTO cash_forecast_income (expected_date, amount, title, idempotency_key, monthly)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO cash_forecast_income
+          (expected_date, amount, title, idempotency_key, monthly, kind)
+        VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(idempotency_key) DO UPDATE SET title=excluded.title
-        WHERE expected_date=excluded.expected_date AND amount=excluded.amount AND title=excluded.title
-          AND monthly=excluded.monthly
+        WHERE expected_date=excluded.expected_date AND amount=excluded.amount
+          AND title=excluded.title AND monthly=excluded.monthly AND kind=excluded.kind
         RETURNING id, expected_date, amount, title, operation_id
         """,
-        expected_date.isoformat(), to_cents(amount), title, key, monthly,
+        expected_date.isoformat(), to_cents(amount), title, key, monthly, kind,
     )
     if row is None:
-        raise ValueError("Этот запрос уже использован для другого поступления")
+        raise ValueError(
+            "Этот запрос уже использован для другого поступления"
+            if kind == "income"
+            else "Этот запрос уже использован для другого ожидаемого расхода"
+        )
     return {"id": row["id"], "date": row["expected_date"],
             "amount": schemas.money_string(from_cents(row["amount"])),
             "title": row["title"], "monthly": monthly, "operation_id": row["operation_id"]}
+
+
+async def add_expected_income(
+    amount: Decimal, expected_date: date, title: str, key: str | None = None, *, monthly: bool = False
+) -> dict:
+    return await _add_expected_plan(
+        "income", amount, expected_date, title, key, monthly=monthly
+    )
+
+
+async def add_expected_expense(
+    amount: Decimal, expected_date: date, title: str, key: str | None = None, *, monthly: bool = False
+) -> dict:
+    return await _add_expected_plan(
+        "expected_expense", amount, expected_date, title, key, monthly=monthly
+    )
 
 
 async def link_expected_income(income_id: int, operation_id: int) -> bool:
     pool = get_pool()
     async with pool.acquire() as conn:
         async with conn.transaction():
+            plan = await conn.fetchrow(
+                "SELECT kind FROM cash_forecast_income WHERE id = ?", income_id
+            )
+            if plan is not None and plan["kind"] != "income":
+                raise ValueError("Нельзя связать ожидаемый расход с операцией дохода")
             operation = await queries.get_operation(operation_id)
             if operation is None or operation["type"] != "доход":
                 raise ValueError("Можно связать только с существующей операцией дохода")
@@ -253,7 +284,7 @@ async def link_expected_income(income_id: int, operation_id: int) -> bool:
                 raise ValueError("Операция уже связана с другим планом")
             changed = await conn.fetchrow(
                 "UPDATE cash_forecast_income SET operation_id = ? "
-                "WHERE id = ? AND NOT EXISTS (SELECT 1 FROM operations o "
+                "WHERE id = ? AND kind = 'income' AND NOT EXISTS (SELECT 1 FROM operations o "
                 "WHERE o.id = cash_forecast_income.operation_id AND o.deleted_at IS NULL "
                 "AND o.type = 'доход' AND o.amount = cash_forecast_income.amount) RETURNING id",
                 operation_id, income_id,
@@ -303,4 +334,14 @@ async def _obligations(today: date) -> list[dict]:
         if item["direction"] == "i_owe" and due and today <= due <= end:
             result.append({"date": due.isoformat(), "amount": item["balance"],
                            "title": item["person"], "kind": "personal_debt"})
+    expected_expenses = await get_pool().fetch(
+        "SELECT expected_date, amount, title FROM cash_forecast_income "
+        "WHERE kind = 'expected_expense' AND expected_date BETWEEN ? AND ? "
+        "ORDER BY expected_date, id",
+        today.isoformat(), end.isoformat(),
+    )
+    for item in expected_expenses:
+        result.append({"date": item["expected_date"],
+                       "amount": from_cents(item["amount"]),
+                       "title": item["title"], "kind": "expected_expense"})
     return sorted(result, key=lambda item: item["date"])

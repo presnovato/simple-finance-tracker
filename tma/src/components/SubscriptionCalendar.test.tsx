@@ -13,3 +13,17 @@ it('shows only this month, totals cents and groups charges on the same date', ()
   expect(html).toContain('aria-current="date"')
   expect(html).not.toContain('Service 2')
 })
+
+it('omits the month heading row while keeping navigation, day selection and charges', () => {
+  const charges = [{
+    amount: '1.05', title: 'Service 0', subscription_id: 0,
+    charge_date: '2026-12-26',
+  }]
+  const html = renderToStaticMarkup(<SubscriptionCalendar today="2026-12-26" charges={charges} onOpen={() => {}} />)
+  expect(html).not.toContain('sub-list-title')
+  expect(html).not.toContain('Ближайшие платежи')
+  expect(html).toContain('aria-label="Предыдущий месяц"')
+  expect(html).toContain('aria-label="Следующий месяц"')
+  expect(html).toContain('aria-pressed="false"')
+  expect(html).toContain('Service 0')
+})

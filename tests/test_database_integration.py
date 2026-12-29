@@ -1057,6 +1057,7 @@ async def test_schema_migration_history_is_recorded(sqlite_database):
         {"version": 18, "name": "cash_forecast"},
         {"version": 19, "name": "monthly_income"},
         {"version": 20, "name": "credit_card_limits"},
+        {"version": 21, "name": "expected_expenses"},
     ]
 
 

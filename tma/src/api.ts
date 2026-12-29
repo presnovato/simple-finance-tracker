@@ -156,8 +156,8 @@ export function transferCashReserve(payload: { direction: 'in' | 'out'; amount: 
   })
 }
 
-export function addExpectedIncome(date: string, amount: string, title: string, key: string, monthly: boolean) {
-  return api<CashForecast['incomes'][number]>('/api/cash-forecast/incomes', {
+export function addExpectedFlow(kind: 'incomes' | 'expenses', date: string, amount: string, title: string, key: string, monthly: boolean) {
+  return api(`/api/cash-forecast/${kind}`, {
     method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ date, amount, title, monthly }),
   })
 }

@@ -147,6 +147,21 @@ async def test_credit_limit_migration_preserves_existing_cards_and_stores_cents(
         "  credit_limit INTEGER CHECK (credit_limit IS NULL OR credit_limit > 0),\n",
         "",
     )
+    legacy_schema += """
+CREATE TABLE IF NOT EXISTS cash_forecast_income (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  expected_date TEXT NOT NULL,
+  idempotency_key TEXT UNIQUE,
+  amount INTEGER NOT NULL CHECK (amount > 0),
+  title TEXT NOT NULL,
+  operation_id INTEGER UNIQUE REFERENCES operations(id),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S+00:00','now')),
+  monthly INTEGER NOT NULL DEFAULT 0,
+  series_id INTEGER REFERENCES cash_forecast_income(id)
+);
+CREATE UNIQUE INDEX idx_income_occurrence
+  ON cash_forecast_income(series_id, expected_date);
+"""
     legacy = sqlite3.connect(database_path)
     try:
         legacy.executescript(legacy_schema)

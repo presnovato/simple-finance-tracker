@@ -639,6 +639,7 @@ async def test_populated_110_database_upgrades_to_120_and_reopens_cleanly(
             (18, "cash_forecast"),
             (19, "monthly_income"),
             (20, "credit_card_limits"),
+            (21, "expected_expenses"),
         ]
         assert await pool.fetch(
             "SELECT name FROM sqlite_master WHERE type = 'table' "

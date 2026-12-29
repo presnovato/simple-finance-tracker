@@ -8,10 +8,10 @@ import {
   CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, ResponsiveContainer,
   Tooltip, XAxis, YAxis,
 } from 'recharts'
-import { TKButton, TKCard, TKNoticeBar, TKSheet, TKSpinner } from 'tg-mini-app-uikit'
+import { TKButton, TKCard, TKNoticeBar, TKSegmented, TKSheet, TKSpinner } from 'tg-mini-app-uikit'
 
 import {
-  addExpectedIncome, getCashForecast,
+  addExpectedFlow, getCashForecast,
   saveCashReserve, submissionKey, transferCashReserve,
   type CashForecast, type SubmissionKey,
 } from '../../api'
@@ -27,9 +27,11 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
   const [reserve, setReserve] = useState('')
   const [included, setIncluded] = useState<'yes' | 'no' | ''>('')
   const [amount, setAmount] = useState('')
-  const [incomeAmount, setIncomeAmount] = useState('')
-  const incomeSubmission = useRef<SubmissionKey | null>(null)
-  const [incomeDate, setIncomeDate] = useState(todayIsoDate())
+  const [kind, setKind] = useState<'incomes' | 'expenses'>('incomes')
+  const expense = kind === 'expenses'
+  const [plannedAmount, setPlannedAmount] = useState('')
+  const plannedSubmission = useRef<SubmissionKey | null>(null)
+  const [plannedDate, setPlannedDate] = useState(todayIsoDate())
   const [monthly, setMonthly] = useState(false)
   const [title, setTitle] = useState('')
   const transferSubmission = useRef<SubmissionKey | null>(null)
@@ -88,18 +90,19 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
     setReserve('')
   })
 
-  const createIncome = () => void save(async () => {
-    const next = submissionKey(incomeSubmission.current, { incomeDate, incomeAmount, title, monthly })
-    incomeSubmission.current = next
-    await addExpectedIncome(incomeDate, incomeAmount, title, next.key, monthly)
+  const createFlow = () => void save(async () => {
+    const value = plannedAmount.trim().replace(',', '.')
+    const next = submissionKey(plannedSubmission.current, { kind, plannedDate, value, title, monthly })
+    plannedSubmission.current = next
+    await addExpectedFlow(kind, plannedDate, value, title.trim(), next.key, monthly)
     setMonthly(false)
-    incomeSubmission.current = null
-    setIncomeAmount('')
+    plannedSubmission.current = null
+    setPlannedAmount('')
     setTitle('')
   })
 
   const points = data?.points.slice(0, 31) ?? []
-  const payments = data?.obligations.filter(item => item.kind === 'subscription') ?? []
+  const payments = data?.obligations.filter(item => item.kind === 'subscription' || item.kind === 'expected_expense') ?? []
   const minimum = points.reduce<{ value: string; date: string } | null>((lowest, point) => {
     const value = point.ordinary
     return value !== null && (lowest === null || Number(value) < Number(lowest.value)) ? { value, date: point.date } : lowest
@@ -166,18 +169,27 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
               <TKButton size="sm" variant="surface" loading={busy} disabled={!amount} onClick={() => transfer('out')}>Из резерва</TKButton>
             </div>}
           </section>
-          <section className="cash-forecast-form" aria-label="Ожидаемое поступление">
-            <h3>Ожидаемые поступления</h3>
+          <section className="cash-forecast-form" aria-label={expense ? 'Ожидаемая трата' : 'Ожидаемое поступление'}>
+            <TKSegmented
+              full
+              ariaLabel="Тип ожидаемой операции"
+              options={[
+                { value: 'incomes', label: 'Ожидаемые поступления' },
+                { value: 'expenses', label: 'Ожидаемые траты' },
+              ]}
+              value={kind}
+              onChange={(value) => setKind(value === 'expenses' ? 'expenses' : 'incomes')}
+            />
             <label>Название<input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={120} /></label>
-            <label>Поступление
+            <label>Повторение
               <select value={monthly ? 'monthly' : 'once'} onChange={(event) => setMonthly(event.target.value === 'monthly')}>
-                <option value="once">Разовое</option>
-                <option value="monthly">Ежемесячное</option>
+                <option value="once">Один раз</option>
+                <option value="monthly">Ежемесячно</option>
               </select>
             </label>
-            <DateField label={monthly ? 'Первое поступление' : 'Дата'} value={incomeDate} onChange={setIncomeDate} />
-            <label>Сумма<input inputMode="decimal" value={incomeAmount} onChange={(event) => setIncomeAmount(event.target.value)} /></label>
-            <TKButton size="sm" loading={busy} disabled={!title || !incomeAmount} onClick={createIncome}>Добавить поступление</TKButton>
+            <DateField label={monthly ? 'Первая дата' : 'Дата'} value={plannedDate} onChange={setPlannedDate} />
+            <label>Сумма<input inputMode="decimal" value={plannedAmount} onChange={(event) => setPlannedAmount(event.target.value)} /></label>
+            <TKButton size="sm" loading={busy} disabled={busy || !title.trim() || !plannedAmount.trim()} onClick={createFlow}>{expense ? 'Добавить трату' : 'Добавить поступление'}</TKButton>
           </section>
         </TKSheet>
       </>}

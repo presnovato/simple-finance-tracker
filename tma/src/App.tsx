@@ -233,7 +233,7 @@ export default function App() {
                 />
               )}
               {tab === 'debts' && <DebtsPage focus={upcomingFocus} createRequest={createRequest} />}
-              {tab === 'subs' && <SubscriptionsPage focus={upcomingFocus} createRequest={createRequest} openUpcoming={openUpcoming} />}
+              {tab === 'subs' && <SubscriptionsPage focus={upcomingFocus} createRequest={createRequest} />}
               {tab === 'service' && <ServicePage />}
             </Suspense>
           </div>

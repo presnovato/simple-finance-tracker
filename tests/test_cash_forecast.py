@@ -197,3 +197,70 @@ async def test_forecast_keeps_missing_balance_as_a_gap(sqlite_database):
     assert result["free_balance"] is None
     assert result["points"][0]["ordinary"] is None
     assert result["points"][1]["ordinary"] is None
+
+
+@pytest.mark.asyncio
+async def test_expected_expense_is_forecast_only_and_subtracted_once_in_both_modes(
+    sqlite_database,
+):
+    today = date(2026, 12, 28)
+    await balance.set_anchor(Decimal("10000"), today)
+    await budget.save_settings(Decimal("3500"), [], today=today)
+    plan = await cash_forecast.add_expected_expense(
+        Decimal("1500"), today + timedelta(days=1), "Repair", "expense-key"
+    )
+    assert plan["monthly"] is False
+    assert plan["operation_id"] is None
+
+    result = await cash_forecast.get_forecast(today)
+    assert result["incomes"] == []
+    assert [item for item in result["obligations"]
+            if item["kind"] == "expected_expense"] == [{
+        "date": (today + timedelta(days=1)).isoformat(),
+        "amount": "1500.00",
+        "title": "Repair",
+        "kind": "expected_expense",
+    }]
+    assert result["points"][0]["ordinary"] == "10000.00"
+    assert result["points"][1]["ordinary"] == "8000.00"
+    assert result["points"][1]["saving"] == "7700.00"
+
+    replayed = await cash_forecast.get_forecast(today)
+    assert replayed["obligations"] == result["obligations"]
+    assert replayed["points"] == result["points"]
+    assert await get_pool().fetch("SELECT id FROM operations") == []
+    assert await queries.list_subscriptions("active") == []
+
+
+@pytest.mark.asyncio
+async def test_monthly_expected_expense_keeps_incomes_clean_and_clamps_dates(
+    sqlite_database,
+):
+    today = date(2027, 1, 31)
+    await balance.set_anchor(Decimal("10000"), today)
+    await budget.save_settings(Decimal("3500"), [], today=today)
+    await cash_forecast.add_expected_income(
+        Decimal("1000"), today, "Salary", "income-key", monthly=True
+    )
+    await cash_forecast.add_expected_expense(
+        Decimal("700"), today, "Rent", "expense-key", monthly=True
+    )
+
+    result = await cash_forecast.get_forecast(today)
+    assert [item["title"] for item in result["incomes"]] == ["Salary"] * 4
+    expenses = [item for item in result["obligations"]
+                if item["kind"] == "expected_expense"]
+    assert expenses == [
+        {"date": day, "amount": "700.00", "title": "Rent",
+         "kind": "expected_expense"}
+        for day in ("2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30")
+    ]
+    assert (await cash_forecast.get_forecast(today))["obligations"] == result["obligations"]
+    rows = await get_pool().fetch(
+        "SELECT kind, COUNT(*) AS count FROM cash_forecast_income GROUP BY kind"
+    )
+    assert {row["kind"]: row["count"] for row in rows} == {
+        "income": 4, "expected_expense": 4,
+    }
+    assert await get_pool().fetch("SELECT id FROM operations") == []
+    assert await queries.list_subscriptions("active") == []

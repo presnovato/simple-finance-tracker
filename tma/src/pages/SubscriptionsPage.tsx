@@ -24,9 +24,8 @@ import {
   patchSubscription,
 } from '../api'
 import { ConfirmSheet } from '../components/ConfirmSheet'
-import { UpcomingPaymentsCard } from './overview/UpcomingPaymentsCard'
 import { PageError, PageLoading } from '../components/PageState'
-import { formatDay, formatMoney, formatRubles } from '../format'
+import { formatDay, formatMoney } from '../format'
 import { haptic } from '../telegram'
 import type {
   Subscription,
@@ -34,21 +33,16 @@ import type {
   SubscriptionsResponse,
   UpcomingFocus,
 } from '../types'
-import { MetricTile } from './overview/MetricTile'
 import { resolveUpcomingFocus } from './upcomingFocus'
 
-export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focus?: UpcomingFocus | null; createRequest: number; openUpcoming: (kind: UpcomingFocus['kind'], id: number) => void }) {
+export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFocus | null; createRequest: number }) {
   const handledCreateRequest = useRef(createRequest)
   const [data, setData] = useState<SubscriptionsResponse | null>(null)
-  const [archive, setArchive] = useState<Subscription[]>([])
-  const [archiveOpen, setArchiveOpen] = useState(false)
-  const [archiveLoaded, setArchiveLoaded] = useState(false)
   const [editing, setEditing] = useState<Subscription | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busyId, setBusyId] = useState<number | null>(null)
-  const [upcomingRefresh, setUpcomingRefresh] = useState(0)
   const [removing, setRemoving] = useState<Subscription | null>(null)
   const [removeError, setRemoveError] = useState('')
   const [removingId, setRemovingId] = useState<number | null>(null)
@@ -102,17 +96,6 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
   )
   const due = active.filter((item) => item.due)
 
-  const loadArchive = async () => {
-    setError('')
-    try {
-      const response = await listSubscriptions('cancelled')
-      setArchive(response.items)
-      setArchiveLoaded(true)
-    } catch (reason) {
-      setError((reason as Error).message)
-    }
-  }
-
   const charge = async (subscription: Subscription, confirmed: boolean) => {
     setBusyId(subscription.id)
     setError('')
@@ -131,12 +114,10 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
           : item),
       } : current)
       haptic('medium')
-      setUpcomingRefresh((value) => value + 1)
       void load()
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 409) {
         await load()
-        setUpcomingRefresh((value) => value + 1)
         setError(reason.message)
         return
       }
@@ -148,7 +129,6 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
       } : current)
       await load()
       setError((reason as Error).message)
-      setUpcomingRefresh((value) => value + 1)
     } finally {
       setBusyId(null)
     }
@@ -158,21 +138,7 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
     setSheetOpen(false)
     setEditing(null)
     haptic('medium')
-    setUpcomingRefresh((value) => value + 1)
     void load()
-  }
-
-  const restore = async (subscription: Subscription) => {
-    setError('')
-    try {
-      await patchSubscription(subscription.id, { status: 'active' })
-      await loadArchive()
-      setUpcomingRefresh((value) => value + 1)
-      void load()
-      haptic('light')
-    } catch (reason) {
-      setError((reason as Error).message)
-    }
   }
 
   const remove = (subscription: Subscription) => {
@@ -189,7 +155,6 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
       setRemoving(null)
       setSheetOpen(false)
       setEditing(null)
-      setUpcomingRefresh((value) => value + 1)
       await load()
       haptic('light')
     } catch (reason) {
@@ -202,7 +167,6 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
   if (loading && !data) {
     return (
       <div className="page subscriptions-page">
-        <UpcomingPaymentsCard key={upcomingRefresh} defaultOpen includeContext onOpen={openUpcoming} />
         <PageLoading label="Загружаю платежи" />
       </div>
     )
@@ -210,7 +174,6 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
   if (error && !data) {
     return (
       <div className="page subscriptions-page">
-        <UpcomingPaymentsCard key={upcomingRefresh} defaultOpen includeContext onOpen={openUpcoming} />
         <PageError message={error} onRetry={() => void load()} />
       </div>
     )
@@ -224,7 +187,6 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
 
       {data && (
         <>
-          <UpcomingPaymentsCard key={upcomingRefresh} defaultOpen includeContext onOpen={openUpcoming} />
           <SubscriptionCalendar
             today={data.today ?? todayIso()}
             charges={data.calendar ?? data.upcoming}
@@ -300,40 +262,11 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
             )}
           </section>
 
-          <section className="subscription-summary" aria-label="Стоимость регулярных платежей">
-            <MetricTile className="subscription-metric" label="В месяц" value={formatRubles(data.monthly_cost)} />
-            <MetricTile className="subscription-metric" label="В год" value={formatRubles(data.yearly_cost)} />
-            {data.share_percent !== null && (
-              <p className="subscription-share">
-                Средняя стоимость регулярных платежей — {data.share_percent.replace('.', ',')} % расходов этого месяца
-              </p>
-            )}
-          </section>
-
-          <details
-            className="subscription-archive"
-            open={archiveOpen}
-            onToggle={(event) => {
-              const open = (event.currentTarget as HTMLDetailsElement).open
-              setArchiveOpen(open)
-              if (open && !archiveLoaded) void loadArchive()
-            }}
-          >
-            <summary>Отменённые платежи ({archive.length})</summary>
-            {archiveLoaded && (archive.length ? (
-              <TKListGroup inset separatorInset={16}>
-                {archive.map((subscription) => (
-                  <TKCell
-                    key={subscription.id}
-                    title={subscription.title}
-                    subtitle={`${formatMoney(subscription.amount)}${subscription.period === 'yearly' ? '/год' : '/мес'} · отменена`}
-                    after={<TKButton size="sm" variant="surface" onClick={() => void restore(subscription)}>Вернуть</TKButton>}
-                    wrap
-                  />
-                ))}
-              </TKListGroup>
-            ) : <TKEmptyState title="Архив пуст" />)}
-          </details>
+          {data.share_percent !== null && (
+            <p className="subscription-share">
+              Средняя стоимость регулярных платежей — {data.share_percent.replace('.', ',')} % расходов этого месяца
+            </p>
+          )}
         </>
       )}
 
@@ -353,7 +286,7 @@ export function SubscriptionsPage({ focus, createRequest, openUpcoming }: { focu
       <ConfirmSheet
         open={removing !== null}
         title="Отменить платёж"
-        text={removing ? `«${removing.title}» будет перенесена в архив отменённых.` : ''}
+        text={removing ? `«${removing.title}» исчезнет из календаря и списка платежей.` : ''}
         confirmLabel="Отменить платёж"
         loading={removingId !== null}
         error={removeError}
