@@ -214,6 +214,7 @@ export default function App() {
               <OverviewPage
                 openHistory={openHistory}
                 openUpcoming={openUpcoming}
+                openSubscriptions={() => selectTab('subs')}
                 budgetWeekStart={budgetWeekStart}
                 onBudgetWeekChange={setBudgetWeekStart}
                 onBudgetDrilldown={openBudgetHistory}

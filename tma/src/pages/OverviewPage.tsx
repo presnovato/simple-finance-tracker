@@ -30,6 +30,7 @@ const SHOW_CATEGORY_BREAKDOWN = true
 interface Props {
   openHistory: (preset: HistoryPreset) => void
   openUpcoming: (kind: 'subscription' | 'debt' | 'personal_debt', id: number) => void
+  openSubscriptions: () => void
   budgetWeekStart: string | null
   onBudgetWeekChange: (weekStart: string) => void
   onBudgetDrilldown: (preset: HistoryPreset, weekStart: string) => void
@@ -39,6 +40,7 @@ interface Props {
 export function OverviewPage({
   openHistory,
   openUpcoming,
+  openSubscriptions,
   budgetWeekStart,
   onBudgetWeekChange,
   onBudgetDrilldown,
@@ -241,7 +243,11 @@ export function OverviewPage({
 
           <div className="overview-workspace">
             <div className="overview-column overview-column--primary">
-              <UpcomingPaymentsCard refreshToken={summaryRefresh} onOpen={(kind, id) => openUpcoming(kind, id)} />
+              <UpcomingPaymentsCard
+                refreshToken={summaryRefresh}
+                onOpen={(kind, id) => openUpcoming(kind, id)}
+                onOpenSubscriptions={openSubscriptions}
+              />
               {!budgetMatches && !budgetError && (
                 <div className="overview-budget-loading">
                   <PageLoading label="Загружаю бюджет" />

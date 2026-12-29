@@ -107,7 +107,7 @@ button { color: inherit; }
 .budget-overall-value strong { white-space: normal; text-align: right; }
 .budget-category-only { margin-top: 12px; color: var(--muted); font-size: 11px; }
 .budget-category-only strong { color: var(--green); font-size: 15px; }
-.budget-category-list { display: grid; gap: 10px; margin-top: 12px; }
+.budget-category-list { display: grid; gap: 10px; }
 .budget-category-row { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
 .budget-category-row .budget-value-row:first-child span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .overview-page .budget-heading-actions button:focus-visible { outline: none; }
@@ -495,6 +495,7 @@ button.category-disclosure-trigger { cursor: pointer; }
 
 .page-state--error { display: grid; gap: 10px; justify-items: center; padding: 18px 0; }
 .overview-review-card, .upcoming-payments-card, .analytics-card { margin-bottom: 18px; }
+.overview-page .upcoming-payments-card > button.category-disclosure-trigger { margin: -14px; padding: 14px; width: calc(100% + 28px); }
 .upcoming-payments-list { display: grid; gap: 4px; margin-top: 12px; }
 .upcoming-count {
   min-width: 20px;
@@ -535,15 +536,15 @@ button.category-disclosure-trigger { cursor: pointer; }
 .reserve-balance label, .cash-forecast-actions label { min-width: 0; }
 .reserve-balance button, .cash-forecast-actions button { min-height: 38px; }
 .cash-forecast-chart { height: 220px; margin: 8px -4px; }
-.cash-forecast-summary { display: grid; grid-template-columns: 1fr auto; gap: 7px 12px; padding: 12px; border-radius: 12px; background: var(--tk-surface-2); font-size: 12px; }
-.cash-forecast-summary span { color: var(--tk-text-2); }
+.cash-forecast-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 14px; background: var(--tk-surface-2); }
+.cash-forecast-summary .metric-tile { padding: 10px 12px; gap: 5px; justify-content: space-between; }
+.cash-forecast-summary .metric-label { font-size: 10px; }
+.cash-forecast-summary .metric-value { font-size: clamp(14px, 4vw, 17px); }
+.forecast-payment { display: block; color: #ffca6a; font-size: 12px; white-space: normal; overflow-wrap: anywhere; max-width: 190px; }
 .cash-forecast-form { display: grid; gap: 9px; margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.08); }
 .cash-forecast-form h3 { margin: 0; font-size: 14px; }
 .cash-forecast-form label { display: grid; gap: 5px; color: var(--tk-text-2); font-size: 12px; }
 .cash-forecast-form input:not([type="checkbox"]), .cash-forecast-form select { width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid rgba(255,255,255,.12); border-radius: 9px; background: var(--tk-surface-2); color: var(--tk-text); font: inherit; }
-.cash-forecast-income { display: grid; gap: 7px; padding: 10px; border-radius: 10px; background: var(--tk-surface-2); font-size: 12px; }
-.cash-forecast-income small { color: var(--muted); }
-.cash-forecast-transfer { color: var(--muted); font-size: 11px; }
 .debt-highlight { outline: 2px solid var(--tk-accent, #77e6b6); outline-offset: 3px; border-radius: 20px; transition: outline-color .3s ease; }
 
 /* S31: wide-screen analytics and keyboard-friendly selection */

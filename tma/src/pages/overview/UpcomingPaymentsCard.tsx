@@ -15,11 +15,13 @@ const sourceNames: Record<string, string> = {
 
 export function UpcomingPaymentsCard({
   onOpen,
+  onOpenSubscriptions,
   refreshToken = 0,
   defaultOpen = false,
   includeContext = false,
 }: {
   onOpen: (kind: UpcomingPayment['kind'], id: number) => void
+  onOpenSubscriptions?: () => void
   refreshToken?: number
   defaultOpen?: boolean
   includeContext?: boolean
@@ -42,38 +44,27 @@ export function UpcomingPaymentsCard({
   const incomplete = Boolean(data?.errors?.length)
   const laterItems = (data?.next_30_days ?? []).filter((item) => item.date > (data?.date_to ?? ''))
 
-  if (!includeContext && data && !incomplete && !items.length) {
-    return (
-      <TKCard className="upcoming-payments-card">
-        <div className="category-disclosure-trigger">
-          <span className="category-disclosure-title">Платежи на 7 дней</span>
-          <b className="upcoming-count">0</b>
-        </div>
-      </TKCard>
-    )
-  }
-
   return (
     <TKCard className="upcoming-payments-card">
       <button
         type="button"
         className="category-disclosure-trigger"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
+        aria-expanded={includeContext ? open : undefined}
+        onClick={includeContext ? () => setOpen(value => !value) : onOpenSubscriptions}
       >
         <span className="category-disclosure-copy">
           <span className="category-disclosure-title">{includeContext ? 'На контроле' : 'Платежи на 7 дней'}</span>
         </span>
         <span className="category-disclosure-summary">
-          {items.length > 0 && <b className="upcoming-count">{items.length}</b>}
+          {(items.length > 0 || (!includeContext && data && !incomplete)) && <b className="upcoming-count">{items.length}</b>}
           <AppIcon
-            name="chevronDown"
+            name={includeContext ? 'chevronDown' : 'chevronRight'}
             size={20}
-            className={`disclosure-icon${open ? ' is-open' : ''}`}
+            className={`disclosure-icon${includeContext && open ? ' is-open' : ''}`}
           />
         </span>
       </button>
-      {open && (
+      {(includeContext ? open : !!(items.length || error || !data || incomplete)) && (
         <div className="upcoming-payments-list">
           {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">Не удалось загрузить ближайшие платежи: {error}</TKNoticeBar></Toast>}
           {!data && !error && <p role="status">Загружаю платежи…</p>}

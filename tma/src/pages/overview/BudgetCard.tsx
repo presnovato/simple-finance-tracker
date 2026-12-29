@@ -49,6 +49,40 @@ export function BudgetCard({
   const outsideValue =
     outsideSpent !== null && Number(outsideSpent) > 0 ? outsideSpent : null
 
+  const categoryList = hasCategories && (
+    <div id="budget-category-list" className="budget-category-list">
+      {categories.map((category) => (
+        <div className="budget-category-row" key={category.category}>
+          <div className="budget-value-row">
+            <span>{category.category}</span>
+            <strong>
+              {category.limit
+                ? `${formatMoney(category.spent)} из ${formatMoney(category.limit)}`
+                : formatMoney(category.spent)}
+            </strong>
+          </div>
+          {category.limit && (
+            <>
+              <div className="budget-value-row budget-subvalue">
+                <span>{category.percent}%</span>
+                <strong>{budgetRemainingLabel(category.remaining)}</strong>
+              </div>
+              <TKProgress
+                value={progressValue(category.percent)}
+                label={`${category.category}: ${category.percent}%`}
+                size="sm"
+                style={{
+                  ['--tk-accent' as string]: budgetStatusColor(category.status),
+                  ['--tk-accent-grad' as string]: budgetStatusColor(category.status),
+                }}
+              />
+            </>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+
   function toggleCategories() {
     if (hasCategories) setCategoriesOpen((value) => !value)
   }
@@ -173,6 +207,11 @@ export function BudgetCard({
                 }
               } : undefined}
             >
+              <TKProgress
+                value={progressValue(overall.percent)}
+                label={`Общий бюджет: ${overall.percent}%`}
+                size="sm"
+              />
               <div className="budget-value-row budget-overall-main">
                 <span className="budget-overall-label">Остаток</span>
                 <span className="budget-overall-value">
@@ -190,62 +229,25 @@ export function BudgetCard({
                 <span>Потрачено</span>
                 <strong>{formatMoney(overall.spent)}</strong>
               </div>
+              {categoriesOpen && categoryList}
               {outsideValue !== null && (
                 <div className="budget-value-row budget-subvalue">
                   <span>Вне выбранных категорий</span>
                   <strong>{formatMoney(outsideValue)}</strong>
                 </div>
               )}
-              <TKProgress
-                value={progressValue(overall.percent)}
-                label={`Общий бюджет: ${overall.percent}%`}
-                size="sm"
-              />
             </div>
           ) : (
             <div className="budget-category-only">
               <span>Общий лимит не задан</span>
               <strong>{formatMoney(budget.selected_spent || '0')}</strong>
+              {categoryList}
               {outsideValue !== null && (
                 <>
                   <span>Вне выбранных категорий</span>
                   <strong>{formatMoney(outsideValue)}</strong>
                 </>
               )}
-            </div>
-          )}
-
-          {categoriesOpen && (
-            <div id="budget-category-list" className="budget-category-list">
-              {categories.map((category) => (
-                <div className="budget-category-row" key={category.category}>
-                  <div className="budget-value-row">
-                    <span>{category.category}</span>
-                    <strong>
-                      {category.limit
-                        ? `${formatMoney(category.spent)} из ${formatMoney(category.limit)}`
-                        : formatMoney(category.spent)}
-                    </strong>
-                  </div>
-                  {category.limit && (
-                    <>
-                      <div className="budget-value-row budget-subvalue">
-                        <span>{category.percent}%</span>
-                        <strong>{budgetRemainingLabel(category.remaining)}</strong>
-                      </div>
-                      <TKProgress
-                        value={progressValue(category.percent)}
-                        label={`${category.category}: ${category.percent}%`}
-                        size="sm"
-                        style={{
-                          ['--tk-accent' as string]: budgetStatusColor(category.status),
-                          ['--tk-accent-grad' as string]: budgetStatusColor(category.status),
-                        }}
-                      />
-                    </>
-                  )}
-                </div>
-              ))}
             </div>
           )}
         </>

@@ -1,3 +1,4 @@
+import { MetricTile } from './MetricTile'
 import { AppIcon } from '../../components/AppIcon'
 import { trimEmptyStart } from '../../chart'
 import { DateField, formatFullDate } from '../../components/DateField'
@@ -10,7 +11,7 @@ import {
 import { TKButton, TKCard, TKNoticeBar, TKSheet, TKSpinner } from 'tg-mini-app-uikit'
 
 import {
-  addExpectedIncome, getCashForecast, linkExpectedIncome,
+  addExpectedIncome, getCashForecast,
   saveCashReserve, submissionKey, transferCashReserve,
   type CashForecast, type SubmissionKey,
 } from '../../api'
@@ -31,7 +32,6 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
   const [incomeDate, setIncomeDate] = useState(todayIsoDate())
   const [monthly, setMonthly] = useState(false)
   const [title, setTitle] = useState('')
-  const [linkIds, setLinkIds] = useState<Record<number, string>>({})
   const transferSubmission = useRef<SubmissionKey | null>(null)
   const requests = useRef(createLatestRequest())
 
@@ -99,6 +99,7 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
   })
 
   const points = data?.points.slice(0, 31) ?? []
+  const payments = data?.obligations.filter(item => item.kind === 'subscription') ?? []
   const minimum = points.reduce<{ value: string; date: string } | null>((lowest, point) => {
     const value = point.ordinary
     return value !== null && (lowest === null || Number(value) < Number(lowest.value)) ? { value, date: point.date } : lowest
@@ -125,7 +126,15 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
               <CartesianGrid vertical={false} stroke="#242834" strokeDasharray="3 6" />
               <XAxis dataKey="date" interval="preserveStartEnd" tickFormatter={formatPeriodAxisDay} tick={{ fill: '#777e90', fontSize: 11 }} axisLine={false} tickLine={false} minTickGap={28} />
               <YAxis tick={{ fill: '#777e90', fontSize: 11 }} axisLine={false} tickLine={false} width={60} />
-              <Tooltip contentStyle={{ background: '#171a22', border: '1px solid #2d3240', borderRadius: 12 }} labelFormatter={(value) => formatFullDate(String(value))} formatter={(value, name) => [value == null ? 'Нет данных' : formatMoney(String(value)), name === 'free' ? 'Свободно · факт' : name === 'forecast' ? 'Свободно · прогноз' : 'Заначка и брони']} />
+              <Tooltip contentStyle={{ background: '#171a22', border: '1px solid #2d3240', borderRadius: 12 }} labelFormatter={(value) => <>
+                {formatFullDate(String(value))}
+                {payments.filter(item => item.date === value).map((item, index) => (
+                  <span className="forecast-payment" key={index}>{item.title} · −{formatMoney(item.amount)}</span>
+                ))}
+              </>} formatter={(value, name) => [value == null ? 'Нет данных' : formatMoney(String(value)), name === 'free' ? 'Свободно · факт' : name === 'forecast' ? 'Свободно · прогноз' : 'Заначка и брони']} />
+              {points.map(point => point.ordinary !== null && payments.some(item => item.date === point.date) && (
+                <ReferenceDot key={point.date} x={point.date} y={Number(point.ordinary)} r={3.5} fill="#ffca6a" stroke="#171a22" />
+              ))}
               <ReferenceLine x={data.today} stroke="#ffca6a" strokeDasharray="4 4" />
               {data.free_balance !== null && <ReferenceDot x={data.today} y={Number(data.free_balance)} ifOverflow="extendDomain" r={4} fill="#68b8ff" stroke="none" />}
               <Line type="linear" dataKey="forecast" stroke="#68b8ff" strokeDasharray="5 4" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
@@ -135,10 +144,10 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
           </ResponsiveContainer>
         </div>}
         <div className="cash-forecast-summary">
-          <span>Свободно сейчас</span><strong>{data.free_balance === null ? '—' : formatMoney(data.free_balance)}</strong>
-          <span>Заначка и брони</span><strong>{data.reserve === null ? '—' : formatMoney(data.reserve)}</strong>
-          <span>Минимум{minimum && ' · ' + formatFullDate(minimum.date)}</span><strong>{minimum ? formatMoney(minimum.value) : '—'}</strong>
-          <span>Через 30 дней</span><strong>{end ? formatMoney(end) : '—'}</strong>
+          <MetricTile label="Свободно сейчас" value={data.free_balance === null ? '—' : formatMoney(data.free_balance)} />
+          <MetricTile label="Заначка и брони" value={data.reserve === null ? '—' : formatMoney(data.reserve)} />
+          <MetricTile label={minimum ? 'Минимум · ' + formatFullDate(minimum.date) : 'Минимум'} value={minimum ? formatMoney(minimum.value) : '—'} />
+          <MetricTile label="Через 30 дней" value={end ? formatMoney(end) : '—'} />
         </div>
         <TKSheet open={open} onClose={() => setOpen(false)} title="Настройки прогноза">
           <section className="cash-forecast-form" aria-label="Настройка резерва">
@@ -156,7 +165,6 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
               <TKButton size="sm" loading={busy} disabled={!amount} onClick={() => transfer('in')}>В резерв</TKButton>
               <TKButton size="sm" variant="surface" loading={busy} disabled={!amount} onClick={() => transfer('out')}>Из резерва</TKButton>
             </div>}
-            {data.transfers.slice(-5).reverse().map((item) => <small className="cash-forecast-transfer" key={item.id}>{formatFullDate(item.date)} · {item.direction === 'in' ? 'Пополнение' : 'Вывод'} · {formatMoney(item.amount)}</small>)}
           </section>
           <section className="cash-forecast-form" aria-label="Ожидаемое поступление">
             <h3>Ожидаемые поступления</h3>
@@ -170,11 +178,6 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
             <DateField label={monthly ? 'Первое поступление' : 'Дата'} value={incomeDate} onChange={setIncomeDate} />
             <label>Сумма<input inputMode="decimal" value={incomeAmount} onChange={(event) => setIncomeAmount(event.target.value)} /></label>
             <TKButton size="sm" loading={busy} disabled={!title || !incomeAmount} onClick={createIncome}>Добавить поступление</TKButton>
-            {data.incomes.map((income) => <div className="cash-forecast-income" key={income.id}>
-              <span>{formatFullDate(income.date)} · {income.title} · {formatMoney(income.amount)}{income.monthly && ' · ежемесячно'}</span>
-              {income.operation_id ? <small>Связано с операцией #{income.operation_id}</small> : <label>Операция дохода №<input inputMode="numeric" value={linkIds[income.id] ?? ''} onChange={(event) => setLinkIds((current) => ({ ...current, [income.id]: event.target.value }))} /></label>}
-              {!income.operation_id && <TKButton size="sm" variant="surface" loading={busy} disabled={!linkIds[income.id]} onClick={() => void save(() => linkExpectedIncome(income.id, Number(linkIds[income.id])))}>Связать с фактом</TKButton>}
-            </div>)}
           </section>
         </TKSheet>
       </>}
