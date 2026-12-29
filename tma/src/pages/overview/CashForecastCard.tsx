@@ -6,7 +6,7 @@ import {
   CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, ResponsiveContainer,
   Tooltip, XAxis, YAxis,
 } from 'recharts'
-import { TKButton, TKCard, TKNoticeBar, TKSpinner } from 'tg-mini-app-uikit'
+import { TKButton, TKCard, TKIcon, TKNoticeBar, TKSpinner } from 'tg-mini-app-uikit'
 
 import {
   addExpectedIncome, getCashForecast, linkExpectedIncome,
@@ -21,13 +21,14 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
   const [data, setData] = useState<CashForecast | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [scenario, setScenario] = useState<'ordinary' | 'saving'>('ordinary')
+  const [open, setOpen] = useState(false)
   const [reserve, setReserve] = useState('')
   const [included, setIncluded] = useState<'yes' | 'no' | ''>('')
   const [amount, setAmount] = useState('')
   const [incomeAmount, setIncomeAmount] = useState('')
   const incomeSubmission = useRef<SubmissionKey | null>(null)
   const [incomeDate, setIncomeDate] = useState(todayIsoDate())
+  const [monthly, setMonthly] = useState(false)
   const [title, setTitle] = useState('')
   const [linkIds, setLinkIds] = useState<Record<number, string>>({})
   const transferSubmission = useRef<SubmissionKey | null>(null)
@@ -55,9 +56,9 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
     if (!data) return []
     return trimEmptyStart([
       ...data.history.map((point) => ({ date: point.date, forecast: null, free: point.free === null ? null : Number(point.free), reserve: point.reserve === null ? null : Number(point.reserve) })),
-      ...data.points.map((point) => ({ date: point.date, free: null, forecast: point[scenario] === null ? null : Number(point[scenario]), reserve: data.reserve === null ? null : Number(data.reserve) })),
+      ...data.points.map((point) => ({ date: point.date, free: null, forecast: point.ordinary === null ? null : Number(point.ordinary), reserve: data.reserve === null ? null : Number(data.reserve) })),
     ])
-  }, [data, scenario])
+  }, [data])
 
   const save = async (action?: () => Promise<unknown>) => {
     setBusy(true)
@@ -87,9 +88,10 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
   })
 
   const createIncome = () => void save(async () => {
-    const next = submissionKey(incomeSubmission.current, { incomeDate, incomeAmount, title })
+    const next = submissionKey(incomeSubmission.current, { incomeDate, incomeAmount, title, monthly })
     incomeSubmission.current = next
-    await addExpectedIncome(incomeDate, incomeAmount, title, next.key)
+    await addExpectedIncome(incomeDate, incomeAmount, title, next.key, monthly)
+    setMonthly(false)
     incomeSubmission.current = null
     setIncomeAmount('')
     setTitle('')
@@ -97,31 +99,22 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
 
   const points = data?.points ?? []
   const minimum = points.reduce<{ value: string; date: string } | null>((lowest, point) => {
-    const value = point[scenario]
+    const value = point.ordinary
     return value !== null && (lowest === null || Number(value) < Number(lowest.value)) ? { value, date: point.date } : lowest
   }, null)
-  const end = points.at(-1)?.[scenario] ?? null
+  const end = points.at(-1)?.ordinary ?? null
 
   return (
     <TKCard className="cash-forecast-card">
-      <div className="chart-heading">
-        <div><h2>Факт и прогноз денег</h2><p className="cash-forecast-hint">До 90 дней истории и 90 дней вперёд</p></div>
-      </div>
+      <button type="button" className="category-disclosure-trigger" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="category-disclosure-title">Факт и прогноз денег</span>
+        <TKIcon name="chevronDown" size={20} className={`disclosure-icon${open ? ' is-open' : ''}`} />
+      </button>
       {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
       {error && <TKButton size="sm" variant="surface" loading={busy} onClick={() => void save()}>Повторить загрузку</TKButton>}
       {!data && !error && <TKSpinner label="Загружаю прогноз" />}
       {data && <>
-        <div className="cash-forecast-switch" role="group" aria-label="Сценарий трат">
-          <TKButton size="sm" variant={scenario === 'ordinary' ? 'filled' : 'surface'} onClick={() => setScenario('ordinary')}>Обычный расход</TKButton>
-          <TKButton size="sm" variant={scenario === 'saving' ? 'filled' : 'surface'} onClick={() => setScenario('saving')}>Экономия 20%</TKButton>
-        </div>
-        <p className="cash-forecast-hint">Дневная норма: {data.daily_norm ? formatMoney(Number(data.daily_norm) * (scenario === 'saving' ? 0.8 : 1)) : 'не задана в недельном бюджете'}</p>
-        {(data.free_balance === null || data.daily_norm === null) && <p className="chart-empty">{data.free_balance === null ? 'Задай начальный остаток в блоке «Ликвидность», чтобы построить прогноз.' : 'Настрой недельный лимит, чтобы рассчитать дневную норму.'}</p>}
-        <div className="cash-forecast-summary">
-          <span>Свободно сейчас</span><strong>{data.free_balance === null ? '—' : formatMoney(data.free_balance)}</strong>
-          <span>Заначка и брони</span><strong>{data.reserve === null ? '—' : formatMoney(data.reserve)}</strong>
-        </div>
-        <p className="cash-forecast-hint">Синий — свободные деньги, пунктир — прогноз, фиолетовый — резерв.</p>
+        {(data.free_balance === null || data.daily_norm === null) && <p className="chart-empty">{data.free_balance === null ? 'Нет начального остатка' : 'Не задан недельный лимит'}</p>}
         {chart.length > 0 && <div className="cash-forecast-chart" role="img" aria-label="Свободный остаток и резерв: история и прогноз">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={chart} margin={{ top: 12, right: 10, left: 0, bottom: 0 }}>
@@ -137,8 +130,11 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
             </LineChart>
           </ResponsiveContainer>
         </div>}
+        <div hidden={!open}>
         <div className="cash-forecast-summary">
-          <span>Минимум · {minimum ? formatFullDate(minimum.date) : (scenario === 'ordinary' ? 'обычный расход' : 'экономия 20%')}</span><strong>{minimum ? formatMoney(minimum.value) : '—'}</strong>
+          <span>Свободно сейчас</span><strong>{data.free_balance === null ? '—' : formatMoney(data.free_balance)}</strong>
+          <span>Заначка и брони</span><strong>{data.reserve === null ? '—' : formatMoney(data.reserve)}</strong>
+          <span>Минимум{minimum && ' · ' + formatFullDate(minimum.date)}</span><strong>{minimum ? formatMoney(minimum.value) : '—'}</strong>
           <span>Через 90 дней</span><strong>{end ? formatMoney(end) : '—'}</strong>
         </div>
         <section className="cash-forecast-form" aria-label="Настройка резерва">
@@ -161,15 +157,22 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
         <section className="cash-forecast-form" aria-label="Ожидаемое поступление">
           <h3>Ожидаемые поступления</h3>
           <label>Название<input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={120} /></label>
-          <DateField label="Дата" value={incomeDate} onChange={setIncomeDate} />
+          <label>Поступление
+            <select value={monthly ? 'monthly' : 'once'} onChange={(event) => setMonthly(event.target.value === 'monthly')}>
+              <option value="once">Разовое</option>
+              <option value="monthly">Ежемесячное</option>
+            </select>
+          </label>
+          <DateField label={monthly ? 'Первое поступление' : 'Дата'} value={incomeDate} onChange={setIncomeDate} />
           <label>Сумма<input inputMode="decimal" value={incomeAmount} onChange={(event) => setIncomeAmount(event.target.value)} /></label>
           <TKButton size="sm" loading={busy} disabled={!title || !incomeAmount} onClick={createIncome}>Добавить поступление</TKButton>
           {data.incomes.map((income) => <div className="cash-forecast-income" key={income.id}>
-            <span>{formatFullDate(income.date)} · {income.title} · {formatMoney(income.amount)}</span>
+            <span>{formatFullDate(income.date)} · {income.title} · {formatMoney(income.amount)}{income.monthly && ' · ежемесячно'}</span>
             {income.operation_id ? <small>Связано с операцией #{income.operation_id}</small> : <label>Операция дохода №<input inputMode="numeric" value={linkIds[income.id] ?? ''} onChange={(event) => setLinkIds((current) => ({ ...current, [income.id]: event.target.value }))} /></label>}
             {!income.operation_id && <TKButton size="sm" variant="surface" loading={busy} disabled={!linkIds[income.id]} onClick={() => void save(() => linkExpectedIncome(income.id, Number(linkIds[income.id])))}>Связать с фактом</TKButton>}
           </div>)}
         </section>
+        </div>
       </>}
     </TKCard>
   )

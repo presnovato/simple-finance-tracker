@@ -135,7 +135,7 @@ export type CashForecast = {
   daily_norm: string | null
   points: Array<{ date: string; ordinary: string | null; saving: string | null }>
   history: Array<{ date: string; free: string | null; reserve: string | null }>
-  incomes: Array<{ id: number; date: string; amount: string; title: string; operation_id: number | null }>
+  incomes: Array<{ id: number; date: string; amount: string; title: string; monthly: boolean; operation_id: number | null }>
   obligations: Array<{ date: string; amount: string; title: string; kind: string }>
   transfers: Array<{ id: number; date: string; direction: 'in' | 'out'; amount: string }>
 }
@@ -156,9 +156,9 @@ export function transferCashReserve(payload: { direction: 'in' | 'out'; amount: 
   })
 }
 
-export function addExpectedIncome(date: string, amount: string, title: string, key: string) {
+export function addExpectedIncome(date: string, amount: string, title: string, key: string, monthly: boolean) {
   return api<CashForecast['incomes'][number]>('/api/cash-forecast/incomes', {
-    method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ date, amount, title }),
+    method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ date, amount, title, monthly }),
   })
 }
 

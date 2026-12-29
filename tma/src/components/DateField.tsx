@@ -29,6 +29,9 @@ export function DateField({
           aria-label={label}
           type="date"
           lang="ru-RU"
+          onClick={({ currentTarget }) => {
+            try { currentTarget.showPicker?.() } catch { /* Embedded browsers may only allow the native picker. */ }
+          }}
           max={max}
           value={value}
           onChange={(event) => onChange(event.target.value)}

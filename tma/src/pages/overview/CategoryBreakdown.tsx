@@ -57,7 +57,6 @@ export function CategoryBreakdown({
           <div className="category-pie" role="img" aria-label={`Расходы по категориям: ${formatMoney(String(total))}`}>
             <div className="category-pie-center" aria-hidden="true">
               <strong>{formatMoney(String(total))}</strong>
-              <span>расходы</span>
             </div>
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
