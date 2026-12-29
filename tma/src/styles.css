@@ -434,7 +434,6 @@ body:has(.app-shell--history, .app-shell--debts) :is([role="dialog"], [data-tk-s
 .subscriptions-page > [role="radiogroup"] { margin-bottom: 16px; }
 .subscription-section { display: grid; min-width: 0; gap: 14px; margin-bottom: 28px; }
 .subscription-form-grid { display: grid; gap: 10px; }
-.subscription-share { margin: -3px 2px 24px; color: var(--muted); font-size: 11px; }
 .subscription-due-list { display: grid; gap: 10px; }
 .subscription-due-card { display: grid; gap: 12px; min-width: 0; }
 .subscription-due-card > div:first-child { display: grid; gap: 5px; min-width: 0; }

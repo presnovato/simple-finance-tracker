@@ -1,7 +1,7 @@
 .sub-calendar { margin-bottom: 28px; }
-.sub-calendar button { border: 0; padding: 0; background: none; cursor: pointer; border-radius: 12px; min-height: 44px; }
+.sub-calendar button, .sub-all button { border: 0; padding: 0; background: none; cursor: pointer; border-radius: 12px; min-height: 44px; }
 .sub-calendar button:disabled { opacity: .4; cursor: default; }
-.sub-calendar button:active:enabled { background: var(--tk-surface-2); }
+.sub-calendar button:active:enabled, .sub-all button:active { background: var(--tk-surface-2); }
 .sub-total { text-align: center; color: var(--tk-text-2); font-size: 13px; margin: 0 0 20px; }
 .sub-total strong { display: block; color: var(--tk-text); font-size: clamp(26px, 10vw, 40px); letter-spacing: -.04em; overflow-wrap: anywhere; }
 .sub-sheet, .sub-list { background: var(--tk-surface); box-shadow: var(--tk-shadow-sm); border-radius: 18px; padding: 8px; }
@@ -20,6 +20,10 @@
 .sub-day { font-size: 11px; }
 .sub-grid sup { position: absolute; right: 0; top: 0; font: bold 10px system-ui; color: var(--tk-surface); background: var(--tk-accent); padding: 2px; border-radius: 6px; }
 .sub-list { padding: 0 14px; margin-top: 16px; }
+.sub-all { margin-top: 0; }
+.sub-all button > span:nth-child(2) { min-width: 0; font-weight: 600; }
+.sub-all small { font-weight: 400; }
+.sub-all .sub-mark { font-size: 32px; }
 .sub-list button { width: 100%; padding: 13px 0; gap: 11px; text-align: left; font-size: 15px; }
 .sub-list button + button { border-top: 1px solid var(--tk-surface-2); border-radius: 0; }
 .sub-list button span:nth-child(2) { flex: 1; overflow-wrap: anywhere; }
@@ -27,7 +31,7 @@
 .sub-list small { margin-top: 3px; }
 .sub-list b { font-weight: 600; }
 @media (max-width: 359px) {
-  .sub-list { padding-right: 64px; }
+  .sub-calendar .sub-list { padding-right: 64px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .sub-grid { animation: sub-turn .32s ease-out; }

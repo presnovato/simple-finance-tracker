@@ -1,17 +1,35 @@
 import type { CSSProperties } from 'react'
 
 // Local SVGs from https://dezigma.com/logos/<slug>/.
-const services = new Map([
-  ['youtube premium', 'youtube'], ['youtube', 'youtube'],
-  ['яндекс плюс', 'yandex-plus'], ['yandex plus', 'yandex-plus'], ['yandex', 'yandex'],
-  ['notion', 'notion'], ['spotify', 'spotify'],
-  ['telegram premium', 'telegram'], ['телеграм премиум', 'telegram'], ['telegram', 'telegram'],
-  ['icloud+', 'icloud'], ['icloud', 'icloud'], ['кинопоиск', 'kinopoisk'], ['kinopoisk', 'kinopoisk'],
-  ['netflix', 'netflix'], ['apple music', 'apple-music'], ['apple tv', 'apple-tv'], ['apple', 'apple'],
-  ['google one', 'google-one'], ['google', 'google'], ['chatgpt', 'chatgpt'], ['chatgpt plus', 'chatgpt'],
-  ['tinkoff pro', 't-bank'], ['т-банк', 't-bank'], ['т-мобайл', 't-mobile'], ['t2', 't2'],
-  ['railway', 'railway'], ['opencode', 'opencode'],
-])
+// More specific names must precede their parent brands.
+const services: Record<string, string[]> = {
+  youtube: ['youtube', 'ютуб', 'ютюб'],
+  'yandex-plus': ['яндекс плюс', 'яндекс plus', 'yandex plus', 'yandex плюс'],
+  yandex: ['яндекс', 'yandex'],
+  notion: ['notion', 'ноушн', 'ноушен'],
+  spotify: ['spotify', 'спотифай'],
+  telegram: ['telegram', 'телеграм', 'телеграмм', 'тг', 'tg'],
+  icloud: ['icloud', 'айклауд'],
+  kinopoisk: ['кинопоиск', 'kinopoisk'],
+  netflix: ['netflix', 'нетфликс'],
+  'apple-music': ['apple music', 'эпл мьюзик', 'эппл мьюзик'],
+  'apple-tv': ['apple tv', 'эпл тв', 'эппл тв'],
+  apple: ['apple', 'эпл', 'эппл'],
+  'google-one': ['google one', 'гугл ван'],
+  google: ['google', 'гугл'],
+  chatgpt: ['chatgpt', 'chat gpt', 'чат гпт', 'чатгпт', 'чат gpt', 'gpt'],
+  't-mobile': ['т мобайл', 't mobile', 'тмобайл', 'tmobile', 'тинькофф мобайл', 'tinkoff mobile'],
+  't-bank': ['tinkoff', 'тинькофф', 'тинькоф', 'т банк', 't bank', 'tbank', 'тбанк'],
+  t2: ['t2', 'т2', 'теле2', 'tele2'],
+  railway: ['railway', 'рейлвей', 'рэйлвей'],
+  opencode: ['opencode', 'open code', 'опенкод', 'опен код'],
+}
+
+export function matchServiceSlug(title: string) {
+  const words = title.toLowerCase().replaceAll('+', ' plus ').replace(/[^\p{L}\p{N}]+/gu, ' ')
+  const name = ` ${words} `
+  return Object.keys(services).find(slug => services[slug].some(key => name.includes(` ${key} `)))
+}
 
 const iconStyle: CSSProperties = {
   width: '100%',
@@ -44,8 +62,7 @@ function fallbackColor(title: string) {
 }
 
 export function SubscriptionIcon({ title }: { title: string }) {
-  const name = title.trim().toLowerCase().replace(/^подписка\s+/u, '').replace(/\s*\([^)]*\)$/u, '').trim()
-  const slug = services.get(name)
+  const slug = matchServiceSlug(title)
   const letters = initials(title)
   return (
     <span role="img" aria-label={title} style={{ ...iconStyle, backgroundColor: slug ? '#fff' : fallbackColor(title) }}>

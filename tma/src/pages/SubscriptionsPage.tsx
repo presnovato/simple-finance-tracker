@@ -1,3 +1,4 @@
+import { SubscriptionIcon } from '../components/SubscriptionIcon'
 import { DateField } from '../components/DateField'
 import { Toast } from '../components/Toast'
 import { SubscriptionCalendar } from '../components/SubscriptionCalendar'
@@ -5,10 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   TKButton,
   TKCard,
-  TKCell,
   TKEmptyState,
   TKInput,
-  TKListGroup,
   TKNoticeBar,
   TKSegmented,
   TKSheet,
@@ -251,25 +250,17 @@ export function SubscriptionsPage({ focus, createRequest }: { focus?: UpcomingFo
           {view === 'all' && (
             <section className="subscription-section" aria-label="Все платежи">
               {active.length ? (
-                <TKListGroup separatorInset={16}>
+                <div className="sub-list sub-all">
                   {active.map((item) => (
-                    <TKCell
-                      key={item.id}
-                      className={item.due ? 'operation-cell needs-review' : 'operation-cell'}
-                      title={item.title}
-                      subtitle={formatDay(item.next_charge) + (item.due ? ' · ждёт оплаты' : '')}
-                      value={<b className="operation-amount расход">{formatMoney(item.amount)}{item.period === 'yearly' ? '/год' : '/мес'}</b>}
-                      onClick={() => { setEditing(item); setSheetOpen(true) }}
-                    />
+                    <button key={item.id} type="button" onClick={() => { setEditing(item); setSheetOpen(true) }}>
+                      <span className="sub-mark" aria-hidden="true"><SubscriptionIcon title={item.title} /></span>
+                      <span>{item.title}<small>{formatDay(item.next_charge)}{item.due && ' · ждёт оплаты'}</small></span>
+                      <b className="operation-amount расход">{formatMoney(item.amount)}{item.period === 'yearly' ? '/год' : '/мес'}</b>
+                    </button>
                   ))}
-                </TKListGroup>
+                </div>
               ) : (
                 <TKEmptyState title="Платежей пока нет" />
-              )}
-              {data.share_percent !== null && (
-                <p className="subscription-share">
-                  Средняя стоимость регулярных платежей — {data.share_percent.replace('.', ',')} % расходов этого месяца
-                </p>
               )}
             </section>
           )}
@@ -317,7 +308,6 @@ function SubscriptionForm({
     amount: subscription?.amount ?? '',
     period: subscription?.period ?? 'monthly' as SubscriptionPeriod,
     next_charge: subscription?.next_charge ?? todayIso(),
-    category: subscription?.category ?? 'Подписки',
     comment: subscription?.comment ?? '',
   }))
   const [saving, setSaving] = useState(false)
@@ -331,7 +321,7 @@ function SubscriptionForm({
         Object.entries(form).filter(([, value]) => value !== ''),
       )
       if (subscription) await patchSubscription(subscription.id, payload)
-      else await createSubscription(payload)
+      else await createSubscription({ ...payload, category: 'Подписки' })
       onSaved()
     } catch (reason) {
       setError((reason as Error).message)
@@ -354,7 +344,6 @@ function SubscriptionForm({
         />
       </div>
       <DateField label="Ближайшая дата оплаты" value={form.next_charge} onChange={(value) => setForm({ ...form, next_charge: value })} />
-      <TKInput label="Категория" value={form.category} onChange={(value) => setForm({ ...form, category: value })} />
       <TKTextarea label="Комментарий" rows={2} value={form.comment} onChange={(value) => setForm({ ...form, comment: value })} />
       {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}
       <TKButton full variant="filled" loading={saving} onClick={() => void submit()}>
