@@ -104,7 +104,18 @@ def test_local_single_never_returns_subscription_intent(monkeypatch):
     assert local_batch.parse_local_single("Netflix 899", today) is None
 
 
+def test_loan_never_becomes_a_local_expense():
+    today = effective_today()
+    for word in ("заем", "заём", "займ"):
+        assert local_batch.parse_local_single(f"600 {word}", today) is None
+        assert local_batch.parse_local_batch(f"обед 250; 600 {word}", today) is None
+
+
 def test_subscription_guard_keeps_explicit_expense_label():
+    for verb in ("купил", "купила", "потратил", "потратила"):
+        parsed = local_batch.parse_local_single(f"{verb} 600 подписку", effective_today())
+        assert parsed["category"] == "Подписки"
+        assert parsed["type"] == "расход"
     assert local_batch.allows_local_parse("расход 600 подписки") is True
     assert local_batch.allows_local_parse("подписка 899") is False
     assert local_batch.allows_local_parse("Netflix 899 в месяц") is False
@@ -231,7 +242,9 @@ async def test_telegram_list_mode_uses_local_parse_for_single_row(
 ):
     _patch_telegram_common(monkeypatch)
     monkeypatch.setattr(capture.llm, "is_available", lambda: False)
-    capture._awaiting_many_shot = True
+    command = FakeMessage("/list")
+    await capture.cmd_many_shot(command)
+    assert "текстом" in command.answers[-1]
     message = FakeMessage("обед 250")
 
     try:

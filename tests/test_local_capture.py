@@ -122,6 +122,14 @@ def test_explicit_category_wins_over_merchant():
     _expense("ВкусВилл 600р транспорт", "Транспорт")
 
 
+def test_inferred_previous_year_requires_review():
+    today = date(2026, 12, 30)
+    inferred = parse_local_operation("31.12 600 продукты", today)
+    assert inferred["date"] == date(2025, 12, 31)
+    assert inferred["needs_review"] is True
+    assert not parse_local_operation("31.12.2025 600 продукты", today)["needs_review"]
+
+
 def test_dates_prefix_relative_and_conflicts():
     assert parse_local_operation("сегодня 600 продукты", TODAY)["date"] == TODAY
     assert parse_local_operation("2026-07-04 600 продукты", TODAY)["date"] == (
@@ -172,13 +180,13 @@ def test_ambiguous_incomes_need_explicit_direction():
     _income("+600 прочее", "Прочее")
     _income("+600 услуги", "Услуги")
     _income("600 зарплата", "Зарплата")
-    _income("600 реклама", "Реклама")
+    assert parse_local_operation("600 реклама", TODAY) is None
+    for text in ("расход 600 реклама", "600 реклама расход", "-600 реклама"):
+        _expense(text, "Прочее", needs_review=True)
     _income("доход 600 реклама", "Реклама")
     for text in (
         "600 услуги",
         "-600 услуги",
-        "расход 600 реклама",
-        "600 реклама расход",
     ):
         assert parse_local_operation(text, TODAY) is None
 

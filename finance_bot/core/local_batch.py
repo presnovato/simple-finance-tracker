@@ -22,7 +22,7 @@ _SUBSCRIPTION_PERIOD = re.compile(
 )
 _SUBSCRIPTION_WORD = re.compile(r"\bподписк\w*", re.IGNORECASE)
 _EXPLICIT_OPERATION_LABEL = re.compile(
-    r"\b(?:расход|доход|трата|покупка|оплата|списание|поступление)\b",
+    r"\b(?:расход|доход|трата|покупка|оплата|списание|поступление|купил[а]?|потратил[а]?)\b",
     re.IGNORECASE,
 )
 

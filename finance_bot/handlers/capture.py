@@ -509,15 +509,12 @@ async def on_undo(callback: CallbackQuery) -> None:
 
 @router.message(Command("список", "list"))
 async def cmd_many_shot(message: Message) -> None:
-    if not llm.is_available():
-        await message.answer(
-            "ИИ-захват не настроен. Для ручного ввода используй /manual."
-        )
-        return
     global _awaiting_many_shot
     _awaiting_many_shot = True
     await message.answer(
         "Пришли скриншот, PDF, TXT или список операций текстом."
+        if llm.is_available() else
+        "Пришли список текстом. Каждую операцию напиши с новой строки."
     )
 
 

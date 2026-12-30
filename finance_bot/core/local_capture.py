@@ -6,7 +6,6 @@
 
 import re
 from datetime import date, timedelta
-from decimal import Decimal
 
 from finance_bot.config import (
     EXPENSE_CATEGORIES,
@@ -322,8 +321,13 @@ def parse_local_operation(text: str, today: date) -> dict | None:
 
     category: str | None
     type_: str
-    needs_review = False
-    if not words:
+    needs_review = bool(
+        explicit_date and explicit_date.year < today.year
+        and raw.split()[0].count(".") == 1
+    )
+    if words == ["реклама"] and explicit_type is None:
+        return None
+    if not words or (words == ["реклама"] and explicit_type == "расход"):
         category = "Прочее"
         type_ = explicit_type or "расход"
         needs_review = True
