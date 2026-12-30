@@ -304,7 +304,9 @@ export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | nu
         value={section}
         onChange={(value) => setSection(value as DebtTarget['kind'])}
       />
-      {section === 'credit' ? (
+      {section === 'credit' && sectionLoading.summary && !summary ? (
+        <div className="debt-inline-loading"><TKSpinner label="Загружаю график погашения" /></div>
+      ) : section === 'credit' ? (
         <section className="debt-section" aria-label="Кредиты">
           <TKCard className="debt-total-card">
             <DebtPayoffChart summary={summary} loading={sectionLoading.summary} error={sectionErrors.summary} />

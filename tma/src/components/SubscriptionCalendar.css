@@ -34,8 +34,8 @@
   .sub-calendar .sub-list { padding-right: 64px; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .sub-grid { animation: sub-turn .32s ease-out; }
-  .sub-total strong { animation: sub-amount .24s ease-out; }
+  .sub-calendar[data-navigated] .sub-grid { animation: sub-turn .32s ease-out; }
+  .sub-calendar[data-navigated] .sub-total strong { animation: sub-amount .24s ease-out; }
 }
 @keyframes sub-turn { from { transform: perspective(800px) rotateX(18deg); opacity: .55; } }
 @keyframes sub-amount { from { transform: translateY(6px); opacity: .25; } }

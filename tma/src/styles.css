@@ -32,10 +32,11 @@ button { color: inherit; }
 }
 
 .app-shell { height: 100dvh; min-height: 0; display: flex; flex-direction: column; overflow: hidden; overscroll-behavior-y: contain; }
-.app-content { min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior-y: contain; }
+.app-content { min-height: 0; flex: 1 1 auto; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior-y: contain; }
 .app-panel { min-width: 0; }
 .app-panel[hidden] { display: none; }
 .app-panel:focus { outline: none; }
+:is(.subscriptions-page, .debts-page) > [role="radiogroup"] { --tk-t2: 0s; }
 .page {
   width: min(100%, var(--page-max));
   margin: 0 auto;

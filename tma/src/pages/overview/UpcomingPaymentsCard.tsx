@@ -35,13 +35,15 @@ export const UpcomingPaymentsCard = memo(function UpcomingPaymentsCard({
   useEffect(() => {
     const token = requests.current.next()
     setError('')
-    setData(null)
     getUpcoming(includeContext)
       .then((result) => {
         if (requests.current.isCurrent(token)) setData(result)
       })
       .catch((reason: Error) => {
-        if (requests.current.isCurrent(token)) setError(reason.message)
+        if (requests.current.isCurrent(token)) {
+          setData(null)
+          setError(reason.message)
+        }
       })
     return () => { requests.current.invalidate() }
   }, [includeContext, refreshToken])

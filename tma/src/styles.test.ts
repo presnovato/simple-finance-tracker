@@ -5,6 +5,10 @@ import { describe, expect, it } from 'vitest'
 const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8')
 
 describe('mobile action and sheet layout', () => {
+  it('keeps panel width stable when switching between short and long tabs', () => {
+    expect(styles).toMatch(/\.app-content\s*\{[^}]*scrollbar-gutter:\s*stable;/)
+  })
+
   it('keeps the global action in layout flow and unavailable while a modal sheet is open', () => {
     expect(styles).toMatch(/\.add-fab\s*\{[^}]*position:\s*relative;/s)
     expect(styles).toMatch(/\.app-shell:has\(\[aria-modal="true"\]\)\s+\.add-fab\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none;/s)

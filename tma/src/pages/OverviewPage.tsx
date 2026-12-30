@@ -76,7 +76,6 @@ export function OverviewPage({
     const token = summaryRequests.current.next()
     setLoading(true)
     setError('')
-    setPreviousSummary(null)
     // Read the last known mode only to skip a comparison request for anchor
     // mode. Keeping it out of the dependency list avoids refetching summary
     // when its own response updates state.
@@ -93,9 +92,12 @@ export function OverviewPage({
         setBalanceRefreshPending(false)
         // Comparison is optional: it must never delay the current period or
         // keep loading active if the previous-month request fails or hangs.
-        if (data.period_mode !== 'month' || !previousRequest) return
+        if (data.period_mode !== 'month' || !previousRequest) {
+          setPreviousSummary(null)
+          return
+        }
         void previousRequest.then((previous) => {
-          if (previous && summaryRequests.current.isCurrent(token)) {
+          if (summaryRequests.current.isCurrent(token)) {
             setPreviousSummary(previous)
           }
         })

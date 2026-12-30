@@ -9,6 +9,7 @@ type Props = { today: string; charges: UpcomingCharge[]; onOpen: (id: number) =>
 
 export function SubscriptionCalendar({ today, charges, onOpen }: Props) {
   const [offset, setOffset] = useState(0)
+  const [hasNavigated, setHasNavigated] = useState(false)
   const [selected, select] = useState('')
   const touch = useRef<React.Touch | null>(null)
   const month = shiftMonth(today.slice(0, 7), offset)
@@ -23,12 +24,13 @@ export function SubscriptionCalendar({ today, charges, onOpen }: Props) {
 
   function move(step: number) {
     if (offset + step < 0 || offset + step > 12) return
+    setHasNavigated(true)
     setOffset(offset + step)
     select('')
   }
 
   return (
-    <section className="sub-calendar" aria-label="Календарь списаний">
+    <section className="sub-calendar" data-navigated={hasNavigated || undefined} aria-label="Календарь списаний">
       <div className="sub-total" aria-live="polite">
         <strong key={month}>{formatMoney(cents / 100)}</strong>
         {offset ? 'К оплате за ' + first.toLocaleString('ru', { month: 'long' }) : 'Осталось оплатить в этом месяце'}

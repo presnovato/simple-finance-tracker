@@ -8,6 +8,7 @@ it('shows only this month, totals cents and groups charges on the same date', ()
     charge_date: i === 2 ? '2027-01-01' : '2026-12-26',
   }))
   const html = renderToStaticMarkup(<SubscriptionCalendar today="2026-12-26" charges={charges} onOpen={() => {}} />)
+  expect(html).not.toContain('data-navigated')
   expect(html).toContain('3,55 ₽')
   expect(html).toContain('<sup>+1</sup>')
   expect(html).toContain('aria-current="date"')
