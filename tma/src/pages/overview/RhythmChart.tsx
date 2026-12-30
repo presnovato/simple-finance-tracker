@@ -1,4 +1,4 @@
-import { useImperativeHandle, useRef, type Ref } from 'react'
+import { memo, useImperativeHandle, useMemo, useRef, type Ref } from 'react'
 import {
   Bar,
   CartesianGrid,
@@ -28,7 +28,7 @@ function ActiveDay({ target }: { target: Ref<string> }) {
   return null
 }
 
-export function RhythmChart({
+export const RhythmChart = memo(function RhythmChart({
   summary,
   selectedDate,
   onOpenHistory,
@@ -37,12 +37,17 @@ export function RhythmChart({
   selectedDate: string | null
   onOpenHistory: (preset: HistoryPreset) => void
 }) {
-  const chartDays = summary.days.map((day) => ({
-    ...day,
-    expenseValue: Number(day.expense),
-    incomeValue: Number(day.income),
-  }))
-  const hasChartData = chartDays.some((day) => day.expenseValue > 0 || day.incomeValue > 0)
+  const { chartDays, hasChartData } = useMemo(() => {
+    const days = summary.days.map((day) => ({
+      ...day,
+      expenseValue: Number(day.expense),
+      incomeValue: Number(day.income),
+    }))
+    return {
+      chartDays: days,
+      hasChartData: days.some((day) => day.expenseValue > 0 || day.incomeValue > 0),
+    }
+  }, [summary.days])
   const activeDay = useRef<string>(null)
 
   const openDate = (opDate: string) => {
@@ -106,6 +111,7 @@ export function RhythmChart({
                 name="Расход"
                 fill="var(--red)"
                 radius={[5, 5, 2, 2]}
+                isAnimationActive={false}
                 onClick={handleBarClick}
               />
               <Bar
@@ -113,6 +119,7 @@ export function RhythmChart({
                 name="Доход"
                 fill="var(--green)"
                 radius={[5, 5, 2, 2]}
+                isAnimationActive={false}
                 onClick={handleBarClick}
               />
             </ComposedChart>
@@ -123,4 +130,4 @@ export function RhythmChart({
       )}
     </TKCard>
   )
-}
+})

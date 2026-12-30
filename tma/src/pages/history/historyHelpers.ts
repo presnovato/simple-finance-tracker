@@ -1,4 +1,30 @@
-import type { Categories, Operation } from '../../types'
+import type { Categories, HistoryPreset, Operation, OperationType } from '../../types'
+
+export interface HistoryPresetFilters {
+  groups: string[]
+  type: OperationType | ''
+  useAnchor: boolean
+  date: string
+  dateFrom: string
+  dateTo: string
+  needsReview: boolean
+}
+
+export function historyFiltersFromPreset(preset: HistoryPreset): HistoryPresetFilters {
+  const uncategorized = Boolean(preset.category_null || preset.category === 'Без категории')
+  const category = preset.category
+  return {
+    groups: uncategorized ? ['none'] : category
+      ? (preset.type ? [preset.type] : ['расход', 'доход']).map(kind => kind + ':' + category)
+      : [],
+    type: category && !uncategorized ? '' : preset.type || '',
+    useAnchor: Boolean(preset.since_anchor && (preset.date || preset.date_from)),
+    date: preset.date || '',
+    dateFrom: preset.date_from || '',
+    dateTo: preset.date_to || '',
+    needsReview: Boolean(preset.needs_review),
+  }
+}
 
 export function historyCategoryChips(
   categories: Categories,

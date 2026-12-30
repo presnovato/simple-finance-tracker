@@ -3,7 +3,7 @@ import { AppIcon } from '../../components/AppIcon'
 import { trimEmptyStart } from '../../chart'
 import { DateField, formatFullDate } from '../../components/DateField'
 import { Toast } from '../../components/Toast'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import {
   CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, ResponsiveContainer,
   Tooltip, XAxis, YAxis,
@@ -19,7 +19,69 @@ import { formatMoney, formatPeriodAxisDay, formatRubles } from '../../format'
 import { createLatestRequest } from '../../latestRequest'
 import { todayIsoDate } from './overviewHelpers'
 
-export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }) {
+type ForecastPayment = CashForecast['obligations'][number]
+
+type ForecastChartPoint = {
+  date: string
+  forecast: number | null
+  free: number | null
+  reserve: number | null
+}
+
+const ForecastChart = memo(function ForecastChart({
+  chart,
+  points,
+  payments,
+  today,
+  freeBalance,
+}: {
+  chart: ForecastChartPoint[]
+  points: CashForecast['points']
+  payments: ForecastPayment[]
+  today: string
+  freeBalance: string | null
+}) {
+  const paymentsByDate = useMemo(() => {
+    const byDate = new Map<string, ForecastPayment[]>()
+    for (const item of payments) {
+      const existing = byDate.get(item.date)
+      if (existing) existing.push(item)
+      else byDate.set(item.date, [item])
+    }
+    return byDate
+  }, [payments])
+
+  return (
+    <div className="cash-forecast-chart" role="img" aria-label="Свободный остаток и резерв: история и прогноз">
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={chart} margin={{ top: 12, right: 10, left: 0, bottom: 0 }}>
+          <CartesianGrid vertical={false} stroke="#242834" strokeDasharray="3 6" />
+          <XAxis dataKey="date" interval="preserveStartEnd" tickFormatter={formatPeriodAxisDay} tick={{ fill: '#777e90', fontSize: 11 }} axisLine={false} tickLine={false} minTickGap={28} />
+          <YAxis tick={{ fill: '#777e90', fontSize: 11 }} axisLine={false} tickLine={false} width={60} />
+          <Tooltip contentStyle={{ background: '#171a22', border: '1px solid #2d3240', borderRadius: 12 }} labelFormatter={(value) => {
+            const dayPayments = paymentsByDate.get(String(value))
+            return <>
+              {formatFullDate(String(value))}
+              {dayPayments?.map((item, index) => (
+                <span className="forecast-payment" key={index}>{item.title} · −{formatMoney(item.amount)}</span>
+              ))}
+            </>
+          }} formatter={(value, name) => [value == null ? 'Нет данных' : formatMoney(String(value)), name === 'free' ? 'Свободно · факт' : name === 'forecast' ? 'Свободно · прогноз' : 'Заначка и брони']} />
+          {points.map(point => point.ordinary !== null && paymentsByDate.has(point.date) && (
+            <ReferenceDot key={point.date} x={point.date} y={Number(point.ordinary)} r={3.5} fill="#ffca6a" stroke="#171a22" />
+          ))}
+          <ReferenceLine x={today} stroke="#ffca6a" strokeDasharray="4 4" />
+          {freeBalance !== null && <ReferenceDot x={today} y={Number(freeBalance)} ifOverflow="extendDomain" r={4} fill="#68b8ff" stroke="none" />}
+          <Line type="linear" dataKey="forecast" stroke="#68b8ff" strokeDasharray="5 4" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
+          <Line type="linear" dataKey="free" name="free" stroke="#68b8ff" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
+          <Line type="linear" dataKey="reserve" name="reserve" stroke="#c19cff" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  )
+})
+
+export const CashForecastCard = memo(function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }) {
   const [data, setData] = useState<CashForecast | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -55,7 +117,7 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshToken])
 
-  const chart = useMemo(() => {
+  const chart = useMemo<ForecastChartPoint[]>(() => {
     if (!data) return []
     return trimEmptyStart([
       ...data.history.map((point) => ({ date: point.date, forecast: null, free: point.free === null ? null : Number(point.free), reserve: point.reserve === null ? null : Number(point.reserve) })),
@@ -101,13 +163,22 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
     setTitle('')
   })
 
-  const points = data?.points.slice(0, 31) ?? []
-  const payments = data?.obligations.filter(item => item.kind === 'subscription' || item.kind === 'expected_expense') ?? []
-  const minimum = points.reduce<{ value: string; date: string } | null>((lowest, point) => {
-    const value = point.ordinary
-    return value !== null && (lowest === null || Number(value) < Number(lowest.value)) ? { value, date: point.date } : lowest
-  }, null)
-  const end = points.at(-1)?.ordinary ?? null
+  const { points, payments, minimum, end } = useMemo(() => {
+    const nextPoints: CashForecast['points'] = data?.points.slice(0, 31) ?? []
+    const nextPayments: ForecastPayment[] = data?.obligations.filter(
+      item => item.kind === 'subscription' || item.kind === 'expected_expense',
+    ) ?? []
+    const nextMinimum = nextPoints.reduce<{ value: string; date: string } | null>((lowest, point) => {
+      const value = point.ordinary
+      return value !== null && (lowest === null || Number(value) < Number(lowest.value)) ? { value, date: point.date } : lowest
+    }, null)
+    return {
+      points: nextPoints,
+      payments: nextPayments,
+      minimum: nextMinimum,
+      end: nextPoints.at(-1)?.ordinary ?? null,
+    }
+  }, [data])
 
   return (
     <TKCard className="cash-forecast-card">
@@ -123,29 +194,15 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
       {!data && !error && <TKSpinner label="Загружаю прогноз" />}
       {data && <>
         {(data.free_balance === null || data.daily_norm === null) && <p className="chart-empty">{data.free_balance === null ? 'Нет начального остатка' : 'Не задан недельный лимит'}</p>}
-        {chart.length > 0 && <div className="cash-forecast-chart" role="img" aria-label="Свободный остаток и резерв: история и прогноз">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={chart} margin={{ top: 12, right: 10, left: 0, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke="#242834" strokeDasharray="3 6" />
-              <XAxis dataKey="date" interval="preserveStartEnd" tickFormatter={formatPeriodAxisDay} tick={{ fill: '#777e90', fontSize: 11 }} axisLine={false} tickLine={false} minTickGap={28} />
-              <YAxis tick={{ fill: '#777e90', fontSize: 11 }} axisLine={false} tickLine={false} width={60} />
-              <Tooltip contentStyle={{ background: '#171a22', border: '1px solid #2d3240', borderRadius: 12 }} labelFormatter={(value) => <>
-                {formatFullDate(String(value))}
-                {payments.filter(item => item.date === value).map((item, index) => (
-                  <span className="forecast-payment" key={index}>{item.title} · −{formatMoney(item.amount)}</span>
-                ))}
-              </>} formatter={(value, name) => [value == null ? 'Нет данных' : formatMoney(String(value)), name === 'free' ? 'Свободно · факт' : name === 'forecast' ? 'Свободно · прогноз' : 'Заначка и брони']} />
-              {points.map(point => point.ordinary !== null && payments.some(item => item.date === point.date) && (
-                <ReferenceDot key={point.date} x={point.date} y={Number(point.ordinary)} r={3.5} fill="#ffca6a" stroke="#171a22" />
-              ))}
-              <ReferenceLine x={data.today} stroke="#ffca6a" strokeDasharray="4 4" />
-              {data.free_balance !== null && <ReferenceDot x={data.today} y={Number(data.free_balance)} ifOverflow="extendDomain" r={4} fill="#68b8ff" stroke="none" />}
-              <Line type="linear" dataKey="forecast" stroke="#68b8ff" strokeDasharray="5 4" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
-              <Line type="linear" dataKey="free" name="free" stroke="#68b8ff" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
-              <Line type="linear" dataKey="reserve" name="reserve" stroke="#c19cff" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>}
+        {chart.length > 0 && (
+          <ForecastChart
+            chart={chart}
+            points={points}
+            payments={payments}
+            today={data.today}
+            freeBalance={data.free_balance}
+          />
+        )}
         <div className="cash-forecast-summary">
           <MetricTile label="Свободно сейчас" value={formatRubles(data.free_balance)} />
           <MetricTile label="Заначка и брони" value={formatRubles(data.reserve)} />
@@ -195,4 +252,4 @@ export function CashForecastCard({ refreshToken = 0 }: { refreshToken?: number }
       </>}
     </TKCard>
   )
-}
+})

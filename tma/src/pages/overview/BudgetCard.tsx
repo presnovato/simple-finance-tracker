@@ -1,5 +1,5 @@
 import { AppIcon } from '../../components/AppIcon'
-import { useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import {
   CartesianGrid,
   Line,
@@ -13,7 +13,7 @@ import {
 import { TKButton, TKCard, TKProgress } from 'tg-mini-app-uikit'
 
 import { formatDay, formatMoney, formatShortDay } from '../../format'
-import type { BudgetResponse, HistoryPreset } from '../../types'
+import type { BudgetDailyPoint, BudgetResponse, HistoryPreset } from '../../types'
 import {
   budgetDailySeries,
   budgetRemainingLabel,
@@ -25,7 +25,66 @@ import {
 
 const weekday = new Intl.DateTimeFormat('ru-RU', { weekday: 'short' })
 
-export function BudgetCard({
+function formatWeekdayTick(date: string): string {
+  return weekday.format(new Date(`${date}T12:00:00`))
+}
+
+const BudgetDailyChart = memo(function BudgetDailyChart({
+  daily,
+  activeDate,
+  onSelectDate,
+}: {
+  daily: BudgetDailyPoint[]
+  activeDate: string
+  onSelectDate: (date: string) => void
+}) {
+  return (
+    <div className="budget-daily-chart" role="group" aria-label="График накопленного расхода и плана по дням недели">
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart
+          data={daily}
+          margin={{ top: 12, right: 0, left: 0, bottom: 0 }}
+          onClick={({ activeLabel }) => {
+            if (typeof activeLabel === 'string') onSelectDate(activeLabel)
+          }}
+          accessibilityLayer
+        >
+          <CartesianGrid vertical={false} stroke="#242834" strokeDasharray="3 6" />
+          <XAxis dataKey="date" height={22} tickFormatter={formatWeekdayTick} tick={{ fill: '#777e90', fontSize: 10 }} axisLine={false} tickLine={false} interval={0} />
+          <YAxis tickFormatter={(value) => `${value}`} tick={{ fill: '#777e90', fontSize: 9 }} axisLine={false} tickLine={false} width={40} />
+          <Tooltip
+            contentStyle={{ background: '#171a22', border: '1px solid #2d3240', borderRadius: 12, fontSize: 11 }}
+            labelFormatter={(label) => formatDayLabel(String(label))}
+            formatter={(value) => formatMoney(String(value))}
+          />
+          {activeDate && <ReferenceLine x={activeDate} stroke="#777e90" strokeDasharray="3 4" />}
+          <Line
+            type="monotone"
+            dataKey="spentValue"
+            name="Факт"
+            stroke="#77e6b6"
+            strokeWidth={2.5}
+            dot={{ r: 3, fill: '#77e6b6', strokeWidth: 0 }}
+            activeDot={{ r: 5 }}
+            isAnimationActive={false}
+          />
+          <Line
+            type="monotone"
+            dataKey="planValue"
+            name="План"
+            stroke="#ffca6a"
+            strokeWidth={2}
+            strokeDasharray="5 4"
+            dot={{ r: 2, fill: '#ffca6a', strokeWidth: 0 }}
+            isAnimationActive={false}
+          />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  )
+})
+
+export const BudgetCard = memo(function BudgetCard({
   budget,
   onConfigure,
   onSelectWeek,
@@ -45,6 +104,8 @@ export function BudgetCard({
   const activeDate = budget.daily?.some((day) => day.date === selectedDate)
     ? selectedDate
     : budget.daily?.[0]?.date ?? ''
+  const dailySeries = useMemo(() => budgetDailySeries(budget.daily ?? []), [budget.daily])
+  const selectDate = useCallback((date: string) => setSelectedDate(date), [])
   const outsideSpent = outsideSelectedSpent(budget)
   const outsideValue =
     outsideSpent !== null && Number(outsideSpent) > 0 ? outsideSpent : null
@@ -121,48 +182,11 @@ export function BudgetCard({
               className="budget-daily"
               aria-label={`Недельный бюджет ${formatDay(budget.week_start)} — ${formatDay(budget.week_end)}: план и расход по дням`}
             >
-              <div className="budget-daily-chart" role="group" aria-label="График накопленного расхода и плана по дням недели">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
-                    data={budgetDailySeries(budget.daily)}
-                    margin={{ top: 12, right: 0, left: 0, bottom: 0 }}
-                    onClick={({ activeLabel }) => {
-                      if (typeof activeLabel === 'string') setSelectedDate(activeLabel)
-                    }}
-                    accessibilityLayer
-                  >
-                    <CartesianGrid vertical={false} stroke="#242834" strokeDasharray="3 6" />
-                    <XAxis dataKey="date" height={22} tickFormatter={(date) => weekday.format(new Date(`${date}T12:00:00`))} tick={{ fill: '#777e90', fontSize: 10 }} axisLine={false} tickLine={false} interval={0} />
-                    <YAxis tickFormatter={(value) => `${value}`} tick={{ fill: '#777e90', fontSize: 9 }} axisLine={false} tickLine={false} width={40} />
-                    <Tooltip
-                      contentStyle={{ background: '#171a22', border: '1px solid #2d3240', borderRadius: 12, fontSize: 11 }}
-                      labelFormatter={(label) => formatDayLabel(String(label))}
-                      formatter={(value) => formatMoney(String(value))}
-                    />
-                    {activeDate && <ReferenceLine x={activeDate} stroke="#777e90" strokeDasharray="3 4" />}
-                    <Line
-                      type="monotone"
-                      dataKey="spentValue"
-                      name="Факт"
-                      stroke="#77e6b6"
-                      strokeWidth={2.5}
-                      dot={{ r: 3, fill: '#77e6b6', strokeWidth: 0 }}
-                      activeDot={{ r: 5 }}
-                      isAnimationActive={false}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="planValue"
-                      name="План"
-                      stroke="#ffca6a"
-                      strokeWidth={2}
-                      strokeDasharray="5 4"
-                      dot={{ r: 2, fill: '#ffca6a', strokeWidth: 0 }}
-                      isAnimationActive={false}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
+              <BudgetDailyChart
+                daily={dailySeries}
+                activeDate={activeDate}
+                onSelectDate={selectDate}
+              />
               <div className="budget-daily-selectors" role="group" aria-label="Выбрать день для деталей расходов">
                 <button type="button" aria-label="Предыдущая неделя" disabled={!previousWeekStart}
                   onClick={() => previousWeekStart && onSelectWeek(previousWeekStart)}>
@@ -258,4 +282,4 @@ export function BudgetCard({
       )}
     </TKCard>
   )
-}
+})

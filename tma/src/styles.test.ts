@@ -35,6 +35,6 @@ describe('wide-screen analytics layout and keyboard focus', () => {
     expect(styles).toMatch(/\.overview-workspace\s*\{[^}]*display:\s*grid;/)
     expect(styles).toMatch(/@media \(min-width:\s*1100px\)\s*\{[\s\S]*\.app-shell--overview\s*\{[^}]*--page-max:\s*1360px;[\s\S]*\.overview-workspace\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/s)
     expect(styles).not.toContain('.rhythm-day-selectors')
-    expect(styles).toContain('.history-filter-options + .overview-review-card')
+    expect(styles).toMatch(/\.overview-review-card,[^{]+\{[^}]*margin-bottom:\s*18px;/)
   })
 })

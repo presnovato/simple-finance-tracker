@@ -43,6 +43,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 }
 
 try {
+  if (!window.Telegram?.WebApp) await import('@tg-mini-app/telegram/bridge')
   initTelegram()
 } catch (error) {
   console.warn('Telegram WebApp initialization failed', error)

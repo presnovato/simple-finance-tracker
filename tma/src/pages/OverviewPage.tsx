@@ -1,6 +1,6 @@
 import { AppIcon } from '../components/AppIcon'
 import { Toast } from '../components/Toast'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { TKButton, TKNoticeBar, TKSheet } from 'tg-mini-app-uikit'
 
 import { api, getBudget, queryString } from '../api'
@@ -22,7 +22,7 @@ import { LiquidityMetricTile } from './overview/LiquidityMetricTile'
 import { MetricTile } from './overview/MetricTile'
 import { RhythmChart } from './overview/RhythmChart'
 import { UpcomingPaymentsCard } from './overview/UpcomingPaymentsCard'
-import { periodComparison } from './overview/overviewHelpers'
+import { periodComparison, summaryRequestMonths } from './overview/overviewHelpers'
 
 interface Props {
   openHistory: (preset: HistoryPreset) => void
@@ -77,21 +77,28 @@ export function OverviewPage({
     setLoading(true)
     setError('')
     setPreviousSummary(null)
-    api<Summary>(`/api/summary${queryString({ month })}`)
-      .then(async (data) => {
+    // Read the last known mode only to skip a comparison request for anchor
+    // mode. Keeping it out of the dependency list avoids refetching summary
+    // when its own response updates state.
+    const requestMonths = summaryRequestMonths(month, summary?.period_mode ?? null)
+    const previousRequest = requestMonths.previous
+      ? api<Summary>(
+        `/api/summary${queryString({ month: requestMonths.previous })}`,
+      ).catch(() => null)
+      : null
+    api<Summary>(`/api/summary${queryString({ month: requestMonths.current })}`)
+      .then((data) => {
         if (!summaryRequests.current.isCurrent(token)) return
         setSummary(data)
         setBalanceRefreshPending(false)
-        if (data.period_mode !== 'month') return
-        try {
-          const previous = await api<Summary>(
-            `/api/summary${queryString({ month: shiftMonth(month, -1) })}`,
-          )
-          if (!summaryRequests.current.isCurrent(token)) return
-          setPreviousSummary(previous)
-        } catch {
-          // The comparison note is optional; the current period stays visible.
-        }
+        // Comparison is optional: it must never delay the current period or
+        // keep loading active if the previous-month request fails or hangs.
+        if (data.period_mode !== 'month' || !previousRequest) return
+        void previousRequest.then((previous) => {
+          if (previous && summaryRequests.current.isCurrent(token)) {
+            setPreviousSummary(previous)
+          }
+        })
       })
       .catch((reason: Error) => {
         if (summaryRequests.current.isCurrent(token)) setError(reason.message)
@@ -129,9 +136,11 @@ export function OverviewPage({
   }, [budgetRefresh, budgetWeekStart])
 
   const periodReady = !balanceRefreshPending && summary !== null && (summary.period_mode === 'anchor' || summary.month === month)
+  const periodMode = summary?.period_mode
   const budgetMatches = Boolean(
     budget && (!budgetWeekStart ? budget.is_current : budget.week_start === budgetWeekStart),
   )
+  const monthLabel = useMemo(() => monthTitle(month), [month])
 
   const changeMonth = (next: string) => {
     if (next === month) return
@@ -143,14 +152,14 @@ export function OverviewPage({
     setMonth(next)
   }
 
-  const selectBudgetWeek = (weekStart: string) => {
+  const selectBudgetWeek = useCallback((weekStart: string) => {
     setBudgetLoading(true)
     setBudgetError('')
     setBudget(null)
     onBudgetWeekChange(weekStart)
-  }
+  }, [onBudgetWeekChange])
 
-  const openDrilldown = (preset: HistoryPreset) => {
+  const openDrilldown = useCallback((preset: HistoryPreset) => {
     if (preset.category) {
       setSelectedCategory(preset.category)
       setSelectedDate(null)
@@ -159,8 +168,17 @@ export function OverviewPage({
       setSelectedDate(preset.date)
       setSelectedCategory(null)
     }
-    openHistory({ ...preset, since_anchor: preset.since_anchor ?? (summary?.period_mode === 'anchor') })
-  }
+    openHistory({ ...preset, since_anchor: preset.since_anchor ?? (periodMode === 'anchor') })
+  }, [openHistory, periodMode])
+
+  const openBudgetSettings = useCallback(() => setBudgetSheetOpen(true), [])
+  const openUpcomingItem = useCallback(
+    (kind: 'subscription' | 'debt' | 'personal_debt', id: number) => openUpcoming(kind, id),
+    [openUpcoming],
+  )
+  const openBudgetHistory = useCallback((preset: HistoryPreset) => {
+    if (budget) onBudgetDrilldown(preset, budget.week_start)
+  }, [budget, onBudgetDrilldown])
 
   return (
     <div className="page overview-page" aria-busy={loading || budgetLoading || undefined}>
@@ -177,7 +195,7 @@ export function OverviewPage({
             onClick={() => changeMonth(shiftMonth(month, -1))}
           ><AppIcon name="chevronLeft" /></button>
           <div className="month-period-title">
-            <strong>{monthTitle(month)}</strong>
+            <strong>{monthLabel}</strong>
           </div>
           <button type="button" className="app-icon-button"
             aria-label="Следующий месяц"
@@ -196,83 +214,89 @@ export function OverviewPage({
         <PageError message={error} onRetry={() => setSummaryRefresh((value) => value + 1)} />
       )}
 
-      {summary && (
-        <div hidden={!periodReady} className="overview-period">
-          {error && (
-            <Toast><TKNoticeBar
-              className="notification-toast" role="alert" aria-live="assertive" tone="red"
-              action={(
-                <TKButton size="sm" variant="plain" onClick={() => setSummaryRefresh((value) => value + 1)}>
-                  Повторить
-                </TKButton>
-              )}
-            >
-              {error}
-            </TKNoticeBar></Toast>
-          )}
+      <div hidden={!periodReady} className="overview-period">
+        {summary && (
+          <>
+            {error && (
+              <Toast><TKNoticeBar
+                className="notification-toast" role="alert" aria-live="assertive" tone="red"
+                action={(
+                  <TKButton size="sm" variant="plain" onClick={() => setSummaryRefresh((value) => value + 1)}>
+                    Повторить
+                  </TKButton>
+                )}
+              >
+                {error}
+              </TKNoticeBar></Toast>
+            )}
 
-          <div className="summary-metrics">
-            <MetricTile
-              className="metric-income"
-              label="Доход"
-              value={formatMoney(summary.income)}
-              note={periodComparison(summary.income, previousSummary?.income)}
+            <div className="summary-metrics">
+              <MetricTile
+                className="metric-income"
+                label="Доход"
+                value={formatMoney(summary.income)}
+                note={periodComparison(summary.income, previousSummary?.income)}
+              />
+              <MetricTile
+                className="metric-expense"
+                label="Расход"
+                value={formatMoney(summary.expense)}
+                note={periodComparison(summary.expense, previousSummary?.expense)}
+              />
+              <MetricTile
+                className={`balance-tile${Number(summary.balance) < 0 ? ' metric-expense' : ''}`}
+                label="Баланс"
+                value={formatMoney(summary.balance)}
+              />
+              <LiquidityMetricTile
+                balance={cashBalance}
+                error={cashBalanceError}
+                saving={savingBalance}
+                onOpen={() => setAnchorSheetOpen(true)}
+              />
+            </div>
+          </>
+        )}
+
+        <div className="overview-workspace">
+          <div className="overview-column overview-column--primary">
+            <UpcomingPaymentsCard
+              refreshToken={summaryRefresh}
+              onOpen={openUpcomingItem}
+              onOpenSubscriptions={openSubscriptions}
             />
-            <MetricTile
-              className="metric-expense"
-              label="Расход"
-              value={formatMoney(summary.expense)}
-              note={periodComparison(summary.expense, previousSummary?.expense)}
-            />
-            <MetricTile
-              className={`balance-tile${Number(summary.balance) < 0 ? ' metric-expense' : ''}`}
-              label="Баланс"
-              value={formatMoney(summary.balance)}
-            />
-            <LiquidityMetricTile
-              balance={cashBalance}
-              error={cashBalanceError}
-              saving={savingBalance}
-              onOpen={() => setAnchorSheetOpen(true)}
-            />
+            {!budgetMatches && !budgetError && (
+              <div className="overview-budget-loading">
+                <PageLoading label="Загружаю бюджет" />
+              </div>
+            )}
+            {budgetError && !budgetMatches && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{budgetError}</TKNoticeBar></Toast>}
+            {budgetMatches && budget && (
+              <BudgetCard
+                budget={budget}
+                onConfigure={openBudgetSettings}
+                onSelectWeek={selectBudgetWeek}
+                onOpenHistory={openBudgetHistory}
+              />
+            )}
+            {budgetError && budgetMatches && (
+              <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{budgetError}</TKNoticeBar></Toast>
+            )}
           </div>
 
-          <div className="overview-workspace">
-            <div className="overview-column overview-column--primary">
-              <UpcomingPaymentsCard
-                refreshToken={summaryRefresh}
-                onOpen={(kind, id) => openUpcoming(kind, id)}
-                onOpenSubscriptions={openSubscriptions}
-              />
-              {!budgetMatches && !budgetError && (
-                <div className="overview-budget-loading">
-                  <PageLoading label="Загружаю бюджет" />
-                </div>
-              )}
-              {budgetError && !budgetMatches && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{budgetError}</TKNoticeBar></Toast>}
-              {budgetMatches && budget && (
-                <BudgetCard
-                  budget={budget}
-                  onConfigure={() => setBudgetSheetOpen(true)}
-                  onSelectWeek={selectBudgetWeek}
-                  onOpenHistory={(preset) => onBudgetDrilldown(preset, budget.week_start)}
-                />
-              )}
-              {budgetError && budgetMatches && (
-                <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{budgetError}</TKNoticeBar></Toast>
-              )}
-            </div>
-
-            <div className="overview-column overview-column--dynamics">
+          <div className="overview-column overview-column--dynamics">
+            {summary && (
               <RhythmChart
                 summary={summary}
                 selectedDate={selectedDate}
                 onOpenHistory={openDrilldown}
               />
-              <CashForecastCard refreshToken={summaryRefresh + budgetRefresh} />
-            </div>
+            )}
+            <CashForecastCard refreshToken={summaryRefresh + budgetRefresh} />
+          </div>
 
-            <div className="overview-column overview-column--details">
+          <div className="overview-column overview-column--details">
+            {summary && (
               <AnalyticsBlock
                 periodReady={periodReady}
                 refreshToken={summaryRefresh}
@@ -281,10 +305,10 @@ export function OverviewPage({
                 selectedCategory={selectedCategory}
                 onOpenHistory={openDrilldown}
               />
-            </div>
+            )}
           </div>
         </div>
-      )}
+      </div>
 
       <TKSheet
         open={budgetSheetOpen}

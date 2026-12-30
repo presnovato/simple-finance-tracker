@@ -1,6 +1,6 @@
 import { AppIcon } from '../../components/AppIcon'
 import { Toast } from '../../components/Toast'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { TKCard, TKNoticeBar, TKSpinner } from 'tg-mini-app-uikit'
 
 import { getCategoryComparison } from '../../api'
@@ -33,7 +33,7 @@ interface Props {
   onOpenHistory: (preset: HistoryPreset) => void
 }
 
-export function AnalyticsBlock({
+export const AnalyticsBlock = memo(function AnalyticsBlock({
   periodReady,
   refreshToken,
   month,
@@ -140,4 +140,4 @@ export function AnalyticsBlock({
       )}
     </TKCard>
   )
-}
+})

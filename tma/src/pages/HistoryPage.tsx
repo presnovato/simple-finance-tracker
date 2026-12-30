@@ -29,7 +29,7 @@ import { AppIcon } from '../components/AppIcon'
 import './history/history.css'
 import { HistoryGroups } from './history/HistoryGroups'
 import { claimHistoryCreateRequest } from './history/historyCreateRequest'
-import { historyCategoryChips } from './history/historyHelpers'
+import { historyCategoryChips, historyFiltersFromPreset } from './history/historyHelpers'
 import { OperationEditor } from './history/OperationEditor'
 import { ReviewQueueCard } from './overview/ReviewQueueCard'
 
@@ -57,20 +57,21 @@ export function HistoryPage({
     const month = todayMonth()
     return { date_from: month + '-01', date_to: monthEnd(month) }
   }, [requestedPreset])
+  const [initialFilters] = useState(() => historyFiltersFromPreset(preset))
   const [items, setItems] = useState<Operation[]>([])
   const [categories, setCategories] = useState<Categories>({ expense: [], income: [], archived_expense: [] })
-  const [groups, setGroups] = useState<string[]>([])
+  const [groups, setGroups] = useState<string[]>(initialFilters.groups)
   const [categoryOpen, setCategoryOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [flow, setFlow] = useState<HistoryFlow | null>(null)
   const [breakdown, setBreakdown] = useState<HistorySlice[]>()
-  const [useAnchor, setUseAnchor] = useState(false)
-  const [type, setType] = useState<OperationType | ''>('')
-  const [date, setDate] = useState(preset.date || '')
-  const [dateFrom, setDateFrom] = useState(preset.date_from || '')
-  const [dateTo, setDateTo] = useState(preset.date_to || '')
+  const [useAnchor, setUseAnchor] = useState(initialFilters.useAnchor)
+  const [type, setType] = useState<OperationType | ''>(initialFilters.type)
+  const [date, setDate] = useState(initialFilters.date)
+  const [dateFrom, setDateFrom] = useState(initialFilters.dateFrom)
+  const [dateTo, setDateTo] = useState(initialFilters.dateTo)
   const [periodSheetOpen, setPeriodSheetOpen] = useState(false)
-  const [needsReview, setNeedsReview] = useState(false)
+  const [needsReview, setNeedsReview] = useState(initialFilters.needsReview)
   const [showDeleted, setShowDeleted] = useState(false)
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
@@ -85,6 +86,7 @@ export function HistoryPage({
   const [undo, setUndo] = useState<Operation[]>([])
   const requestVersion = useRef(0)
   const activeActions = useRef(new Set<number>())
+  const loadMoreInFlight = useRef(false)
   const sentinel = useRef<HTMLDivElement | null>(null)
   const handledCreateRequest = useRef(createRequest)
 
@@ -111,18 +113,19 @@ export function HistoryPage({
   }, [refreshVersion])
 
   useEffect(() => {
-    const uncategorized = preset.category_null || preset.category === 'Без категории'
-    const category = preset.category
-    setGroups(uncategorized ? ['none'] : category
-      ? (preset.type ? [preset.type] : ['расход', 'доход']).map(kind => kind + ':' + category)
-      : [])
-    setType(category && !uncategorized ? '' : preset.type || '')
+    const next = historyFiltersFromPreset(preset)
+    setGroups(current => (
+      current.length === next.groups.length && current.every((group, index) => group === next.groups[index])
+        ? current
+        : next.groups
+    ))
+    setType(next.type)
     setFlow(null)
-    setUseAnchor(Boolean(preset.since_anchor && (preset.date || preset.date_from)))
-    setDate(preset.date || '')
-    setDateFrom(preset.date_from || '')
-    setDateTo(preset.date_to || '')
-    setNeedsReview(Boolean(preset.needs_review))
+    setUseAnchor(next.useAnchor)
+    setDate(next.date)
+    setDateFrom(next.dateFrom)
+    setDateTo(next.dateTo)
+    setNeedsReview(next.needsReview)
   }, [presetVersion, preset.since_anchor, preset.category, preset.category_null, preset.date, preset.date_from, preset.date_to, preset.needs_review, preset.type])
 
   useEffect(() => {
@@ -147,26 +150,35 @@ export function HistoryPage({
   }, [useAnchor, groups, type, flow, date, dateFrom, dateTo, search, needsReview, showDeleted])
 
   useEffect(() => {
+    const controller = new AbortController()
     const version = ++requestVersion.current
+    loadMoreInFlight.current = false
     sentinel.current?.closest('.app-content')?.scrollTo(0, 0)
     setItems([])
     setBreakdown(undefined)
     setCursor(null)
     setLoading(true)
     setError('')
-    api<OperationPage>(`/api/operations?breakdown=1&${filterQuery}`)
+    api<OperationPage>(`/api/operations?breakdown=1&${filterQuery}`, { signal: controller.signal })
       .then((page) => {
-        if (version !== requestVersion.current) return
+        if (controller.signal.aborted || version !== requestVersion.current) return
         setBreakdown(page.breakdown)
         setItems(page.items)
         setCursor(page.next_cursor)
       })
-      .catch((reason: Error) => version === requestVersion.current && setError(reason.message))
-      .finally(() => version === requestVersion.current && setLoading(false))
+      .catch((reason: Error) => {
+        if (controller.signal.aborted || version !== requestVersion.current) return
+        setError(reason.message)
+      })
+      .finally(() => {
+        if (!controller.signal.aborted && version === requestVersion.current) setLoading(false)
+      })
+    return () => controller.abort()
   }, [filterQuery, refreshVersion])
 
   const loadMore = useCallback(async () => {
-    if (!cursor || loading || error) return
+    if (!cursor || loading || error || loadMoreInFlight.current) return
+    loadMoreInFlight.current = true
     const version = requestVersion.current
     setLoading(true)
     try {
@@ -183,7 +195,10 @@ export function HistoryPage({
     } catch (reason) {
       if (version === requestVersion.current) setError((reason as Error).message)
     } finally {
-      if (version === requestVersion.current) setLoading(false)
+      if (version === requestVersion.current) {
+        loadMoreInFlight.current = false
+        setLoading(false)
+      }
     }
   }, [cursor, filterQuery, loading, error])
 
@@ -206,18 +221,18 @@ export function HistoryPage({
     setUndo((current) => current.filter((item) => item.id !== id))
   }, [])
 
-  const refreshHistory = () => {
+  const refreshHistory = useCallback(() => {
     requestVersion.current += 1
     setRefreshVersion((value) => value + 1)
-  }
+  }, [])
 
-  const replaceItem = () => {
+  const replaceItem = useCallback(() => {
     setEditing(null)
     setCreating(null)
     refreshHistory()
-  }
+  }, [refreshHistory])
 
-  const changeOperation = async (operation: Operation, action: 'confirm' | 'delete' | 'restore') => {
+  const changeOperation = useCallback(async (operation: Operation, action: 'confirm' | 'delete' | 'restore') => {
     const { id } = operation
     if (activeActions.current.has(id)) return
     activeActions.current.add(id)
@@ -239,7 +254,19 @@ export function HistoryPage({
     } finally {
       activeActions.current.delete(id)
     }
-  }
+  }, [dismissUndo, refreshHistory])
+
+  const confirmOperation = useCallback((operation: Operation) => {
+    void changeOperation(operation, 'confirm')
+  }, [changeOperation])
+
+  const deleteOperation = useCallback((operation: Operation) => {
+    void changeOperation(operation, 'delete')
+  }, [changeOperation])
+
+  const selectBreakdownCategory = useCallback((row: HistorySlice) => {
+    setGroups([row.type === 'перевод' ? 'transfer' : row.category ? row.type + ':' + row.category : 'none'])
+  }, [])
 
   const clearFilters = () => {
     setGroups([])
@@ -266,11 +293,11 @@ export function HistoryPage({
     : month && dateFrom === month + '-01' && dateTo === monthEnd(month) && !useAnchor ? shortMonth(month)
     : dateFrom && dateTo ? `${formatDay(dateFrom)} — ${formatDay(dateTo)}`
     : dateFrom ? 'С ' + formatDay(dateFrom) : dateTo ? 'По ' + formatDay(dateTo) : 'Всё время'
-  const options = [
+  const options = useMemo(() => [
     ...historyCategoryChips(categories).map(chip => ({ ...chip, key: chip.type + ':' + chip.value })),
     { key: 'transfer', label: 'Переводы', value: 'Переводы' },
     { key: 'none', label: 'Без категории', value: '' },
-  ]
+  ], [categories])
   const groupLabel = groups.length === 1
     ? options.find(option => option.key === groups[0])?.label ?? groups[0].split(':').slice(1).join(':')
     : groups.length ? `Выбрано: ${groups.length}` : 'Категории'
@@ -318,9 +345,7 @@ export function HistoryPage({
           {type && <TKChip selected removable onClick={() => setType('')} onRemove={() => setType('')}>{type}</TKChip>}
         </div>
       )}
-      <HistoryTotals data={breakdown} flow={flow} onFlow={setFlow} onCategory={row => {
-        setGroups([row.type === 'перевод' ? 'transfer' : row.category ? row.type + ':' + row.category : 'none'])
-      }} />
+      <HistoryTotals data={breakdown} flow={flow} onFlow={setFlow} onCategory={selectBreakdownCategory} />
 
       <ReviewQueueCard count={reviewCount} onOpen={openReviewQueue} />
 
@@ -343,8 +368,8 @@ export function HistoryPage({
           cursor={cursor}
           hasFilters={hasFilters}
           onOpen={setEditing}
-          onConfirm={(operation) => void changeOperation(operation, 'confirm')}
-          onDelete={(operation) => void changeOperation(operation, 'delete')}
+          onConfirm={confirmOperation}
+          onDelete={deleteOperation}
           sentinelRef={sentinel}
         />
       )}

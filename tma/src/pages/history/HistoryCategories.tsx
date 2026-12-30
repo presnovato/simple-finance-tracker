@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { TKButton, TKSearch } from 'tg-mini-app-uikit'
 import { AppIcon } from '../../components/AppIcon'
 
@@ -37,12 +37,18 @@ export function HistoryCategories({ options, selected, onApply, onClose }: {
     node.showModal()
     return () => node.close()
   }, [])
-  const visible = options.filter(option => option.label.toLowerCase().includes(query.trim().toLowerCase()))
-  const groups = [
-    { title: 'Расход', options: visible.filter(option => option.key.startsWith('расход:')) },
-    { title: 'Доход', options: visible.filter(option => option.key.startsWith('доход:')) },
-  ]
-  const neutral = visible.filter(option => !option.key.startsWith('расход:') && !option.key.startsWith('доход:'))
+  const { visibleCount, groups, neutral } = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    const visible = options.filter(option => option.label.toLowerCase().includes(needle))
+    return {
+      visibleCount: visible.length,
+      groups: [
+        { title: 'Расход', options: visible.filter(option => option.key.startsWith('расход:')) },
+        { title: 'Доход', options: visible.filter(option => option.key.startsWith('доход:')) },
+      ],
+      neutral: visible.filter(option => !option.key.startsWith('расход:') && !option.key.startsWith('доход:')),
+    }
+  }, [options, query])
   const renderOption = (option: CategoryOption) => {
     const checked = draft.includes(option.key)
     return (
@@ -70,7 +76,7 @@ export function HistoryCategories({ options, selected, onApply, onClose }: {
           </section>
         ))}
         {!!neutral.length && <section>{neutral.map(renderOption)}</section>}
-        {!visible.length && <p>Категории не найдены</p>}
+        {!visibleCount && <p>Категории не найдены</p>}
       </div>
       <TKButton full variant="filled" onClick={() => onApply(draft)}>Показать операции</TKButton>
     </dialog>

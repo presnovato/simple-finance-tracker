@@ -1,6 +1,6 @@
 import { Toast } from '../../components/Toast'
 import { DateField } from '../../components/DateField'
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   TKButton,
   TKInput,
@@ -31,19 +31,36 @@ interface EditorProps {
   onDelete?: () => void
 }
 
+const TYPE_OPTIONS = [
+  { value: 'расход', label: 'Расход' },
+  { value: 'доход', label: 'Доход' },
+  { value: 'перевод', label: 'Перевод' },
+]
+const DIRECTION_OPTIONS = [
+  { value: 'in', label: 'Входящий' },
+  { value: 'out', label: 'Исходящий' },
+  { value: 'self', label: 'Между своими' },
+]
+
 export function OperationEditor({ draft, operation, categories, onSaved, onCapture, onConfirm, onDelete }: EditorProps) {
-  const initialForm = operation ? formFromOperation(operation) : emptyOperationForm(draft)
-  const baseline = useRef(initialForm)
-  const [form, setForm] = useState(initialForm)
+  const [form, setForm] = useState(() => operation ? formFromOperation(operation) : emptyOperationForm(draft))
+  const baseline = useRef(form)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const lastCreate = useRef<SubmissionKey | null>(null)
   const activeOptions = form.type === 'доход' ? categories.income : categories.expense
   const currentCategory = operation?.category ?? ''
   // Архивное значение текущей операции остаётся доступным при редактировании.
-  const categoryOptions = currentCategory && !activeOptions.includes(currentCategory)
-    ? [...activeOptions, currentCategory]
-    : activeOptions
+  const categoryOptions = useMemo(
+    () => currentCategory && !activeOptions.includes(currentCategory)
+      ? [...activeOptions, currentCategory]
+      : activeOptions,
+    [activeOptions, currentCategory],
+  )
+  const categorySelectOptions = useMemo(
+    () => ['', ...categoryOptions].map((item) => ({ value: item, label: item || 'Без категории' })),
+    [categoryOptions],
+  )
 
   const submit = async () => {
     setSaving(true); setError('')
@@ -89,15 +106,11 @@ export function OperationEditor({ draft, operation, categories, onSaved, onCaptu
         label="Сумма"
         inputMode="decimal"
         value={form.amount}
-        onChange={(value) => setForm({ ...form, amount: value.replace(',', '.') })}
+        onChange={(value) => setForm((current) => ({ ...current, amount: value.replace(',', '.') }))}
       />
       <TKSelect
         label="Тип"
-        options={[
-          { value: 'расход', label: 'Расход' },
-          { value: 'доход', label: 'Доход' },
-          { value: 'перевод', label: 'Перевод' },
-        ]}
+        options={TYPE_OPTIONS}
         value={form.type}
         onChange={(value) => {
           const nextType = value as OperationType
@@ -118,18 +131,14 @@ export function OperationEditor({ draft, operation, categories, onSaved, onCaptu
         label="Категория"
         disabled={form.type === 'перевод'}
         placeholder="Без категории"
-        options={['', ...categoryOptions].map((item) => ({ value: item, label: item || 'Без категории' }))}
+        options={categorySelectOptions}
         value={form.category}
         onChange={(value) => setForm((current) => ({ ...current, category: value }))}
       />
       {form.type === 'перевод' && (
         <TKSelect
           label="Направление"
-          options={[
-            { value: 'in', label: 'Входящий' },
-            { value: 'out', label: 'Исходящий' },
-            { value: 'self', label: 'Между своими' },
-          ]}
+          options={DIRECTION_OPTIONS}
           value={form.transfer_direction}
           onChange={(value) => setForm((current) => ({
             ...current,
@@ -140,13 +149,13 @@ export function OperationEditor({ draft, operation, categories, onSaved, onCaptu
       <DateField
         label="Дата"
         value={form.op_date}
-        onChange={(value) => setForm({ ...form, op_date: value })}
+        onChange={(value) => setForm((current) => ({ ...current, op_date: value }))}
       />
       <TKTextarea
         label="Комментарий"
         rows={2}
         value={form.comment}
-        onChange={(value) => setForm({ ...form, comment: value })}
+        onChange={(value) => setForm((current) => ({ ...current, comment: value }))}
       />
       {operation && (
         <div className="history-editor-note">
@@ -154,7 +163,7 @@ export function OperationEditor({ draft, operation, categories, onSaved, onCaptu
             label="Заметка"
             rows={2}
             value={form.note}
-            onChange={(value) => setForm({ ...form, note: value })}
+            onChange={(value) => setForm((current) => ({ ...current, note: value }))}
           />
           <span>
             Не перезаписывается ботом

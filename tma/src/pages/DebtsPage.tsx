@@ -17,7 +17,6 @@ import {
   archivePersonalDebt,
   deleteDebt,
   deletePersonalDebt,
-  getUpcoming,
 } from '../api'
 import { ConfirmSheet } from '../components/ConfirmSheet'
 import { formatRubles } from '../format'
@@ -86,7 +85,6 @@ export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | nu
   const [sectionErrors, setSectionErrors] = useState<Partial<Record<DebtLoadSection, string>>>({})
   const [actionError, setActionError] = useState('')
   const [highlightedFocus, setHighlightedFocus] = useState<UpcomingFocus | null>(null)
-  const [effectiveToday, setEffectiveToday] = useState('')
   const handledFocus = useRef(0)
   const handledCreateRequest = useRef(createRequest)
   const highlightTimer = useRef<number | null>(null)
@@ -100,7 +98,6 @@ export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | nu
   }, [section, createRequest])
 
   const load = useCallback(async () => {
-    void getUpcoming().then((data) => setEffectiveToday(data.date_from)).catch(() => {})
     const version = requestVersion.current + 1
     requestVersion.current = version
     setLoading(true)
@@ -232,8 +229,10 @@ export function DebtsPage({ focus, createRequest }: { focus?: UpcomingFocus | nu
   }, { owedToMe: 0, iOwe: 0 }), [openPersonal])
   const activeTotalMismatch = summary !== null && !sectionLoading.credits && !sectionLoading.summary && !sectionErrors.credits &&
     Math.abs(activeCredits.reduce((total, debt) => total + Number(debt.balance), 0) - Number(summary.total_balance)) >= 0.01
+  // The six-month curve starts on the server's effective day.
+  const effectiveToday = summary?.curve[0]?.date
   const upcomingPayments = useMemo(
-    () => buildUpcomingPayments(activeCredits, [], effectiveToday || undefined),
+    () => buildUpcomingPayments(activeCredits, [], effectiveToday),
     [activeCredits, effectiveToday],
   )
   const refresh = useCallback(() => {

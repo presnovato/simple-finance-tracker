@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react'
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import { TKProgress } from 'tg-mini-app-uikit'
 
@@ -8,20 +9,23 @@ import { MetricTile } from '../overview/MetricTile'
 
 const COLORS = ['#77e6b6', '#9f8cff', '#ffca6a', '#ff7f8e', '#68b8ff', '#c7e36d']
 
-export function HistoryTotals({ data, flow, onFlow, onCategory }: {
+export const HistoryTotals = memo(function HistoryTotals({ data, flow, onFlow, onCategory }: {
   data: HistorySlice[] | undefined
   flow: HistoryFlow | null
   onFlow: (flow: HistoryFlow | null) => void
   onCategory: (row: HistorySlice) => void
 }) {
-  const sums = { expense: 0, income: 0 }
-  for (const row of data ?? []) sums[row.flow] += row.cents
-  const chartCategories = (data ?? []).filter(row => row.flow === flow && row.cents > 0)
-    .map(row => ({
-      ...row,
-      category: row.type === 'перевод' ? 'Переводы' : row.category || 'Без категории',
-      row,
-    }))
+  const { sums, chartCategories } = useMemo(() => {
+    const totals = { expense: 0, income: 0 }
+    for (const row of data ?? []) totals[row.flow] += row.cents
+    const categories = (data ?? []).filter(row => row.flow === flow && row.cents > 0)
+      .map(row => ({
+        ...row,
+        category: row.type === 'перевод' ? 'Переводы' : row.category || 'Без категории',
+        row,
+      }))
+    return { sums: totals, chartCategories: categories }
+  }, [data, flow])
   const total = flow ? sums[flow] : 0
   const title = flow === 'expense' ? 'Расходы' : 'Доходы'
   return (
@@ -95,4 +99,4 @@ export function HistoryTotals({ data, flow, onFlow, onCategory }: {
       ) : <p className="history-no-flow">{flow === 'expense' ? 'Нет расходов' : 'Нет доходов'}</p>)}
     </>
   )
-}
+})

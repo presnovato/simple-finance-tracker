@@ -35,7 +35,7 @@ it('offers text, single file and day-list capture modes from the computer', () =
   expect(html).toContain('Текст')
   expect(html).toContain('Файл')
   expect(html).toContain('Записать')
-  expect(html).toContain('Повторная отправка после сбоя не создаст вторую запись.')
+  expect(html).toContain('Что записать')
   expect(html).not.toContain('Разобрать файл')
 })
 

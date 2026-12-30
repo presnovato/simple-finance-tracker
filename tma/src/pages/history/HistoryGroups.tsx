@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent, type RefObject } from 'react'
+import { memo, useMemo, useRef, type PointerEvent, type RefObject } from 'react'
 import { TKCell, TKEmptyState, TKListGroup, TKSpinner } from 'tg-mini-app-uikit'
 
 import { formatDay, formatMoney, formatRubles } from '../../format'
@@ -9,7 +9,7 @@ import { finishHistorySwipe, type SwipeStart } from './historySwipe'
 const EXPENSE = '#ff7f8e'
 const INCOME = '#77e6b6'
 
-export function HistoryGroups({
+export const HistoryGroups = memo(function HistoryGroups({
   items,
   loading,
   cursor,
@@ -30,15 +30,23 @@ export function HistoryGroups({
 }) {
   const pointerStart = useRef<SwipeStart | null>(null)
   const suppressClick = useRef<number | null>(null)
-  const groups = new Map<string, Operation[]>()
-  for (const item of [...items].sort(compareOperations)) {
-    groups.set(item.op_date, [...(groups.get(item.op_date) || []), item])
-  }
+  const groups = useMemo(() => {
+    const byDate = new Map<string, Operation[]>()
+    for (const item of [...items].sort(compareOperations)) {
+      const day = byDate.get(item.op_date)
+      if (day) day.push(item)
+      else byDate.set(item.op_date, [item])
+    }
+    return [...byDate.entries()].map(([opDate, operations]) => ({
+      opDate,
+      operations,
+      dayTotals: calculateDayTotals(operations),
+    }))
+  }, [items])
 
   return (
     <div className="history-groups">
-      {[...groups.entries()].map(([opDate, operations]) => {
-        const dayTotals = calculateDayTotals(operations)
+      {groups.map(({ opDate, operations, dayTotals }) => {
         const dayNet = dayTotals.income - dayTotals.expense
         const tone = dayNet >= 0.5 ? 'positive' : dayNet <= -0.5 ? 'negative' : ''
         return (
@@ -120,4 +128,4 @@ export function HistoryGroups({
       </div>
     </div>
   )
-}
+})

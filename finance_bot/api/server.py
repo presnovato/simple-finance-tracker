@@ -64,6 +64,8 @@ _NO_CACHE_HEADERS = {
     "Expires": "0",
 }
 
+_HASHED_ASSET = re.compile(r"/assets/[^/]+-[A-Za-z0-9_-]{8}\.(?:js|css|svg)")
+
 # Плашка стоит в потоке над приложением, а не поверх него: шапку не закрывает.
 _STALE_BANNER_STYLE = (
     "padding:10px 14px;background:#3b2314;color:#ffd9b0;"
@@ -94,11 +96,51 @@ async def _stale_bundle_banner() -> str:
     )
 
 
+@web.middleware
+async def _compression_middleware(request: web.Request, handler):
+    response = await handler(request)
+    if request.method != "GET":
+        return response
+    static = isinstance(response, web.FileResponse) and (
+        request.path.startswith("/assets/") or handler is index
+    )
+    # Bound synchronous compression work on the event loop.
+    large_json = (
+        request.path.startswith("/api/")
+        and response.status == 200
+        and response.content_type == "application/json"
+        and 2048 <= (response.content_length or 0) <= 256 * 1024
+        and "Content-Encoding" not in response.headers
+    )
+    if static or large_json:
+        response.headers["Vary"] = "Accept-Encoding"
+        # Keep partial and conditional file transfers on aiohttp's native path.
+        if "Range" not in request.headers and not any(
+            name.lower().startswith("if-") for name in request.headers
+        ):
+            encodings = request.headers.get("Accept-Encoding", "").lower().split(",")
+            if any(token.strip() == "gzip" for token in encodings):
+                response.enable_compression(force=web.ContentCoding.gzip)
+    return response
+
+
+async def _apply_delivery_cache_headers(
+    request: web.Request, response: web.StreamResponse
+) -> None:
+    if request.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    elif request.path.startswith("/assets/") and response.status in (200, 206, 304):
+        response.headers["Cache-Control"] = (
+            "public, max-age=31536000, immutable"
+            if _HASHED_ASSET.fullmatch(request.path) else "no-cache"
+        )
+
+
 async def index(request: web.Request) -> web.Response:
     if request.path.startswith("/api/"):
         raise web.HTTPNotFound()
     index_file = TMA_DIST / "index.html"
-    if not index_file.exists():
+    if not await asyncio.to_thread(index_file.is_file):
         return web.json_response(
             {"error": "TMA не собрана: выполните npm run build в tma"}, status=503
         )
@@ -110,7 +152,9 @@ async def index(request: web.Request) -> web.Response:
         return web.FileResponse(index_file, headers=_NO_CACHE_HEADERS)
     # Сам dist не трогаем: плашку добавляем в отдаваемый HTML на лету.
     try:
-        markup = index_file.read_text(encoding="utf-8")
+        markup = await asyncio.to_thread(
+            index_file.read_text, encoding="utf-8"
+        )
     except (OSError, UnicodeDecodeError):
         return web.FileResponse(index_file, headers=_NO_CACHE_HEADERS)
     markup, inserted = re.subn(r"<body[^>]*>", lambda m: m.group(0) + banner, markup, count=1)
@@ -135,9 +179,10 @@ def create_app(
             "mock-профиль запускать в production нельзя"
         )
     app = web.Application(
-        middlewares=[auth_middleware],
+        middlewares=[auth_middleware, _compression_middleware],
         client_max_size=21 * 1024 * 1024,
     )
+    app.on_response_prepare.append(_apply_delivery_cache_headers)
     app[AUTHENTICATOR_KEY] = resolved
     app[BUDGET_BOT_KEY] = bot
     app.router.add_get("/health", health)

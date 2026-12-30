@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import {
   CartesianGrid,
   Line,
@@ -23,7 +24,7 @@ const series = [
   { key: 'cards_forecast', name: 'Кредитки · прогноз', color: PURPLE, forecast: true },
 ] as const
 
-export function DebtPayoffChart({ summary, loading, error }: {
+export const DebtPayoffChart = memo(function DebtPayoffChart({ summary, loading, error }: {
   summary: DebtSummary | null
   loading: boolean
   error: string | undefined
@@ -56,7 +57,7 @@ export function DebtPayoffChart({ summary, loading, error }: {
                 <Line key={key} name={name} type="linear"
                   dataKey={(point: DebtChartPoint) => point[key] == null ? null : Number(point[key])}
                   stroke={color} strokeWidth={forecast ? 2 : 3} strokeDasharray={forecast ? '6 5' : undefined}
-                  dot={false} connectNulls={false} />
+                  dot={false} connectNulls={false} isAnimationActive={false} />
               ))}
               {current && visible.map(({ key, color }) => current[key] == null ? null : (
                 <ReferenceDot key={key} x={current.label} y={Number(current[key])} r={4} fill={color} stroke="none" />
@@ -67,4 +68,4 @@ export function DebtPayoffChart({ summary, loading, error }: {
       ) : <p className="debt-chart-note">Нет данных для графика.</p> : <p className="debt-chart-note">Нет активных кредитов и кредитных карт.</p>}
     </>
   )
-}
+})

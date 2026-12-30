@@ -1,4 +1,4 @@
-import { formatDay, formatMoney } from '../../format'
+import { formatDay, formatMoney, shiftMonth } from '../../format'
 import type { BudgetDailyPoint, BudgetResponse, HistoryPreset } from '../../types'
 
 /**
@@ -101,4 +101,20 @@ export function isDateInPeriod(date: string, periodStart: string, periodEnd: str
 
 export function comparisonMonth(mode: 'anchor' | 'month', month: string): string | null {
   return mode === 'month' ? month : null
+}
+
+/**
+ * Calendar-month summaries need the previous month for comparison. When the
+ * period is known to be anchor-based there is no comparison, so only skip the
+ * previous request in that case; an unknown initial mode is optimistically
+ * fetched in parallel and its result is discarded if the summary is anchor.
+ */
+export function summaryRequestMonths(
+  month: string,
+  knownMode: 'anchor' | 'month' | null,
+): { current: string; previous: string | null } {
+  return {
+    current: month,
+    previous: knownMode === 'anchor' ? null : shiftMonth(month, -1),
+  }
 }

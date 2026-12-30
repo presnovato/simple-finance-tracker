@@ -1,10 +1,11 @@
 import { AppIcon } from '../../components/AppIcon'
 import { Toast } from '../../components/Toast'
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { TKCard, TKCell, TKNoticeBar } from 'tg-mini-app-uikit'
 
 import { getUpcoming } from '../../api'
 import { formatDay, formatMoney } from '../../format'
+import { createLatestRequest } from '../../latestRequest'
 import type { UpcomingPayment, UpcomingResponse } from '../../types'
 
 const sourceNames: Record<string, string> = {
@@ -13,7 +14,7 @@ const sourceNames: Record<string, string> = {
   personal_debts: 'личные долги',
 }
 
-export function UpcomingPaymentsCard({
+export const UpcomingPaymentsCard = memo(function UpcomingPaymentsCard({
   onOpen,
   onOpenSubscriptions,
   refreshToken = 0,
@@ -29,20 +30,28 @@ export function UpcomingPaymentsCard({
   const [data, setData] = useState<UpcomingResponse | null>(null)
   const [error, setError] = useState('')
   const [open, setOpen] = useState(defaultOpen)
+  const requests = useRef(createLatestRequest())
 
   useEffect(() => {
-    let active = true
+    const token = requests.current.next()
     setError('')
     setData(null)
     getUpcoming(includeContext)
-      .then((result) => active && setData(result))
-      .catch((reason: Error) => active && setError(reason.message))
-    return () => { active = false }
+      .then((result) => {
+        if (requests.current.isCurrent(token)) setData(result)
+      })
+      .catch((reason: Error) => {
+        if (requests.current.isCurrent(token)) setError(reason.message)
+      })
+    return () => { requests.current.invalidate() }
   }, [includeContext, refreshToken])
 
   const items = data?.items ?? []
   const incomplete = Boolean(data?.errors?.length)
-  const laterItems = (data?.next_30_days ?? []).filter((item) => item.date > (data?.date_to ?? ''))
+  const laterItems = useMemo(
+    () => (data?.next_30_days ?? []).filter((item) => item.date > (data?.date_to ?? '')),
+    [data],
+  )
 
   return (
     <TKCard className="upcoming-payments-card">
@@ -97,7 +106,7 @@ export function UpcomingPaymentsCard({
       )}
     </TKCard>
   )
-}
+})
 
 export function PaymentTotal({ title, items, incomplete }: {
   title: string

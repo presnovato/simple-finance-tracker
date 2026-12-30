@@ -1,17 +1,17 @@
 import { AppIcon } from './components/AppIcon'
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { TKProvider } from 'tg-mini-app-uikit'
 import { ServicePage } from './components/ServicePage'
 import { haptic } from './telegram'
 import type { HistoryPreset, UpcomingFocus } from './types'
 import { initialTab, type Tab } from './tab'
 
-const ACCENT = '#77e6b6'
+import { OverviewPage } from './pages/OverviewPage'
+import { HistoryPage } from './pages/HistoryPage'
+import { DebtsPage } from './pages/DebtsPage'
+import { SubscriptionsPage } from './pages/SubscriptionsPage'
 
-const OverviewPage = lazy(() => import('./pages/OverviewPage').then((module) => ({ default: module.OverviewPage })))
-const HistoryPage = lazy(() => import('./pages/HistoryPage').then((module) => ({ default: module.HistoryPage })))
-const DebtsPage = lazy(() => import('./pages/DebtsPage').then((module) => ({ default: module.DebtsPage })))
-const SubscriptionsPage = lazy(() => import('./pages/SubscriptionsPage').then((module) => ({ default: module.SubscriptionsPage })))
+const ACCENT = '#77e6b6'
 
 const tabs: { id: Tab; label: string }[] = [
   { id: 'overview', label: 'Обзор' },
@@ -200,17 +200,15 @@ export default function App() {
             hidden={tab !== 'overview'}
             tabIndex={-1}
           >
-            <Suspense fallback={<div className="page-state">Открываю раздел…</div>}>
-              <OverviewPage
-                openHistory={openHistory}
-                openUpcoming={openUpcoming}
-                openSubscriptions={() => selectTab('subs')}
-                budgetWeekStart={budgetWeekStart}
-                onBudgetWeekChange={setBudgetWeekStart}
-                onBudgetDrilldown={openBudgetHistory}
-                refreshToken={overviewRefresh}
-              />
-            </Suspense>
+            <OverviewPage
+              openHistory={openHistory}
+              openUpcoming={openUpcoming}
+              openSubscriptions={() => selectTab('subs')}
+              budgetWeekStart={budgetWeekStart}
+              onBudgetWeekChange={setBudgetWeekStart}
+              onBudgetDrilldown={openBudgetHistory}
+              refreshToken={overviewRefresh}
+            />
           </div>
         )}
         {tab !== 'overview' && (
@@ -220,22 +218,20 @@ export default function App() {
             data-panel={tab}
             tabIndex={-1}
           >
-            <Suspense fallback={<div className="page-state">Открываю раздел…</div>}>
-              {tab === 'history' && (
-                <HistoryPage
-                  preset={historyPreset}
-                  presetVersion={presetVersion}
-                  createRequest={createRequest}
-                  pendingCreate={pendingCreateTab === 'history'}
-                  onPendingCreateHandled={clearPendingCreate}
-                  onReturnToBudget={historyReturn?.kind === 'budget' ? returnToBudget : undefined}
-                  onReturnToOverview={historyReturn?.kind === 'overview' ? returnToOverview : undefined}
-                />
-              )}
-              {tab === 'debts' && <DebtsPage focus={upcomingFocus} createRequest={createRequest} />}
-              {tab === 'subs' && <SubscriptionsPage focus={upcomingFocus} createRequest={createRequest} />}
-              {tab === 'service' && <ServicePage />}
-            </Suspense>
+            {tab === 'history' && (
+              <HistoryPage
+                preset={historyPreset}
+                presetVersion={presetVersion}
+                createRequest={createRequest}
+                pendingCreate={pendingCreateTab === 'history'}
+                onPendingCreateHandled={clearPendingCreate}
+                onReturnToBudget={historyReturn?.kind === 'budget' ? returnToBudget : undefined}
+                onReturnToOverview={historyReturn?.kind === 'overview' ? returnToOverview : undefined}
+              />
+            )}
+            {tab === 'debts' && <DebtsPage focus={upcomingFocus} createRequest={createRequest} />}
+            {tab === 'subs' && <SubscriptionsPage focus={upcomingFocus} createRequest={createRequest} />}
+            {tab === 'service' && <ServicePage />}
           </div>
         )}
       </div>
