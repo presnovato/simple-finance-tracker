@@ -800,7 +800,7 @@ async def test_s24_correction_prompt_requires_only_requested_fields(monkeypatch)
     captured = {}
 
     async def fake_call(_model, messages, plugins=None):
-        captured["prompt"] = messages[0]["content"]
+        captured["messages"] = messages
         return '{"amount": 540}'
 
     monkeypatch.setattr(llm, "OPENROUTER_API_KEY", "test-key")
@@ -816,12 +816,19 @@ async def test_s24_correction_prompt_requires_only_requested_fields(monkeypatch)
         record, "исправь сумму на 540", date(2026, 7, 21)
     )
 
-    prompt = captured["prompt"]
+    system_msg, user_msg = captured["messages"]
+    assert system_msg["role"] == "system"
+    assert "вернуть сдачу" not in system_msg["content"]
+    assert "булочная" not in system_msg["content"]
+    assert "исправь сумму на 540" not in system_msg["content"]
+    assert user_msg["role"] == "user"
+    prompt = user_msg["content"]
     assert "Меняй ТОЛЬКО те поля" in prompt
     assert "Заметка этой операции (только контекст, не изменять)" in prompt
     assert "вернуть сдачу" in prompt
     assert "булочная" in prompt
     assert "Еда дома" in prompt
+    assert "исправь сумму на 540" in prompt
     assert corrected["amount"] == Decimal("540")
     assert corrected["category"] == "Еда дома"
     assert corrected["comment"] == "булочная"

@@ -1,5 +1,6 @@
 """Тексты и форматирование захвата операций — общие для бота и TMA."""
 
+import re
 from decimal import ROUND_HALF_UP, Decimal
 
 from finance_bot.config import plural_ru
@@ -17,12 +18,12 @@ EMPTY_SCREENSHOT_TEXT = (
     "суммой и категорией — например: «450 еда вне дома»."
 )
 EMPTY_SCREENSHOT_LIST_TEXT = (
-    "🤷 Ничего не распознал на скриншоте — ни одной операции, ничего не записал.\n"
-    "Пришли другой скриншот (чётче, целиком, без обрезки списка) или введи "
+    "🤷 Ничего не распознал. Ничего не записал.\n"
+    "Пришли другой скриншот без обрезки списка, загрузи файл или введи "
     "траты текстом — например: «450 еда вне дома»."
 )
 UNSUPPORTED_FILE_TEXT = (
-    "⚠️ Такой файл не разберу — принимаю только PDF-чеки и картинки.\n\n"
+    "⚠️ Принимаю PDF-чеки, выписки в PDF или TXT и картинки.\n\n"
     "Что подойдёт:\n"
     "• PDF-чек из банка (Сбер, Т-Банк, Альфа): открой чек в приложении "
     "банка, сохрани файлом и пришли сюда;\n"
@@ -30,7 +31,30 @@ UNSUPPORTED_FILE_TEXT = (
     "Word, Excel, архивы и другие документы не открываю. "
     "Если чека нет — напиши трату текстом: «такси 450» или используй /manual."
 )
-BATCH_GONE_TEXT = "Этого списка уже нет. Пришли скриншот ещё раз."
+BATCH_GONE_TEXT = "Этого списка уже нет. Пришли скриншот, файл или текст ещё раз."
+INVALID_TEXT_FILE_TEXT = "Пришли непустой TXT в UTF-8 или Windows-1251 до 64 КБ."
+
+
+def decode_text_file(data: bytes) -> str:
+    if len(data) > 65536 or data.startswith((b"%PDF-", b"PK\x03\x04")):
+        raise ValueError(INVALID_TEXT_FILE_TEXT)
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        try:
+            text = data.decode("cp1251")
+        except UnicodeDecodeError as exc:
+            raise ValueError(INVALID_TEXT_FILE_TEXT) from exc
+    if not text.strip() or re.search(r"[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]", text):
+        raise ValueError(INVALID_TEXT_FILE_TEXT)
+    return text.strip()
+
+
+def is_batch_text(text: str) -> bool:
+    rows = re.split(r"[;\r\n]+", text)
+    return sum(bool(re.search(r"\d", row)) for row in rows) >= 2
+
+
 FILE_TOO_LARGE_TEXT = (
     "⚠️ Файл больше 20 МБ — Telegram не отдаёт такие файлы боту. "
     "Пришли чек меньшего размера."
@@ -39,7 +63,7 @@ PDF_CORRUPT_TEXT = (
     "⚠️ PDF повреждён или не читается. Ничего не записал — пришли другой файл "
     "или введи трату вручную."
 )
-REPEAT_FILE_TEXT = "Этот чек/скриншот уже присылали {first_seen}. Записать ещё раз?"
+REPEAT_FILE_TEXT = "Этот файл уже присылали {first_seen}. Записать ещё раз?"
 
 
 def fmt_saved_amount(value: Decimal | int | float) -> str:

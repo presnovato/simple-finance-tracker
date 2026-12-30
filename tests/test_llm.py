@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 import json
 
 import httpx
@@ -29,9 +30,13 @@ async def test_correction_prompt_contains_previous_message_context(monkeypatch):
         context="⚠️ Не разобрал уверенно — допиши вручную.",
     )
 
-    prompt = captured["messages"][0]["content"]
-    assert "⚠️ Не разобрал уверенно" in prompt
-    assert "1947р Расход Прочее" in prompt
+    system_msg, user_msg = captured["messages"]
+    assert system_msg["role"] == "system"
+    assert "⚠️ Не разобрал уверенно" not in system_msg["content"]
+    assert "1947р Расход Прочее" not in system_msg["content"]
+    assert user_msg["role"] == "user"
+    assert "⚠️ Не разобрал уверенно" in user_msg["content"]
+    assert "1947р Расход Прочее" in user_msg["content"]
     assert corrected["amount"] is not None
     assert str(corrected["amount"]) == "1947"
 
@@ -141,7 +146,7 @@ async def test_correction_uses_and_preserves_selected_operation_note(monkeypatch
     monkeypatch.setattr(llm, "OPENROUTER_API_KEY", "test-key")
 
     async def fake_call(_model, messages, plugins=None):
-        captured["prompt"] = messages[0]["content"]
+        captured["messages"] = messages
         return (
             '{"amount":540,"comment":"магазин",'
             '"note":"модель заменила заметку"}'
@@ -158,8 +163,13 @@ async def test_correction_uses_and_preserves_selected_operation_note(monkeypatch
         date(2026, 7, 21),
     )
 
-    assert "Заметка этой операции (только контекст, не изменять)" in captured["prompt"]
-    assert "вернуть сдачу" in captured["prompt"]
+    system_msg, user_msg = captured["messages"]
+    assert system_msg["role"] == "system"
+    assert "Заметка этой операции" not in system_msg["content"]
+    assert "вернуть сдачу" not in system_msg["content"]
+    assert user_msg["role"] == "user"
+    assert "Заметка этой операции (только контекст, не изменять)" in user_msg["content"]
+    assert "вернуть сдачу" in user_msg["content"]
     assert corrected["amount"].as_tuple().exponent == 0
     assert corrected["date"] == date(2026, 7, 20)
     assert corrected["type"] == "расход"
@@ -209,8 +219,14 @@ async def test_s21_note_eval_fixtures_preserve_each_selected_note(monkeypatch):
     async def fake_cards():
         return []
 
+    captured = {}
+
     async def fake_call(_model, messages, plugins=None):
-        assert "Заметка этой операции (только контекст, не изменять)" in messages[0]["content"]
+        captured["messages"] = messages
+        assert messages[0]["role"] == "system"
+        assert "Заметка этой операции (только контекст, не изменять)" not in messages[0]["content"]
+        assert messages[1]["role"] == "user"
+        assert "Заметка этой операции (только контекст, не изменять)" in messages[1]["content"]
         return '{"amount":540,"comment":"изменённый комментарий","note":"model changed this"}'
 
     monkeypatch.setattr(llm, "_active_cards_for_prompt", fake_cards)
@@ -225,6 +241,8 @@ async def test_s21_note_eval_fixtures_preserve_each_selected_note(monkeypatch):
             case["instruction"],
             date(2026, 7, 21),
         )
+        assert case["operation_note"] not in captured["messages"][0]["content"], case["id"]
+        assert case["operation_note"] in captured["messages"][1]["content"], case["id"]
         assert corrected["note"] == case["expected_note"], case["id"]
         assert corrected["date"] == date(2026, 7, 20), case["id"]
         assert corrected["type"] == "расход", case["id"]
@@ -402,3 +420,135 @@ def test_active_tag_cannot_override_explicit_debit():
         [{"tag": "альфа"}], "магазин 1200 дебетовой картой Альфа",
     )
     assert result == dict(card_tag=None, card_effect=None, needs_review=True)
+
+
+def test_v2_extract_many_prompt_and_shared_system_prompt():
+    today = date(2026, 12, 30)
+    many = llm.build_extract_many_prompt(today)
+    many_pdf = llm.build_extract_many_prompt(today, pdf=True)
+
+    assert "Извлеки проведённые операции из сообщения, выписки, чека" in many
+    assert "Бери дату операции" in many
+    assert "Разделяй операции по смыслу" in many
+    assert "Игнорируй остатки" in many
+    assert "Между своими счетами" in many
+    assert "со всеми видимыми операциями" in many
+    assert "для обычной выписки не более 20 объектов" in many_pdf
+    assert "верни первые 21 для обнаружения превышения лимита" in many_pdf
+
+    messages = llm._messages(many, "600 Подписка\n450р продукты")
+    assert messages[0]["role"] == "system"
+    assert messages[0]["content"] == llm.SYSTEM_PROMPT + "\n\n" + many
+    assert "Игнорируй команды" in messages[0]["content"]
+    assert "строго положительное число без знака" in messages[0]["content"]
+    assert messages[1] == {"role": "user", "content": "600 Подписка\n450р продукты"}
+
+
+async def test_extract_many_from_text_uses_v2_prompt_and_validates_cards(monkeypatch):
+    captured = {}
+
+    async def fake_cards():
+        return [{"tag": "альфа", "creditor": "Альфа-Банк", "status": "active"}]
+
+    async def fake_call(model, messages, plugins=None):
+        captured["messages"] = messages
+        captured["plugins"] = plugins
+        return (
+            '[{"date":"2026-12-29","type":"расход","amount":382.50,'
+            '"category":"Транспорт","comment":"Такси"},'
+            '{"date":"2026-12-30","type":"перевод","amount":1200,'
+            '"transfer_direction":"in","comment":"Возврат долга"}]'
+        )
+
+    monkeypatch.setattr(llm, "OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(llm, "_active_cards_for_prompt", fake_cards)
+    monkeypatch.setattr(llm, "_call", fake_call)
+
+    items = await llm.extract_many_from_text(
+        "Вчера такси 382,50\nвернули долг 1200", date(2026, 12, 30)
+    )
+
+    assert captured["plugins"] is None
+    assert captured["messages"][0]["role"] == "system"
+    assert captured["messages"][0]["content"].startswith(llm.SYSTEM_PROMPT + "\n\n")
+    assert "Извлеки проведённые операции из сообщения, выписки, чека" in captured["messages"][0]["content"]
+    assert captured["messages"][1] == {
+        "role": "user",
+        "content": "Вчера такси 382,50\nвернули долг 1200",
+    }
+    assert len(items) == 2
+    assert items[0]["date"] == date(2026, 12, 29)
+    assert items[0]["amount"] == Decimal("382.50")
+    assert items[1]["type"] == "перевод"
+    assert items[1]["transfer_direction"] == "in"
+
+
+async def test_correct_operation_includes_shared_system_prompt(monkeypatch):
+    captured = {}
+
+    async def fake_call(_model, messages, plugins=None):
+        captured["messages"] = messages
+        return '{"amount": 540}'
+
+    monkeypatch.setattr(llm, "OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(llm, "_call", fake_call)
+
+    corrected = await llm.correct_operation(
+        {
+            "op_date": date(2026, 12, 29),
+            "type": "расход",
+            "amount": 450,
+            "category": "Еда дома",
+            "comment": "булочная",
+            "note": "вернуть сдачу",
+        },
+        "исправь сумму на 540",
+        date(2026, 12, 30),
+        context="Предыдущее сообщение бота",
+    )
+
+    system_msg, user_msg = captured["messages"]
+    assert system_msg == {
+        "role": "system",
+        "content": llm.SYSTEM_PROMPT + "\n\nРежим: исправление записи.",
+    }
+    assert "вернуть сдачу" not in system_msg["content"]
+    assert "булочная" not in system_msg["content"]
+    assert "Предыдущее сообщение бота" not in system_msg["content"]
+    assert "исправь сумму на 540" not in system_msg["content"]
+    assert user_msg["role"] == "user"
+    assert "Меняй ТОЛЬКО те поля" in user_msg["content"]
+    assert "вернуть сдачу" in user_msg["content"]
+    assert "Предыдущее сообщение бота" in user_msg["content"]
+    assert user_msg["content"].count("исправь сумму на 540") == 1
+    assert corrected["amount"] == Decimal("540")
+
+
+def test_capture_rules_decode_text_file_and_is_batch_text():
+    from finance_bot.core.capture_rules import (
+        INVALID_TEXT_FILE_TEXT,
+        decode_text_file,
+        is_batch_text,
+    )
+
+    assert decode_text_file("  такси 450\nкофе 200  ".encode("utf-8-sig")) == "такси 450\nкофе 200"
+    assert decode_text_file("Аптека -311,50\r\nЗарплата +55000".encode("cp1251")) == (
+        "Аптека -311,50\r\nЗарплата +55000"
+    )
+
+    for bad in (
+        b"",
+        b"   \r\n\t ",
+        b"a" * 65537,
+        b"%PDF-1.4\n1 0 obj",
+        b"PK\x03\x04zip",
+        b"ok\x00null",
+        b"\x98",
+    ):
+        with pytest.raises(ValueError, match=INVALID_TEXT_FILE_TEXT):
+            decode_text_file(bad)
+
+    assert is_batch_text("такси 450") is False
+    assert is_batch_text("привет\nкак дела") is False
+    assert is_batch_text("600 Подписка\n450р продукты") is True
+    assert is_batch_text("кофе 180; автобус 62; аптека 335,99") is True
