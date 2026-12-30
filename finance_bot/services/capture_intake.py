@@ -10,6 +10,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import secrets
 from datetime import date
 from decimal import Decimal
@@ -159,19 +160,46 @@ def _operation_view(op: dict) -> dict:
 
 
 def _normalized_operation(parsed: dict) -> tuple[str, str | None]:
-    type_ = parsed["type"] if parsed["type"] in ("расход", "доход", "перевод") \
-        else "расход"
+    raw_type = parsed.get("type")
+    type_ = raw_type if raw_type in ("расход", "доход", "перевод") else "расход"
     direction = None
     if type_ == "перевод":
         direction = parsed.get("transfer_direction") or "out"
     return type_, direction
 
 
-def _is_empty(parsed: dict | None) -> bool:
-    if not parsed:
+def is_empty_parsed(parsed: dict | None) -> bool:
+    """Пустой разбор: суммы или даты нет — значит, операцию не распознали."""
+    if not isinstance(parsed, dict):
         return True
     amount = parsed.get("amount")
-    return amount is None or amount <= 0
+    if isinstance(amount, bool) or not isinstance(amount, (int, float, Decimal)):
+        return True
+    if isinstance(amount, float) and not math.isfinite(amount):
+        return True
+    if isinstance(amount, Decimal) and not amount.is_finite():
+        return True
+    if amount <= 0:
+        return True
+    if parsed.get("intent") != "subscription" and not isinstance(parsed.get("date"), date):
+        return True
+    return False
+
+
+def format_unrecognized_amount(parsed: dict | None) -> str:
+    raw_amount = parsed.get("amount") if isinstance(parsed, dict) else None
+    if isinstance(raw_amount, bool) or not isinstance(raw_amount, (int, float, Decimal)):
+        return "?"
+    if isinstance(raw_amount, float) and not math.isfinite(raw_amount):
+        return "?"
+    if isinstance(raw_amount, Decimal) and not raw_amount.is_finite():
+        return "?"
+    if raw_amount == 0:
+        return "?"
+    return fmt_saved_amount(raw_amount)
+
+
+_is_empty = is_empty_parsed
 
 
 def _parsed_tag(parsed: dict) -> str | None:
@@ -185,7 +213,7 @@ def _parsed_tag(parsed: dict) -> str | None:
 
 
 async def _is_suspected(parsed: dict) -> bool:
-    if _is_empty(parsed):
+    if _is_empty(parsed) or parsed.get("intent") == "subscription":
         return False
     type_, _ = _normalized_operation(parsed)
     candidate = await queries.find_possible_duplicates(
@@ -571,17 +599,18 @@ async def capture_text(
         item_index=0, bot=bot, check_duplicate=True,
     )
     if result.get("status") == "unrecognized":
-        amount = parsed.get("amount")
-        amount_text = fmt_saved_amount(amount) if amount else "?"
+        amount_text = format_unrecognized_amount(parsed)
         result["message"] = (
             "⚠️ Не разобрал уверенно.\n"
             "Проверь сумму и категорию в ручной форме.\n"
-            f"Понял так: {amount_text} / {parsed.get('type') or '?'}"
+            f"Понял так: {amount_text} / {(parsed.get('type') if isinstance(parsed, dict) else None) or '?'}"
         )
-        result["draft"] = {
+        draft = {
             key_: (str(value) if isinstance(value, (date, Decimal)) else value)
-            for key_, value in parsed.items()
+            for key_, value in (parsed.items() if isinstance(parsed, dict) else ())
         }
+        draft["amount"] = None
+        result["draft"] = draft
     return result
 
 
@@ -739,28 +768,6 @@ async def _capture_items(
     parsed_items: list[dict], *, chat_id: int, message_id: int, bot,
     file_unique_id: str | None = None, pdf: bool = False, many: bool = False,
 ) -> tuple[int, dict]:
-    if all(_is_empty(item) for item in parsed_items):
-        draft = parsed_items[0] if len(parsed_items) == 1 else {}
-        return 200, {
-            "status": "empty",
-            "saved": False,
-            "message": "Не нашёл операций. Проверь данные или введи сумму вручную.",
-            "draft": {
-                key: str(value) if isinstance(value, (date, Decimal)) else value
-                for key, value in (draft or {}).items()
-            },
-        }
-    if len(parsed_items) == 1 and not many:
-        result = await _save_one(
-            parsed_items[0], source=TMA_FILE_SOURCE if file_unique_id else TMA_SOURCE,
-            chat_id=chat_id, message_id=message_id, item_index=0,
-            bot=bot, check_duplicate=True,
-        )
-        if result.get("saved") and file_unique_id:
-            await queries.remember_capture_file(file_unique_id)
-        return 200, result
-
-    source = TMA_LIST_SOURCE
     if pdf and len(parsed_items) > 20:
         return 200, {
             "status": "error",
@@ -770,33 +777,70 @@ async def _capture_items(
                 "Раздели выписку на несколько файлов."
             ),
         }
-    suspected = [await _is_suspected(item) for item in parsed_items]
+    valid_items = [item for item in parsed_items if not _is_empty(item)]
+    skipped = len(parsed_items) - len(valid_items)
+    if not valid_items:
+        raw_draft = (
+            parsed_items[0]
+            if len(parsed_items) == 1 and isinstance(parsed_items[0], dict)
+            else {}
+        )
+        draft = {
+            key: str(value) if isinstance(value, (date, Decimal)) else value
+            for key, value in raw_draft.items()
+        }
+        if draft:
+            draft["amount"] = None
+        return 200, {
+            "status": "empty",
+            "saved": False,
+            "message": "Не нашёл операций. Проверь данные или введи сумму вручную.",
+            "draft": draft,
+        }
+    if len(valid_items) == 1 and skipped == 0 and not many:
+        result = await _save_one(
+            valid_items[0], source=TMA_FILE_SOURCE if file_unique_id else TMA_SOURCE,
+            chat_id=chat_id, message_id=message_id, item_index=0,
+            bot=bot, check_duplicate=True,
+        )
+        if result.get("saved") and file_unique_id:
+            await queries.remember_capture_file(file_unique_id)
+        return 200, result
+
+    source = TMA_LIST_SOURCE
+    suspected = [await _is_suspected(item) for item in valid_items]
     suspected_count = sum(suspected)
-    if suspected_count and (not pdf or suspected_count * 2 >= len(parsed_items)):
+    if suspected_count and (not pdf or suspected_count * 2 >= len(valid_items)):
         token = secrets.token_urlsafe(12)
         _pending_batches[token] = {
-            "items": parsed_items,
+            "items": valid_items,
             "suspected": suspected,
             "source": source,
             "chat_id": chat_id,
             "message_id": message_id,
             "file_unique_id": file_unique_id,
+            "skipped": skipped,
             "bot": bot,
         }
         message = (
-            f"⚠️ {suspected_count} из {len(parsed_items)} операций похожи на уже "
+            f"⚠️ {suspected_count} из {len(valid_items)} операций похожи на уже "
             "записанные. Сохранить всё?"
         )
-        return 200, {
+        if skipped:
+            message += f"\nПропущу {skipped} строк с некорректной суммой или датой."
+        payload = {
             "status": "needs_confirmation",
             "saved": False,
             "token": token,
             "suspected": suspected_count,
-            "total": len(parsed_items),
+            "total": len(valid_items),
             "message": message,
         }
+        if skipped:
+            payload["skipped"] = skipped
+        return 200, payload
     saved, error, messages = await _save_batch(
-        parsed_items, suspected, source=source, chat_id=chat_id,
+        valid_items, suspected, source=source, chat_id=chat_id,
         message_id=message_id, bot=bot,
     )
     if saved < 0:
@@ -809,12 +853,18 @@ async def _capture_items(
         return 200, {"status": "error", "saved": 0, "message": error}
     if saved > 0 and file_unique_id:
         await queries.remember_capture_file(file_unique_id)
-    return 200, {
+    summary = batch_result(saved)
+    if skipped:
+        summary += f"\n⚠️ Пропустил {skipped} строк с некорректной суммой или датой."
+    payload = {
         "status": "saved",
         "saved": saved,
-        "message": batch_result(saved),
+        "message": summary,
         "details": messages,
     }
+    if skipped:
+        payload["skipped"] = skipped
+    return 200, payload
 
 
 async def confirm_batch(token: str, action: str, *, bot=None) -> dict:
@@ -841,9 +891,16 @@ async def confirm_batch(token: str, action: str, *, bot=None) -> dict:
         return {"status": "error", "message": error}
     if saved > 0 and batch.get("file_unique_id"):
         await queries.remember_capture_file(batch["file_unique_id"])
-    return {
+    skipped = int(batch.get("skipped") or 0)
+    summary = batch_result(saved)
+    if skipped:
+        summary += f"\n⚠️ Пропустил {skipped} строк с некорректной суммой или датой."
+    payload = {
         "status": "saved",
         "saved": saved,
-        "message": batch_result(saved),
+        "message": summary,
         "details": messages,
     }
+    if skipped:
+        payload["skipped"] = skipped
+    return payload

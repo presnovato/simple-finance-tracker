@@ -108,32 +108,35 @@ async def save_and_confirm(
             source_message_id=source_message_id, item_index=source_item_index,
         )
         return None
-    if parsed["amount"] is None or parsed["amount"] <= 0:
-        amount = fmt_saved_amount(parsed["amount"]) if parsed["amount"] else "?"
+    if is_empty_parsed(parsed):
+        amount = capture_intake.format_unrecognized_amount(parsed)
         sent = await message.reply(
             "⚠️ Не разобрал уверенно.\n"
             "Ответь на это сообщение: сумма и категория.\n"
-            f"Понял так: {amount} / {parsed['type'] or '?'}"
+            f"Понял так: {amount} / {(parsed.get('type') if isinstance(parsed, dict) else None) or '?'}"
         )
+        draft = dict(parsed) if isinstance(parsed, dict) else dict(llm.FALLBACK)
+        draft["amount"] = None
         await queries.create_pending_capture(
             tg_message_id=sent.message_id,
             source=source,
-            draft=parsed,
+            draft=draft,
             context=context or message.text or message.caption,
         )
         return None
 
     # тип вне трёх допустимых → записываем как расход с флагом уточнения
-    type_ = parsed["type"] if parsed["type"] in ("расход", "доход", "перевод") \
+    type_ = parsed.get("type") if parsed.get("type") in ("расход", "доход", "перевод") \
         else "расход"
     transfer_direction = None
     if type_ == "перевод":
         transfer_direction = parsed.get("transfer_direction") or "out"
+    category = parsed.get("category") if type_ != "перевод" else None
 
     duplicate = suspected_duplicate
     if check_duplicate:
         duplicate = await queries.find_possible_duplicates(
-            parsed["date"], parsed["amount"], type_, parsed["category"]
+            parsed["date"], parsed["amount"], type_, category
         ) is not None
 
     chat_id = source_chat_id if source_chat_id is not None else message.chat.id
@@ -144,9 +147,9 @@ async def save_and_confirm(
     )
     op_id, replayed = await queries.insert_operation_once(
         op_date=parsed["date"], type_=type_, amount=parsed["amount"],
-        category=parsed["category"], comment=parsed["comment"],
-        account=parsed["account"], source=source,
-        needs_review=parsed["needs_review"],
+        category=category, comment=parsed.get("comment"),
+        account=parsed.get("account"), source=source,
+        needs_review=bool(parsed.get("needs_review")),
         transfer_direction=transfer_direction,
         source_chat_id=chat_id,
         source_message_id=message_id,
@@ -225,16 +228,16 @@ _pending_batches: dict[int, tuple[list[dict], list[bool], int, int]] = {}
 
 
 def _normalized_type(parsed: dict) -> str:
-    return parsed["type"] if parsed["type"] in ("расход", "доход", "перевод") \
+    return parsed.get("type") if parsed.get("type") in ("расход", "доход", "перевод") \
         else "расход"
 
 
 async def _is_suspected(parsed: dict) -> bool:
-    if parsed.get("amount") is None or parsed["amount"] <= 0:
+    if is_empty_parsed(parsed) or parsed.get("intent") == "subscription":
         return False
     candidate = await queries.find_possible_duplicates(
         parsed["date"], parsed["amount"], _normalized_type(parsed),
-        parsed["category"],
+        parsed.get("category"),
     )
     return candidate is not None
 
@@ -244,29 +247,36 @@ async def save_many_and_confirm(
     pdf: bool = False, source_message_id: int | None = None,
 ) -> bool:
     """True — если что-то сохранили; False — ждём подтверждения или отказ."""
-    if not any(not is_empty_parsed(item) for item in parsed_items):
-        await reply_empty_screenshot(message, source, many=True)
-        return False
     if pdf and len(parsed_items) > 20:
         await message.reply(
             "⚠️ В PDF больше 20 операций. Раздели список на несколько файлов."
         )
         return False
+    valid_items = [item for item in parsed_items if not is_empty_parsed(item)]
+    skipped = len(parsed_items) - len(valid_items)
+    if not valid_items:
+        await reply_empty_screenshot(message, source, many=True)
+        return False
 
     suspected_items = []
-    for parsed in parsed_items:
+    for parsed in valid_items:
         suspected_items.append(await _is_suspected(parsed))
     suspected = sum(suspected_items)
 
     original_id = source_message_id if source_message_id is not None else message.message_id
-    if suspected and (not pdf or suspected * 2 >= len(parsed_items)):
+    if suspected and (not pdf or suspected * 2 >= len(valid_items)):
         # Список держим в памяти до ответа: подтверждение живёт минуты.
         _pending_batches[message.message_id] = (
-            parsed_items, suspected_items, message.chat.id, original_id
+            valid_items, suspected_items, message.chat.id, original_id
         )
+        prompt = (
+            f"⚠️ {suspected} из {len(valid_items)} операций похожи на уже "
+            "записанные. Сохранить всё?"
+        )
+        if skipped:
+            prompt += f"\nПропущу {skipped} строк с некорректной суммой или датой."
         await message.reply(
-            f"⚠️ {suspected} из {len(parsed_items)} операций похожи на уже "
-            "записанные. Сохранить всё?",
+            prompt,
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
                 InlineKeyboardButton(
                     text="Сохранить всё",
@@ -281,12 +291,15 @@ async def save_many_and_confirm(
         return False
 
     saved = await _save_batch(
-        message, parsed_items, suspected_items, source, message.chat.id, original_id
+        message, valid_items, suspected_items, source, message.chat.id, original_id
     )
     if saved is None:
         await message.reply("Не удалось записать операции. Пришли список ещё раз.")
         return False
-    await message.reply(_batch_result(saved))
+    summary = _batch_result(saved)
+    if skipped:
+        summary += f"\n⚠️ Пропустил {skipped} строк с некорректной суммой или датой."
+    await message.reply(summary)
     return saved > 0
 
 
@@ -558,12 +571,7 @@ async def _confirm_repeat_file(
     return True
 
 
-def is_empty_parsed(parsed: dict | None) -> bool:
-    """Пустой разбор: суммы нет — значит, операций на снимке не распознали."""
-    if not parsed:
-        return True
-    amount = parsed.get("amount")
-    return amount is None or amount <= 0
+is_empty_parsed = capture_intake.is_empty_parsed
 
 
 async def reply_empty_screenshot(
@@ -638,14 +646,15 @@ async def _process_file(
     except llm.LLMUnavailable as error:
         await handle_llm_unavailable(message, error, source=source)
         return False
-    if many or len(parsed_items) > 1 or (mime == "text/plain" and not parsed_items):
+    valid_items = [item for item in parsed_items if not is_empty_parsed(item)]
+    if many or len(parsed_items) > 1 or (mime == "text/plain" and not valid_items):
         return await save_many_and_confirm(
             message, parsed_items, "бот-список", pdf=mime == "application/pdf",
             source_message_id=source_message_id,
         )
     parsed = parsed_items[0] if parsed_items else None
     if is_empty_parsed(parsed):
-        await reply_empty_screenshot(message, source, parsed=parsed)
+        await reply_empty_screenshot(message, source, parsed=parsed if isinstance(parsed, dict) else None)
         return False
     return await _save_parsed_or_card(
         message, parsed, source,
@@ -762,8 +771,9 @@ def _has_card_tag(text: str | None) -> bool:
 @router.message(F.text)
 async def on_text(message: Message) -> None:
     # Любой текст снимает ожидание скриншота-списка после /list: режим
-    # живёт ровно одно сообщение. Скриншот ловится раньше, в photo/document.
-    clear_list_mode()
+    # живёт ровно одно сообщение. Если пользователь вызвал /list и прислал
+    # текст, считаем его списком операций.
+    many_mode = _consume_many_mode(None)
     if await queries.get_idempotent_response(_subscription_key(message.chat.id, message.message_id)):
         return
     if await manual.handle_text(message):
@@ -791,7 +801,7 @@ async def on_text(message: Message) -> None:
             source="бот-быстрый-ввод",
         )
         return
-    batch = is_batch_text(message.text)
+    batch = many_mode or is_batch_text(message.text)
     if not llm.is_available():
         if not batch and await credit_cards.try_handle_credit_card(message):
             return

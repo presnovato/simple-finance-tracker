@@ -1078,3 +1078,115 @@ async def test_s32_pdf_receipt_and_batch_rollback_are_handled(
         assert len(await queries.list_operations()) == before + 2
     finally:
         await client.close()
+
+
+async def test_s32_capture_batch_preserves_same_day_identical_payments(
+    sqlite_database, monkeypatch
+):
+    today = effective_today()
+    items = [
+        _parsed("250", category="Еда вне дома", op_date=today, comment="Кофе"),
+        _parsed("250", category="Еда вне дома", op_date=today, comment="Кофе"),
+    ]
+
+    async def extract_text(_text, _today):
+        return [dict(item) for item in items]
+
+    monkeypatch.setattr(llm, "is_available", lambda: True)
+    monkeypatch.setattr(llm, "extract_many_from_text", extract_text)
+    async with _client() as client:
+        response = await client.post(
+            "/api/capture/text",
+            json={"text": "кофе 250\nкофе 250"},
+            headers={"Idempotency-Key": "same-day-identical-1"},
+        )
+        assert response.status == 200
+        payload = await response.json()
+        assert payload["status"] == "saved"
+        assert payload["saved"] == 2
+        rows = await queries.list_operations(op_date=today)
+        assert [row["amount"] for row in rows] == [Decimal("250"), Decimal("250")]
+
+
+async def test_s32_capture_handles_negative_and_invalid_items_safely(
+    sqlite_database, monkeypatch
+):
+    today = effective_today()
+    pdf = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\nstartxref\n9\n%%EOF\n"
+
+    async def negative_single(_data, _mime, _today):
+        return [_parsed("-250.90", category="Транспорт", op_date=today)]
+
+    monkeypatch.setattr(llm, "is_available", lambda: True)
+    monkeypatch.setattr(llm, "extract_many_from_image", negative_single)
+    async with _client() as client:
+        empty_resp = await client.post(
+            "/api/capture/file",
+            data=_multipart(b"\x89PNG\r\n\x1a\nneg", "neg.png", "image/png"),
+            headers={"Idempotency-Key": "neg-single-1"},
+        )
+        assert empty_resp.status == 200
+        empty_payload = await empty_resp.json()
+        assert empty_payload["status"] == "empty"
+        assert empty_payload["draft"]["amount"] is None
+        assert await queries.list_operations() == []
+
+        async def mixed_batch(_text, _today):
+            return [
+                _parsed("300", category="Еда дома", op_date=today),
+                _parsed("-100", category="Транспорт", op_date=today),
+                {**_parsed("50", category="Прочее", op_date=today), "date": None},
+            ]
+
+        monkeypatch.setattr(llm, "extract_many_from_text", mixed_batch)
+        mixed_resp = await client.post(
+            "/api/capture/text",
+            json={"text": "еда 300\nтакси -100\nмусор 50"},
+            headers={"Idempotency-Key": "mixed-batch-1"},
+        )
+        assert mixed_resp.status == 200
+        mixed_payload = await mixed_resp.json()
+        assert mixed_payload["status"] == "saved"
+        assert mixed_payload["saved"] == 1
+        assert mixed_payload["skipped"] == 2
+        assert "Пропустил 2" in mixed_payload["message"]
+        assert [row["amount"] for row in await queries.list_operations()] == [Decimal("300")]
+
+        async def pdf_mixed_dup(_data, _filename, _today):
+            return [
+                _parsed("300", category="Еда дома", op_date=today),
+                _parsed("-99", category="Прочее", op_date=today),
+                _parsed("0", category="Прочее", op_date=today),
+            ]
+
+        monkeypatch.setattr(llm, "extract_many_from_pdf", pdf_mixed_dup)
+        pdf_resp = await client.post(
+            "/api/capture/file",
+            data=_multipart(pdf, "dup.pdf", "application/pdf"),
+            headers={"Idempotency-Key": "pdf-mixed-dup-1"},
+        )
+        assert pdf_resp.status == 200
+        pdf_payload = await pdf_resp.json()
+        assert pdf_payload["status"] == "needs_confirmation"
+        assert pdf_payload["suspected"] == 1
+        assert pdf_payload["total"] == 1
+        assert pdf_payload["skipped"] == 2
+
+        async def pdf_overflow_with_invalid(_data, _filename, _today):
+            return [
+                _parsed(str(100 + i), category="Еда дома", op_date=today)
+                for i in range(20)
+            ] + [_parsed("-50", category="Прочее", op_date=today)]
+
+        monkeypatch.setattr(llm, "extract_many_from_pdf", pdf_overflow_with_invalid)
+        overflow_resp = await client.post(
+            "/api/capture/file",
+            data=_multipart(pdf, "overflow.pdf", "application/pdf"),
+            headers={"Idempotency-Key": "pdf-overflow-invalid-1"},
+        )
+        assert overflow_resp.status == 200
+        overflow_payload = await overflow_resp.json()
+        assert overflow_payload["status"] == "error"
+        assert overflow_payload["saved"] is False
+        assert "больше 20 операций" in overflow_payload["message"]
+        assert [row["amount"] for row in await queries.list_operations()] == [Decimal("300")]

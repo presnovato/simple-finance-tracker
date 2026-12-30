@@ -909,3 +909,136 @@ async def test_rejected_photo_repayment_is_not_saved(sqlite_database, monkeypatc
     assert "больше" in message.replies[-1]
     assert not await queries.list_operations()
     assert (await queries.get_debt(card["id"]))["balance"] == Decimal("100")
+
+
+async def test_batch_preserves_same_day_identical_payments(sqlite_database, monkeypatch):
+    today = effective_today()
+
+    async def respond(_model, _messages, plugins=None):
+        return (
+            f'[{{"date":"{today.isoformat()}","type":"расход","amount":250,'
+            '"category":"Еда вне дома","comment":"Кофе"},'
+            f'{{"date":"{today.isoformat()}","type":"расход","amount":250,'
+            '"category":"Еда вне дома","comment":"Кофе"}]'
+        )
+
+    monkeypatch.setattr(llm, "_call", respond)
+    monkeypatch.setattr(llm, "is_available", lambda: True)
+    monkeypatch.setattr(capture.budget_service, "notify_after_new_expense", _noop)
+    message = FakeMessage("кофе 250\nкофе 250")
+    message.from_user = SimpleNamespace(id=1)
+
+    await capture.on_text(message)
+
+    rows = await queries.list_operations(op_date=today)
+    assert len(rows) == 2
+    assert [row["amount"] for row in rows] == [Decimal("250"), Decimal("250")]
+    assert "Сохранил 2 операции." in message.replies
+    assert not any("дубль" in reply.casefold() for reply in message.replies)
+
+
+async def test_batch_skips_negative_and_invalid_items_and_uses_valid_count(
+    sqlite_database, monkeypatch
+):
+    today = effective_today()
+    monkeypatch.setattr(capture.budget_service, "notify_after_new_expense", _noop)
+    message = FakeMessage()
+    message.message_id = 91
+    items = [
+        _operation("300", date=today),
+        _operation("-250.90", date=today),
+        _operation("100", date=None),
+        {"intent": "operation", "date": today, "type": "расход", "amount": Decimal("NaN")},
+    ]
+
+    saved = await capture.save_many_and_confirm(message, items, "бот-список")
+
+    assert saved is True
+    rows = await queries.list_operations(op_date=today)
+    assert [row["amount"] for row in rows] == [Decimal("300")]
+    assert "Сохранил 1 операцию." in message.replies[-1]
+    assert "Пропустил 3" in message.replies[-1]
+
+    # PDF duplicate threshold must be computed against valid items only.
+    pdf_message = FakeMessage()
+    pdf_message.message_id = 92
+    try:
+        pdf_saved = await capture.save_many_and_confirm(
+            pdf_message,
+            [
+                _operation("300", date=today),
+                _operation("-50", date=today),
+                _operation("0", date=today),
+            ],
+            "бот-список",
+            pdf=True,
+        )
+        assert pdf_saved is False
+        assert "1 из 1 операций похожи" in pdf_message.replies[-1]
+        assert "Пропущу 2" in pdf_message.replies[-1]
+    finally:
+        capture._pending_batches.pop(92, None)
+
+
+async def test_list_command_routes_single_line_text_as_batch(sqlite_database, monkeypatch):
+    today = effective_today()
+    calls = []
+
+    async def extract_many(text, _today):
+        calls.append(text)
+        return [_operation("250", date=today), _operation("450", date=today)]
+
+    monkeypatch.setattr(llm, "is_available", lambda: True)
+    monkeypatch.setattr(llm, "extract_many_from_text", extract_many)
+    monkeypatch.setattr(capture.budget_service, "notify_after_new_expense", _noop)
+    capture._awaiting_many_shot = True
+    message = FakeMessage("кофе 250, такси 450")
+    message.from_user = SimpleNamespace(id=1)
+
+    await capture.on_text(message)
+
+    assert capture._awaiting_many_shot is False
+    assert calls == ["кофе 250, такси 450"]
+    assert len(await queries.list_operations(op_date=today)) == 2
+
+
+async def test_txt_with_only_negative_amount_uses_list_empty_message(
+    sqlite_database, monkeypatch
+):
+    today = effective_today()
+
+    async def extract_many(_text, _today):
+        return [_operation("-250.90", date=today)]
+
+    monkeypatch.setattr(llm, "is_available", lambda: True)
+    monkeypatch.setattr(llm, "extract_many_from_text", extract_many)
+    message = FakeMessage()
+
+    recognized = await capture._process_file(
+        message, FakeBot(), "такси -250.90".encode("utf-8"),
+        "text/plain", "list.txt", False, "бот-список",
+    )
+
+    assert recognized is False
+    assert message.replies == [capture.EMPTY_SCREENSHOT_LIST_TEXT]
+    assert not await queries.list_operations()
+
+
+async def test_pdf_overflow_sentinel_rejected_even_with_invalid_item(
+    sqlite_database, monkeypatch
+):
+    today = effective_today()
+    monkeypatch.setattr(capture.budget_service, "notify_after_new_expense", _noop)
+    message = FakeMessage()
+    message.message_id = 93
+    items = [_operation(str(100 + i), date=today) for i in range(20)] + [
+        _operation("-50", date=today),
+    ]
+
+    saved = await capture.save_many_and_confirm(
+        message, items, "бот-список", pdf=True
+    )
+
+    assert saved is False
+    assert "больше 20 операций" in message.replies[-1]
+    assert not await queries.list_operations()
