@@ -12,16 +12,15 @@ from finance_bot.config import (
     EXPENSE_CATEGORIES,
     INCOME_CATEGORIES,
     LARGE_AMOUNT_REVIEW_THRESHOLD,
-    MAX_ABS_AMOUNT,
 )
 from finance_bot.core.dates import split_explicit_date_prefix
-from finance_bot.core.parsing import parse_amount, validate_operation_date
+from finance_bot.core.parsing import (
+    RUBLE_CURRENCY, RUBLE_NUMBER, parse_amount, validate_operation_date,
+)
 
-_NUMBER = r"(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d{1,2})?"
-_CURRENCY = r"(?:₽|руб(?:\.|лей|ля|ль)?|р\.?)"
 _AMOUNT_RE = re.compile(
-    r"(?<!\w)(?P<sign>[+\-−])?[ \u00a0\u202f]*(?P<number>" + _NUMBER + r")"
-    r"(?:[ \u00a0\u202f]*(?:" + _CURRENCY + r"))?(?!\w)",
+    r"(?<!\w)(?P<sign>[+\-−])?[ \u00a0\u202f]*(?P<number>" + RUBLE_NUMBER + r")"
+    r"(?:[ \u00a0\u202f]*(?:" + RUBLE_CURRENCY + r"))?(?!\w)",
     re.IGNORECASE,
 )
 _REL_DATE_RE = re.compile(
@@ -31,12 +30,12 @@ _REL_DATE_RE = re.compile(
 _TOKEN_RE = re.compile(r"[A-Za-zА-Яа-яЁё0-9]+(?:['’\-][A-Za-zА-Яа-яЁё0-9]+)*")
 
 _INCOME_WORDS = {"доход", "приход", "зачисление", "поступление"}
-_EXPENSE_WORDS = {"расход", "трата", "списание"}
+_EXPENSE_WORDS = {"расход", "трата", "списание", "потратил", "потратила", "купил", "купила"}
 _INCOME_REQUIRES_DIRECTION = {"Услуги", "Подарки", "Прочее"}
 
 _EXPENSE_ALIASES = {
     "Жильё": [
-        "Жильё", "жилье", "аренда", "плата за аренду", "оплата аренды",
+        "Жильё", "аренда", "плата за аренду", "оплата аренды",
         "аренда квартиры", "квартплата", "коммуналка", "жкх",
         "коммунальные услуги", "ипотека", "квартира",
     ],
@@ -54,7 +53,7 @@ _EXPENSE_ALIASES = {
     ],
     "Еда вне дома": [
         "Еда вне дома", "готовая еда", "кафе", "ресторан", "доставка",
-        "фастфуд", "фаст фуд", "кофейня", "кофе с собой", "обед", "ужин",
+        "фастфуд", "фаст фуд", "кофейня", "кофе", "кофе с собой", "обед", "ужин",
         "завтрак", "шаурма", "пицца", "суши", "столовая", "бизнес ланч",
         "ланч", "бар",
     ],
@@ -111,7 +110,7 @@ _INCOME_ALIASES = {
         "зарплата за месяц", "зп за месяц", "тринадцатая зарплата",
     ],
     "Реклама": [
-        "Реклама", "рекламные доходы", "монетизация",
+        "Реклама", "от рекламы", "за рекламу", "рекламные доходы", "монетизация",
         "рекламная интеграция", "оплата за рекламу",
         "гонорар за рекламу", "реклама в блоге",
     ],
@@ -131,16 +130,16 @@ _INCOME_ALIASES = {
 
 _MERCHANTS = {
     "Еда дома": [
-        "Пятёрочка", "Пятерочка", "Магнит", "Перекрёсток", "Перекресток",
-        "Чижик", "Лента", "Дикси", "ВкусВилл", "Вкусвилл", "Ашан", "О'Кей",
+        "Пятёрочка", "Пятёрочка доставка", "Красный Яр", "Слата", "Магнит", "Перекрёсток",
+        "Чижик", "Лента", "Дикси", "ВкусВилл", "Ашан", "О'Кей",
         "О’Кей", "O'Key", "Спар", "Spar", "Верный", "Монетка", "Ярче",
         "Ярче!", "Глобус", "Азбука вкуса", "Самокат", "Яндекс Лавка",
-        "Озон Фреш", "Ozon Fresh", "География вкуса", "Семишагофф",
+        "Озон Фреш", "Ozon Fresh", "Семишагофф",
         "Бристоль", "Красное и Белое", "Ермолино", "Магнолия", "Светофор",
         "Винлаб", "Мария-Ра", "Командор",
     ],
     "Еда вне дома": [
-        "Surf Coffee", "PRIME кафе", "Прайм кафе", "Вкусно и точка",
+        "География вкуса", "Surf Coffee", "PRIME", "PRIME кафе", "Прайм кафе", "Вкусно и точка",
         "Вкусно точка", "Rostic's", "Rostic's/KFC", "Ростикс",
         "Ростикс KFC", "KFC", "КФС", "Додо Пицца", "Додо", "Бургер Кинг",
     ],
@@ -272,15 +271,15 @@ def parse_local_operation(text: str, today: date) -> dict | None:
         return None
     amount_match = amount_matches[0]
     amount = parse_amount(amount_match.group("number"))
-    if (
-        amount is None
-        or amount <= 0
-        or abs(amount) >= MAX_ABS_AMOUNT
-    ):
+    if amount is None or amount <= 0:
         return None
 
     sign = amount_match.group("sign")
     content_text = rest[:amount_match.start()] + " " + rest[amount_match.end():]
+    # Не теряем чужую валюту, лишний знак, вопрос или часть дроби.
+    checked = re.sub(r"(?<=[A-Za-z])/(?=[A-Za-z])", " ", content_text)
+    if _TOKEN_RE.sub("", checked).strip(" \t!:"):
+        return None
     token_matches = list(_TOKEN_RE.finditer(content_text))
     direction_words: list[str] = []
     content_surfaces: list[str] = []

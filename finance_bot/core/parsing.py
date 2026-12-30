@@ -52,13 +52,13 @@ def parse_amount(value) -> Decimal | None:
     return amount
 
 
-_QUICK_AMOUNT_NUMBER = (
+RUBLE_NUMBER = (
     r"(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d{1,2})?"
 )
-_QUICK_AMOUNT_CURRENCY = r"(?:₽|руб(?:\.|лей|ля|ль)?|р\.?)"
+RUBLE_CURRENCY = r"(?:₽|руб(?:\.|лей|ля|ль)?|р\.?)"
 _QUICK_AMOUNT_RE = re.compile(
-    r"^\+?[ \u00a0\u202f]*(?P<number>" + _QUICK_AMOUNT_NUMBER + r")"
-    r"[ \u00a0\u202f]*(?:" + _QUICK_AMOUNT_CURRENCY + r")?$",
+    r"^(?P<number>" + RUBLE_NUMBER + r")"
+    r"[ \u00a0\u202f]*(?:" + RUBLE_CURRENCY + r")?$",
     re.IGNORECASE,
 )
 

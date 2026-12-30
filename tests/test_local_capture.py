@@ -41,7 +41,6 @@ def _income(text: str, category: str, amount: str = "600", **extra):
     ("text", "expected"),
     [
         ("500", "500"),
-        ("+500", "500"),
         ("500 ₽", "500"),
         ("500руб", "500"),
         ("500 руб.", "500"),
@@ -81,6 +80,8 @@ def test_quick_amount_rejects_bad_currency_or_grouping(text):
 
 
 def test_bare_amount_keeps_old_quick_contract():
+    assert parse_quick_amount("+600") is None
+    assert parse_local_operation("+600", TODAY)["type"] == "доход"
     op = parse_local_operation("500", TODAY)
     assert op["type"] == "расход"
     assert op["category"] == "Прочее"
@@ -211,7 +212,9 @@ def test_direction_words():
         ("Яндекс Лавка", "Еда дома"),
         ("Озон Фреш", "Еда дома"),
         ("Ozon Fresh", "Еда дома"),
-        ("География вкуса", "Еда дома"),
+        ("География вкуса", "Еда вне дома"),
+        ("Пятёрочка доставка", "Еда дома"),
+        ("кофе", "Еда вне дома"),
         ("Семишагофф", "Еда дома"),
         ("Бристоль", "Еда дома"),
         ("Красное и Белое", "Еда дома"),
@@ -259,6 +262,11 @@ def test_brands_in_any_order_and_conflicting_merchants_rejected():
         "600 продукты 700 такси",
         "600 продукты завтра",
         "600 не продукты",
+        "такси 600?",
+        "$600 такси",
+        "600€",
+        "++600",
+        ".50 такси",
         "исправь 600 продукты",
         "это не 600 продукты",
         "600 продукты и транспорт",
