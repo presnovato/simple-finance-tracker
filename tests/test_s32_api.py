@@ -755,6 +755,78 @@ async def test_s32_capture_text_retry_after_lost_response_does_not_duplicate(
         await client.close()
 
 
+async def test_multiline_correction_is_not_a_new_batch(sqlite_database):
+    async with _client() as client:
+        response = await client.post(
+            "/api/capture/text", json={"text": "Исправь такси 400\nкофе 300"},
+            headers={"Idempotency-Key": "correction-list"},
+        )
+        assert (await response.json())["status"] == "correction"
+        assert await queries.list_operations() == []
+
+
+@pytest.mark.parametrize("kind", ["message", "semicolon", "txt", "image", "pdf"])
+async def test_capture_detects_batches_without_list_mode(sqlite_database, monkeypatch, kind):
+    text = "600 Яндекс Подписка\n450р Вкусвилл продукты новый год\n1099р Отдал долг Ване"
+    if kind == "semicolon":
+        text = text.replace("\n", "; ")
+    files = {
+        "txt": (text.encode("utf-8-sig"), "list.txt", "application/octet-stream"),
+        "image": (b"\x89PNG\r\n\x1a\nlist", "list.png", "image/png"),
+        "pdf": (b"%PDF-1.4\nstartxref\n9\n%%EOF", "list.pdf", "application/pdf"),
+    }
+    calls = []
+
+    async def extract(data, *args):
+        calls.append(data)
+        return [
+            _parsed("600", category="Подписки"),
+            _parsed("450", category="Еда дома", needs_review=True),
+            _parsed("1099", category=None, type_="перевод", transfer_direction="out"),
+        ]
+
+    monkeypatch.setattr(llm, "is_available", lambda: True)
+    method = kind if kind in {"image", "pdf"} else "text"
+    monkeypatch.setattr(llm, f"extract_many_from_{method}", extract)
+    async with _client() as client:
+        async def submit(key):
+            headers = {"Idempotency-Key": key}
+            if kind not in files:
+                return await client.post("/api/capture/text", json={"text": text}, headers=headers)
+            return await client.post(
+                "/api/capture/file", data=_multipart(*files[kind]), headers=headers,
+            )
+
+        first = await submit("batch-1")
+        assert first.status == 200
+        payload = await first.json()
+        assert payload["saved"] == 3
+        assert await (await submit("batch-1")).json() == payload
+        assert calls == [text if method == "text" else files[kind][0]]
+        rows = {row["amount"]: row for row in await queries.list_operations()}
+        assert rows[450]["needs_review"]
+        assert rows[1099]["transfer_direction"] == "out"
+        repeat = await (await submit("batch-2")).json()
+        assert repeat["status"] == ("repeat_file" if kind in files else "needs_confirmation")
+        assert len(await queries.list_operations()) == 3
+        if kind not in files:
+            await client.post(
+                f"/api/capture/batch/{repeat['token']}", json={"action": "cancel"},
+                headers={"Idempotency-Key": "batch-cancel"},
+            )
+
+
+async def test_capture_rejects_binary_txt_before_extraction(sqlite_database, monkeypatch):
+    monkeypatch.setattr(llm, "is_available", lambda: True)
+    async with _client() as client:
+        response = await client.post(
+            "/api/capture/file", data=_multipart(b"\x00\x00", "list.txt", "text/plain"),
+            headers={"Idempotency-Key": "bad-txt"},
+        )
+        assert response.status == 400
+        assert await queries.list_operations() == []
+
+
 async def test_s32_capture_file_single_repeat_corrupt_pdf_and_batch(
     sqlite_database, monkeypatch
 ):
@@ -763,10 +835,10 @@ async def test_s32_capture_file_single_repeat_corrupt_pdf_and_batch(
 
     async def from_image(data, mime, today):
         assert data == image and mime == "image/png"
-        return extracted["value"]
+        return [extracted["value"]]
 
     monkeypatch.setattr(llm, "is_available", lambda: True)
-    monkeypatch.setattr(llm, "extract_from_image", from_image)
+    monkeypatch.setattr(llm, "extract_many_from_image", from_image)
     client = _client()
     await client.start_server()
     try:
@@ -944,9 +1016,9 @@ async def test_s32_pdf_receipt_and_batch_rollback_are_handled(
 
     async def from_pdf(data, filename, today):
         assert data == pdf and filename == "receipt.pdf"
-        return _parsed("640", category="Еда вне дома")
+        return [_parsed("640", category="Еда вне дома")]
 
-    monkeypatch.setattr(llm, "extract_from_pdf", from_pdf)
+    monkeypatch.setattr(llm, "extract_many_from_pdf", from_pdf)
     client = _client()
     await client.start_server()
     try:
@@ -971,7 +1043,6 @@ async def test_s32_pdf_receipt_and_batch_rollback_are_handled(
     async def many(data, mime, today):
         return [_parsed("10", category="А"), _parsed("20", category="Б")]
 
-    monkeypatch.setattr(llm, "extract_from_image", many)
     monkeypatch.setattr(llm, "extract_many_from_image", many)
     original_insert = queries.insert_operation_once
     calls = {"count": 0}

@@ -31,11 +31,6 @@ const MODE_OPTIONS = [
   { value: 'file', label: 'Файл' },
 ]
 
-const FILE_MODE_OPTIONS = [
-  { value: 'single', label: 'Один чек' },
-  { value: 'list', label: 'Список за день' },
-]
-
 function resultTone(result: CaptureResponse | null) {
   if (!result) return 'accent'
   if (result.status === 'saved' && result.duplicate) return 'orange'
@@ -48,7 +43,6 @@ function resultTone(result: CaptureResponse | null) {
 export function CaptureSheet({ open, onClose, onSaved, onManual }: Props) {
   const [mode, setMode] = useState<'text' | 'file'>('text')
   const [text, setText] = useState('')
-  const [fileMode, setFileMode] = useState<'single' | 'list'>('single')
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -90,7 +84,7 @@ export function CaptureSheet({ open, onClose, onSaved, onManual }: Props) {
   async function submitFile(forceRepeat = false) {
     const file = files[0]
     if (!file) {
-      setError('Выбери PDF-чек или изображение.')
+      setError('Выбери PDF, TXT или изображение.')
       return
     }
     setBusy(true)
@@ -102,12 +96,11 @@ export function CaptureSheet({ open, onClose, onSaved, onManual }: Props) {
         name: file.name,
         size: file.size,
         lastModified: file.lastModified,
-        many: fileMode === 'list',
         force: forceRepeat,
       }
       const request = submissionKey(submission.current, payload)
       submission.current = request
-      const response = await captureFile(file, fileMode === 'list', forceRepeat, request.key)
+      const response = await captureFile(file, false, forceRepeat, request.key)
       submission.current = null
       setResult(response)
       if (response.status === 'saved' && Number(response.saved) > 0) onSaved()
@@ -201,31 +194,18 @@ export function CaptureSheet({ open, onClose, onSaved, onManual }: Props) {
             rows={3}
             value={text}
             onChange={(value) => setText(value)}
-            placeholder="Например: такси 450 или кофе 200"
+            placeholder="Такси 450. Каждую операцию пиши с новой строки."
             maxLength={4000}
           />
         ) : (
-          <>
-            <TKSegmented
-              full
-              ariaLabel="Режим разбора файла"
-              options={FILE_MODE_OPTIONS}
-              value={fileMode}
-              onChange={(value) => {
-                setFileMode(value as 'single' | 'list')
-                setResult(null)
-                submission.current = null
-              }}
-            />
-            <TKFileInput
-              label="Чек или скриншот"
-              hint="PDF-чек банка или изображение. До 20 МБ."
-              accept="application/pdf,image/*"
-              preview={false}
-              dropZone
-              onFilesChange={setFiles}
-            />
-          </>
+          <TKFileInput
+            label="Чек, скриншот или выписка"
+            hint="Изображение или PDF до 20 МБ, TXT до 64 КБ."
+            accept="application/pdf,image/*,text/plain,.txt"
+            preview={false}
+            dropZone
+            onFilesChange={setFiles}
+          />
         )}
 
         {error && <Toast><TKNoticeBar className="notification-toast" role="alert" aria-live="assertive" tone="red">{error}</TKNoticeBar></Toast>}

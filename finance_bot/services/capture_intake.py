@@ -17,8 +17,8 @@ from decimal import Decimal
 from finance_bot.api import schemas
 from finance_bot.core.capture_rules import (
     BATCH_GONE_TEXT,
-    EMPTY_SCREENSHOT_LIST_TEXT,
     FILE_TOO_LARGE_TEXT,
+    INVALID_TEXT_FILE_TEXT,
     MAX_TELEGRAM_FILE_BYTES,
     PDF_CORRUPT_TEXT,
     REPEAT_FILE_TEXT,
@@ -26,8 +26,10 @@ from finance_bot.core.capture_rules import (
     UNSUPPORTED_FILE_TEXT,
     batch_result,
     confirmation_text,
+    decode_text_file,
     fmt_saved_amount,
     has_pdf_structure,
+    is_batch_text,
 )
 from finance_bot.core.credit_cards import (
     normalize_card_tag,
@@ -45,7 +47,7 @@ from finance_bot.database.connection import get_pool
 from finance_bot.database.queries._common import _transaction
 from finance_bot.services import budget as budget_service
 from finance_bot.services import llm
-from finance_bot.services.capture_intents import dispatch_text_intent
+from finance_bot.services.capture_intents import dispatch_text_intent, is_explicit_correction
 
 logger = logging.getLogger(__name__)
 
@@ -478,7 +480,7 @@ async def _save_batch(
     except queries.DebtPaymentError as exc:
         return 0, (
             f"⚠️ {exc}. Ничего из списка не записал. "
-            "Проверь суммы и пришли снимок ещё раз."
+            "Проверь суммы и отправь список ещё раз."
         ), []
     except Exception:
         logger.exception("Не удалось сохранить пакет TMA %s", message_id)
@@ -498,6 +500,19 @@ async def capture_text(
     raw_text = text
     text = (text or "").strip()
     chat_id, message_id = source_ids("text:" + key)
+    if is_batch_text(text) and not is_explicit_correction(text):
+        if not llm.is_available():
+            return {"status": "llm_unavailable", "saved": False,
+                    "message": "ИИ-захват не настроен. Запиши операции вручную."}
+        try:
+            items = await llm.extract_many_from_text(text, today)
+        except llm.LLMUnavailable as error:
+            return {"status": "llm_unavailable", "saved": False,
+                    "message": _llm_unavailable_message(error)}
+        _, result = await _capture_items(
+            items, chat_id=chat_id, message_id=message_id, bot=bot,
+        )
+        return result
     if parse_quick_amount(text) is not None:
         parsed = {
             "intent": "operation",
@@ -666,7 +681,15 @@ async def capture_file(
         return 400, {"error": "Файл пустой", "status": "invalid"}
     if len(data) > MAX_TELEGRAM_FILE_BYTES:
         return 400, {"error": FILE_TOO_LARGE_TEXT, "status": "invalid"}
-    if mime == "application/pdf":
+    text = None
+    if mime == "text/plain" or (
+        mime == "application/octet-stream" and (filename or "").lower().endswith(".txt")
+    ):
+        try:
+            text = decode_text_file(data)
+        except ValueError:
+            return 400, {"error": INVALID_TEXT_FILE_TEXT, "status": "invalid"}
+    elif mime == "application/pdf":
         if not has_pdf_structure(data):
             return 400, {"error": PDF_CORRUPT_TEXT, "status": "corrupt_pdf"}
     elif not mime.startswith("image/"):
@@ -676,7 +699,7 @@ async def capture_file(
             "status": "llm_unavailable",
             "saved": False,
             "message": (
-                "Для разбора чека нужен OPENROUTER_API_KEY. "
+                "ИИ-захват не настроен. "
                 "Запиши операцию вручную."
             ),
         }
@@ -693,115 +716,105 @@ async def capture_file(
             }
 
     chat_id, message_id = source_ids("file:" + key)
-    source = TMA_LIST_SOURCE if many else TMA_FILE_SOURCE
-    if many:
-        try:
-            if mime == "application/pdf":
-                parsed_items = await llm.extract_many_from_pdf(
-                    data, filename or "operations.pdf", today
-                )
-            else:
-                parsed_items = await llm.extract_many_from_image(
-                    data, mime, today
-                )
-        except llm.LLMUnavailable as error:
-            return 200, {
-                "status": "llm_unavailable",
-                "saved": False,
-                "message": _llm_unavailable_message(error),
-            }
-        if not parsed_items or not any(not _is_empty(item) for item in parsed_items):
-            return 200, {
-                "status": "empty",
-                "saved": False,
-                "message": EMPTY_SCREENSHOT_LIST_TEXT,
-            }
-        if mime == "application/pdf" and len(parsed_items) > 20:
-            return 200, {
-                "status": "error",
-                "saved": False,
-                "message": (
-                    "⚠️ На скриншоте больше 20 операций. "
-                    "Раздели список на несколько снимков."
-                ),
-            }
-        suspected = [await _is_suspected(item) for item in parsed_items]
-        suspected_count = sum(suspected)
-        if suspected_count and (mime != "application/pdf"
-                                or suspected_count * 2 >= len(parsed_items)):
-            token = secrets.token_urlsafe(12)
-            _pending_batches[token] = {
-                "items": parsed_items,
-                "suspected": suspected,
-                "source": source,
-                "chat_id": chat_id,
-                "message_id": message_id,
-                "file_unique_id": file_unique_id,
-                "bot": bot,
-            }
-            message = (
-                f"⚠️ {suspected_count} из {len(parsed_items)} операций похожи на уже "
-                "записанные. Сохранить всё?"
-            )
-            return 200, {
-                "status": "needs_confirmation",
-                "saved": False,
-                "token": token,
-                "suspected": suspected_count,
-                "total": len(parsed_items),
-                "message": message,
-            }
-        saved, error, messages = await _save_batch(
-            parsed_items, suspected, source=source, chat_id=chat_id,
-            message_id=message_id, bot=bot,
-        )
-        if saved < 0:
-            return 500, {
-                "status": "error",
-                "saved": 0,
-                "message": "Не удалось записать операции. Пришли снимок ещё раз.",
-            }
-        if error:
-            return 200, {"status": "error", "saved": 0, "message": error}
-        if saved > 0:
-            await queries.remember_capture_file(file_unique_id)
-        return 200, {
-            "status": "saved",
-            "saved": saved,
-            "message": batch_result(saved),
-            "details": messages,
-        }
-
     try:
-        if mime == "application/pdf":
-            parsed = await llm.extract_from_pdf(
-                data, filename or "receipt.pdf", today
-            )
+        if text is not None:
+            items = await llm.extract_many_from_text(text, today)
+        elif mime == "application/pdf":
+            items = await llm.extract_many_from_pdf(data, filename or "operations.pdf", today)
         else:
-            parsed = await llm.extract_from_image(data, mime, today)
+            items = await llm.extract_many_from_image(data, mime, today)
     except llm.LLMUnavailable as error:
         return 200, {
             "status": "llm_unavailable",
             "saved": False,
             "message": _llm_unavailable_message(error),
         }
-    if _is_empty(parsed):
+    return await _capture_items(
+        items, chat_id=chat_id, message_id=message_id, bot=bot,
+        file_unique_id=file_unique_id, pdf=mime == "application/pdf", many=many,
+    )
+
+
+async def _capture_items(
+    parsed_items: list[dict], *, chat_id: int, message_id: int, bot,
+    file_unique_id: str | None = None, pdf: bool = False, many: bool = False,
+) -> tuple[int, dict]:
+    if all(_is_empty(item) for item in parsed_items):
+        draft = parsed_items[0] if len(parsed_items) == 1 else {}
         return 200, {
             "status": "empty",
             "saved": False,
-            "message": "Не нашёл операцию. Загрузи другой файл или введи сумму вручную.",
+            "message": "Не нашёл операций. Проверь данные или введи сумму вручную.",
             "draft": {
-                key_: (str(value) if isinstance(value, (date, Decimal)) else value)
-                for key_, value in (parsed or {}).items()
+                key: str(value) if isinstance(value, (date, Decimal)) else value
+                for key, value in (draft or {}).items()
             },
         }
-    result = await _save_one(
-        parsed, source=source, chat_id=chat_id, message_id=message_id,
-        item_index=0, bot=bot, check_duplicate=True,
+    if len(parsed_items) == 1 and not many:
+        result = await _save_one(
+            parsed_items[0], source=TMA_FILE_SOURCE if file_unique_id else TMA_SOURCE,
+            chat_id=chat_id, message_id=message_id, item_index=0,
+            bot=bot, check_duplicate=True,
+        )
+        if result.get("saved") and file_unique_id:
+            await queries.remember_capture_file(file_unique_id)
+        return 200, result
+
+    source = TMA_LIST_SOURCE
+    if pdf and len(parsed_items) > 20:
+        return 200, {
+            "status": "error",
+            "saved": False,
+            "message": (
+                "⚠️ В PDF больше 20 операций. "
+                "Раздели выписку на несколько файлов."
+            ),
+        }
+    suspected = [await _is_suspected(item) for item in parsed_items]
+    suspected_count = sum(suspected)
+    if suspected_count and (not pdf or suspected_count * 2 >= len(parsed_items)):
+        token = secrets.token_urlsafe(12)
+        _pending_batches[token] = {
+            "items": parsed_items,
+            "suspected": suspected,
+            "source": source,
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "file_unique_id": file_unique_id,
+            "bot": bot,
+        }
+        message = (
+            f"⚠️ {suspected_count} из {len(parsed_items)} операций похожи на уже "
+            "записанные. Сохранить всё?"
+        )
+        return 200, {
+            "status": "needs_confirmation",
+            "saved": False,
+            "token": token,
+            "suspected": suspected_count,
+            "total": len(parsed_items),
+            "message": message,
+        }
+    saved, error, messages = await _save_batch(
+        parsed_items, suspected, source=source, chat_id=chat_id,
+        message_id=message_id, bot=bot,
     )
-    if result.get("saved"):
+    if saved < 0:
+        return 500, {
+            "status": "error",
+            "saved": 0,
+            "message": "Не удалось записать операции. Отправь список ещё раз.",
+        }
+    if error:
+        return 200, {"status": "error", "saved": 0, "message": error}
+    if saved > 0 and file_unique_id:
         await queries.remember_capture_file(file_unique_id)
-    return 200, result
+    return 200, {
+        "status": "saved",
+        "saved": saved,
+        "message": batch_result(saved),
+        "details": messages,
+    }
 
 
 async def confirm_batch(token: str, action: str, *, bot=None) -> dict:
