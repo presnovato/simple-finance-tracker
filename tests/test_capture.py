@@ -642,12 +642,83 @@ def _photo_message(caption: str | None = "чек") -> FakeMessage:
     return message
 
 
+@pytest.mark.parametrize("kind", [
+    "message", "semicolon", "text/plain", "application/octet-stream", "application/pdf", "photo",
+])
+async def test_auto_batch_without_list_mode(sqlite_database, monkeypatch, kind):
+    text = "600 Подписка на музыку\n450р магазин продукты\n1099р Отдал долг другу"
+    if kind == "semicolon":
+        text = text.replace("\n", "; ")
+    calls = []
+
+    async def respond(model, messages, plugins=None):
+        calls.append(messages[-1]["content"])
+        return """[
+          {"type":"расход","amount":600,"category":"Подписки"},
+          {"type":"расход","amount":450,"category":"Еда дома"},
+          {"type":"перевод","amount":1099,"transfer_direction":"out"}
+        ]"""
+
+    monkeypatch.setattr(llm, "_call", respond)
+    monkeypatch.setattr(llm, "is_available", lambda: True)
+    monkeypatch.setattr(capture.budget_service, "notify_after_new_expense", _noop)
+    capture.clear_list_mode()
+    bot = FakeBot()
+    if kind in ("message", "semicolon"):
+        message = FakeMessage(text)
+        message.from_user = SimpleNamespace(id=1)
+        await capture.on_text(message)
+    elif kind == "photo":
+        message = _photo_message(None)
+        await capture.on_photo(message, bot)
+    else:
+        message = FakeMessage()
+        pdf = kind == "application/pdf"
+        data = b"%PDF-1.4\nstartxref\n9\n%%EOF" if pdf else text.encode("utf-8-sig")
+        message.document = SimpleNamespace(
+            mime_type=kind, file_name="list.pdf" if pdf else "list.TXT",
+            file_size=len(data), file_unique_id="list", file_id="id",
+        )
+
+        async def download(doc):
+            return SimpleNamespace(read=lambda: data)
+
+        monkeypatch.setattr(bot, "download", download)
+        await capture.on_document(message, bot)
+        assert await queries.get_capture_file("list")
+        await capture.on_document(message, bot)
+        assert message.reply_markups[-1].inline_keyboard[0][0].callback_data == "file:save:1"
+        await capture.on_file_skip(FakeCallback("file:skip:1", message))
+    assert len(calls) == 1
+    if kind not in ("application/pdf", "photo"):
+        assert calls[0] == text
+    rows = await queries.list_operations()
+    assert [(row["amount"], row["type"]) for row in rows] == [
+        (1099, "перевод"), (450, "расход"), (600, "расход")
+    ]
+    assert rows[0]["transfer_direction"] == "out"
+    assert not await queries.list_subscriptions()
+    assert "Сохранил 3 операции." in message.replies
+
+
+async def test_invalid_txt_never_reaches_ai(sqlite_database, monkeypatch):
+    monkeypatch.setattr(llm, "is_available", lambda: True)
+    message = FakeMessage()
+    bot = FakeBot()
+    assert not await capture._process_file(
+        message, bot, b"\x00\x00", "text/plain", "broken.txt", False, "бот-список"
+    )
+    assert message.replies == [capture.INVALID_TEXT_FILE_TEXT]
+    assert not bot.chat_actions
+    assert not await queries.list_operations()
+
+
 async def test_empty_photo_explains_nothing_recognized(sqlite_database, monkeypatch):
     async def empty(_data, _mime, today):
-        return dict(llm.FALLBACK, date=today)
+        return [dict(llm.FALLBACK, date=today)]
 
     monkeypatch.setattr(capture.llm, "is_available", lambda: True)
-    monkeypatch.setattr(capture.llm, "extract_from_image", empty)
+    monkeypatch.setattr(capture.llm, "extract_many_from_image", empty)
     message = _photo_message()
 
     await capture.on_photo(message, FakeBot())
@@ -722,10 +793,10 @@ async def test_truncated_pdf_before_ocr(sqlite_database, monkeypatch, available)
 
 async def test_empty_pdf_ocr_gets_same_answer(sqlite_database, monkeypatch):
     async def empty(_data, _filename, today):
-        return dict(llm.FALLBACK, date=today)
+        return []
 
     monkeypatch.setattr(capture.llm, "is_available", lambda: True)
-    monkeypatch.setattr(capture.llm, "extract_from_pdf", empty)
+    monkeypatch.setattr(capture.llm, "extract_many_from_pdf", empty)
     message = FakeMessage()
 
     await capture._process_file(
@@ -741,13 +812,13 @@ async def test_empty_pdf_ocr_gets_same_answer(sqlite_database, monkeypatch):
 
 async def test_non_empty_photo_still_saves_operation(sqlite_database, monkeypatch):
     async def parsed(_data, _mime, today):
-        return _operation("450", date=today)
+        return [_operation("450", date=today)]
 
     async def notify(*_args, **_kwargs):
         return None
 
     monkeypatch.setattr(capture.llm, "is_available", lambda: True)
-    monkeypatch.setattr(capture.llm, "extract_from_image", parsed)
+    monkeypatch.setattr(capture.llm, "extract_many_from_image", parsed)
     monkeypatch.setattr(capture.budget_service, "notify_after_new_expense", notify)
     message = _photo_message()
 
@@ -819,10 +890,10 @@ async def test_rejected_photo_repayment_is_not_saved(sqlite_database, monkeypatc
     )
 
     async def parsed(_data, _mime, today):
-        return _operation("100.01", date=today, card_tag="bank", card_effect="repayment")
+        return [_operation("100.01", date=today, card_tag="bank", card_effect="repayment")]
 
     monkeypatch.setattr(capture.llm, "is_available", lambda: True)
-    monkeypatch.setattr(capture.llm, "extract_from_image", parsed)
+    monkeypatch.setattr(capture.llm, "extract_many_from_image", parsed)
     message = _photo_message()
     bot = FakeBot()
     if repeat:

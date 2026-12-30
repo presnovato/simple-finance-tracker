@@ -1,4 +1,4 @@
-"""Захват операций: текст / PDF-чек / фото. Ядро frictionless capture."""
+"""Захват одной или нескольких операций из сообщения, TXT, PDF или фото."""
 
 import logging
 from datetime import datetime, timedelta, timezone
@@ -13,15 +13,19 @@ from finance_bot.core.capture_rules import (
     BATCH_GONE_TEXT as _BATCH_GONE_TEXT,
     EMPTY_SCREENSHOT_LIST_TEXT,
     EMPTY_SCREENSHOT_TEXT,
+    INVALID_TEXT_FILE_TEXT,
     LLM_UNAVAILABLE_TEXT,
     MAX_TELEGRAM_FILE_BYTES,
     PDF_CORRUPT_TEXT,
+    REPEAT_FILE_TEXT,
     SCREENSHOT_BATCH_SIZE,
     UNSUPPORTED_FILE_TEXT,
     batch_result as _batch_result,
     confirmation_text,
+    decode_text_file,
     fmt_saved_amount,
     has_pdf_structure,
+    is_batch_text,
 )
 from finance_bot.core.dates import (effective_today,
                                     resolve_relative_date,
@@ -245,8 +249,7 @@ async def save_many_and_confirm(
         return False
     if pdf and len(parsed_items) > 20:
         await message.reply(
-            "⚠️ На скриншоте больше 20 операций. "
-            "Раздели список на несколько снимков."
+            "⚠️ В PDF больше 20 операций. Раздели список на несколько файлов."
         )
         return False
 
@@ -281,7 +284,7 @@ async def save_many_and_confirm(
         message, parsed_items, suspected_items, source, message.chat.id, original_id
     )
     if saved is None:
-        await message.reply("Не удалось записать операции. Пришли снимок ещё раз.")
+        await message.reply("Не удалось записать операции. Пришли список ещё раз.")
         return False
     await message.reply(_batch_result(saved))
     return saved > 0
@@ -309,7 +312,7 @@ async def _save_batch(
                     ):
                         saved += 1
     except queries.DebtPaymentError as exc:
-        await message.reply(f"⚠️ {exc}. Ничего из списка не записал. Проверь суммы и пришли снимок ещё раз.")
+        await message.reply(f"⚠️ {exc}. Ничего из списка не записал. Проверь суммы и пришли список ещё раз.")
         return 0
     except Exception:
         logger.exception("Не удалось сохранить пакет %s", message_id)
@@ -500,7 +503,7 @@ async def cmd_many_shot(message: Message) -> None:
     global _awaiting_many_shot
     _awaiting_many_shot = True
     await message.answer(
-        "Пришли следующим сообщением скриншот — разберу все траты за день."
+        "Пришли скриншот, PDF, TXT или список операций текстом."
     )
 
 
@@ -540,7 +543,7 @@ async def _confirm_repeat_file(
     first_seen = str(known.get("first_seen_at") or "")[:10]
     _pending_files[message.message_id] = payload
     await message.reply(
-        f"Этот чек/скриншот уже присылали {first_seen}. Записать ещё раз?",
+        REPEAT_FILE_TEXT.format(first_seen=first_seen),
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(
                 text="Записать",
@@ -609,44 +612,38 @@ async def _process_file(
         if not llm.is_available():
             await message.reply("Для разбора чека нужен ИИ. Для ручного ввода используй /manual.")
             return False
+    if mime == "text/plain":
+        try:
+            text = decode_text_file(data)
+        except ValueError:
+            await message.reply(INVALID_TEXT_FILE_TEXT)
+            return False
     action = (
-        ChatActionSender.upload_document
-        if mime == "application/pdf"
-        else ChatActionSender.upload_photo
+        ChatActionSender.upload_photo
+        if mime.startswith("image/")
+        else ChatActionSender.upload_document
     )
     try:
         async with action(bot=bot, chat_id=message.chat.id):
-            if mime == "application/pdf":
-                if many:
-                    parsed_items = await llm.extract_many_from_pdf(
-                        data, filename or "operations.pdf", effective_today()
-                    )
-                else:
-                    parsed = await llm.extract_from_pdf(
-                        data, filename or "receipt.pdf", effective_today()
-                    )
+            if mime == "text/plain":
+                parsed_items = await llm.extract_many_from_text(text, effective_today())
+            elif mime == "application/pdf":
+                parsed_items = await llm.extract_many_from_pdf(
+                    data, filename or "operations.pdf", effective_today()
+                )
             else:
-                if many:
-                    parsed_items = await llm.extract_many_from_image(
-                        data, mime, effective_today()
-                    )
-                else:
-                    parsed = await llm.extract_from_image(
-                        data, mime, effective_today()
-                    )
+                parsed_items = await llm.extract_many_from_image(
+                    data, mime, effective_today()
+                )
     except llm.LLMUnavailable as error:
         await handle_llm_unavailable(message, error, source=source)
         return False
-    if many:
-        if not parsed_items:
-            # Пустой список: не уходим в «не смог разобрать список», а
-            # объясняем, что на снимке ничего нет, и как быть.
-            await reply_empty_screenshot(message, source, many=True)
-            return False
+    if many or len(parsed_items) > 1 or (mime == "text/plain" and not parsed_items):
         return await save_many_and_confirm(
-            message, parsed_items, source, pdf=mime == "application/pdf",
+            message, parsed_items, "бот-список", pdf=mime == "application/pdf",
             source_message_id=source_message_id,
         )
+    parsed = parsed_items[0] if parsed_items else None
     if is_empty_parsed(parsed):
         await reply_empty_screenshot(message, source, parsed=parsed)
         return False
@@ -700,8 +697,10 @@ async def on_document(message: Message, bot: Bot) -> None:
     if doc.mime_type != "application/pdf" and not llm.is_available():
         await message.reply("Для разбора чека нужен ИИ. Для ручного ввода используй /manual.")
         return
-    mime = doc.mime_type or ""
-    if mime != "application/pdf" and not mime.startswith("image/"):
+    mime = (doc.mime_type or "").partition(";")[0].strip().lower()
+    if mime in ("", "application/octet-stream") and (doc.file_name or "").lower().endswith(".txt"):
+        mime = "text/plain"
+    if mime not in ("application/pdf", "text/plain") and not mime.startswith("image/"):
         await message.reply(UNSUPPORTED_FILE_TEXT)
         return
     if doc.file_size and doc.file_size > MAX_TELEGRAM_FILE_BYTES:
@@ -710,7 +709,7 @@ async def on_document(message: Message, bot: Bot) -> None:
             "Пришли чек меньшего размера."
         )
         return
-    source = "бот-список" if many else "бот-чек"
+    source = "бот-список" if many or mime == "text/plain" else "бот-чек"
     repeat = await _confirm_repeat_file(message, doc.file_unique_id, {
         "file_id": doc.file_id,
         "mime": mime,
@@ -792,12 +791,21 @@ async def on_text(message: Message) -> None:
             source="бот-быстрый-ввод",
         )
         return
+    batch = is_batch_text(message.text)
     if not llm.is_available():
-        if await credit_cards.try_handle_credit_card(message):
+        if not batch and await credit_cards.try_handle_credit_card(message):
             return
         await message.reply(
             "ИИ-захват не настроен. Для пошагового ввода без ИИ используй /manual."
         )
+        return
+    if batch:
+        try:
+            items = await llm.extract_many_from_text(message.text, today)
+        except llm.LLMUnavailable as error:
+            await handle_llm_unavailable(message, error, source="бот-список")
+            return
+        await save_many_and_confirm(message, items, "бот-список")
         return
     # «кредитка» содержит маркер «кредит», поэтому тег карты не отдаём
     # долговому классификатору — его должен увидеть разбор операции.
