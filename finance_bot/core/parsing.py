@@ -52,17 +52,24 @@ def parse_amount(value) -> Decimal | None:
     return amount
 
 
+_QUICK_AMOUNT_NUMBER = (
+    r"(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d{1,2})?"
+)
+_QUICK_AMOUNT_CURRENCY = r"(?:₽|руб(?:\.|лей|ля|ль)?|р\.?)"
+_QUICK_AMOUNT_RE = re.compile(
+    r"^\+?[ \u00a0\u202f]*(?P<number>" + _QUICK_AMOUNT_NUMBER + r")"
+    r"[ \u00a0\u202f]*(?:" + _QUICK_AMOUNT_CURRENCY + r")?$",
+    re.IGNORECASE,
+)
+
+
 def parse_quick_amount(text: str) -> Decimal | None:
     """Распознаёт сообщение только с суммой для frictionless capture."""
     normalized = text.strip()
-    if re.fullmatch(
-        r"\+?(?:\d[\d \u00a0]*(?:[.,]\d{1,2})?)\s*"
-        r"(?:₽|р|руб(?:\.|лей|ля)?)?",
-        normalized,
-        flags=re.IGNORECASE,
-    ) is None:
+    match = _QUICK_AMOUNT_RE.fullmatch(normalized)
+    if match is None:
         return None
-    amount = parse_amount(normalized)
+    amount = parse_amount(match.group("number"))
     return amount if amount is not None and amount > 0 else None
 
 
