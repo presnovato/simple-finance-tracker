@@ -1190,3 +1190,98 @@ async def test_s32_capture_handles_negative_and_invalid_items_safely(
         assert overflow_payload["saved"] is False
         assert "больше 20 операций" in overflow_payload["message"]
         assert [row["amount"] for row in await queries.list_operations()] == [Decimal("300")]
+
+
+async def test_s32_capture_unspecified_card_defaults_to_debit_and_keeps_credit_protections(
+    sqlite_database, monkeypatch
+):
+    card = await queries.insert_debt(
+        creditor="Синтетика", principal=Decimal("1000"), rate=None,
+        min_payment=None, priority=None, due_date=None,
+        kind="credit_card", card_tag="synthetic",
+    )
+    answers = iter([
+        '{"type":"расход","amount":250,"category":"Еда вне дома","account":"карта",'
+        '"comment":"Кофе","needs_review":false}',
+        '{"type":"расход","amount":500,"category":"Прочее","account":"карта",'
+        '"comment":"Покупка","needs_review":false}',
+        '{"type":"расход","amount":300,"category":"Здоровье","account":"нал",'
+        '"comment":"Аптека","needs_review":false}',
+        '{"type":"перевод","amount":1000,"transfer_direction":"self",'
+        '"comment":"Себе","needs_review":false}',
+        '[{"type":"расход","amount":420,"category":"Еда дома","account":"карта",'
+        '"comment":"Чек","needs_review":false}]',
+        '{"type":"расход","amount":200,"category":"Еда дома","account":"карта",'
+        '"card_tag":"synthetic","card_effect":"purchase","needs_review":false}',
+    ])
+
+    async def fake_call(_model, messages, plugins=None):
+        if "классификатор сообщений о долгах" in messages[0]["content"]:
+            return '{"intent":"expense"}'
+        return next(answers)
+
+    monkeypatch.setattr(llm, "OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(llm, "_call", fake_call)
+    pdf = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF"
+
+    async with _client() as client:
+        debit_resp = await client.post(
+            "/api/capture/text",
+            json={"text": "кофе 250 картой"},
+            headers={"Idempotency-Key": "card-debit-1"},
+        )
+        debit_payload = await debit_resp.json()
+        assert debit_payload["status"] == "saved"
+        assert debit_payload["operation"]["account"] == "карта"
+        assert debit_payload["operation"]["needs_review"] is False
+        assert debit_payload["operation"].get("card_effect") is None
+
+        unknown_credit_resp = await client.post(
+            "/api/capture/text",
+            json={"text": "покупка кредиткой 500"},
+            headers={"Idempotency-Key": "card-credit-unknown-1"},
+        )
+        unknown_credit_payload = await unknown_credit_resp.json()
+        assert unknown_credit_payload["status"] == "saved"
+        assert unknown_credit_payload["operation"]["needs_review"] is True
+        assert unknown_credit_payload["operation"].get("card_effect") is None
+
+        cash_resp = await client.post(
+            "/api/capture/text",
+            json={"text": "наличные аптека 300"},
+            headers={"Idempotency-Key": "card-cash-1"},
+        )
+        cash_payload = await cash_resp.json()
+        assert cash_payload["operation"]["account"] == "нал"
+        assert cash_payload["operation"]["needs_review"] is False
+
+        transfer_resp = await client.post(
+            "/api/capture/text",
+            json={"text": "перевод себе 1000"},
+            headers={"Idempotency-Key": "card-transfer-1"},
+        )
+        transfer_payload = await transfer_resp.json()
+        assert transfer_payload["operation"]["type"] == "перевод"
+        assert transfer_payload["operation"]["account"] is None
+        assert transfer_payload["operation"]["needs_review"] is False
+
+        pdf_resp = await client.post(
+            "/api/capture/file",
+            data=_multipart(pdf, "debit-receipt.pdf", "application/pdf"),
+            headers={"Idempotency-Key": "card-pdf-debit-1"},
+        )
+        pdf_payload = await pdf_resp.json()
+        assert pdf_payload["status"] == "saved"
+        assert pdf_payload["operation"]["account"] == "карта"
+        assert pdf_payload["operation"]["needs_review"] is False
+        assert (await queries.get_debt(card["id"]))["balance"] == Decimal("1000.00")
+
+        active_credit_resp = await client.post(
+            "/api/capture/text",
+            json={"text": "покупка синтетика 200"},
+            headers={"Idempotency-Key": "card-credit-active-1"},
+        )
+        active_credit_payload = await active_credit_resp.json()
+        assert active_credit_payload["status"] == "saved"
+        assert active_credit_payload["operation"]["card_effect"] == "purchase"
+        assert (await queries.get_debt(card["id"]))["balance"] == Decimal("1200.00")

@@ -12,6 +12,10 @@ from finance_bot.core.parsing import parse_amount
 _TAG = re.compile(r"#кредитка_([0-9a-zа-яё_-]+)", re.IGNORECASE)
 _AMOUNT = re.compile(r"(?<!\d)(\d[\d \u00a0\u202f]*(?:[.,]\d{1,2})?)(?!\d)")
 DEBIT_CARD = re.compile(r"\b(?:дебетов\w*|дебетк\w*|debit)\b", re.I)
+CREDIT_CARD = re.compile(
+    r"(?<!\w)(?:кредитк\w*|кредитн\w+\s+карт\w*|карт\w+\s+кредитн\w*|credit\s+cards?)\b",
+    re.I,
+)
 _REPAYMENT = re.compile(r"погаш", re.IGNORECASE)
 
 

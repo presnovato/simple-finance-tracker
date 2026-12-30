@@ -87,8 +87,10 @@ def test_extract_prompts_name_active_cards_and_effects():
         assert "purchase" in text
         assert "repayment" in text
         assert "вчера" in text
+        assert "по умолчанию считается дебетовой" in text
         assert "Обычный расход наличными" in text
         assert "не указан, выбери «Прочее»" in text
+    assert "дебетовой" in llm.CORRECT_PROMPT
     assert "Активных кредитных карт нет." in llm.build_extract_prompt(date(2026, 7, 21))
 
 
@@ -122,7 +124,8 @@ async def test_extract_rejects_unknown_or_incomplete_card_classification(monkeyp
     answers = iter([
         '{"type":"расход","amount":100,"account":"карта",'
         '"card_tag":"неизвестная","card_effect":"purchase"}',
-        '{"type":"расход","amount":100}',
+        '{"type":"расход","amount":100,"account":"карта"}',
+        '{"type":"расход","amount":100,"account":"карта"}',
     ])
 
     async def fake_call(*_args, **_kwargs):
@@ -133,12 +136,18 @@ async def test_extract_rejects_unknown_or_incomplete_card_classification(monkeyp
     monkeypatch.setattr(llm, "_call", fake_call)
 
     unknown = await llm.extract_from_text("покупка неизвестной картой 100", date(2026, 7, 21))
+    explicit_credit = await llm.extract_from_text("покупка кредиткой 100", date(2026, 7, 21))
     generic = await llm.extract_from_text("покупка картой 100", date(2026, 7, 21))
 
-    for parsed in (unknown, generic):
+    for parsed in (unknown, explicit_credit):
         assert parsed["card_tag"] is None
         assert parsed["card_effect"] is None
         assert parsed["needs_review"] is True
+
+    assert generic["card_tag"] is None
+    assert generic["card_effect"] is None
+    assert generic["account"] == "карта"
+    assert generic["needs_review"] is False
 
 
 async def test_correction_uses_and_preserves_selected_operation_note(monkeypatch):
@@ -197,8 +206,9 @@ def test_s21_anonymized_eval_fixtures_have_expected_deterministic_card_outcomes(
         parsed = parse_llm_response(
             json.dumps(case["model_output"], ensure_ascii=False), date(2026, 7, 21)
         )
+        context = case["input"] if case["input_kind"] == "text" else ""
         parsed = llm._validate_card_classification(
-            parsed, case["active_cards"]
+            parsed, case["active_cards"], context
         )
         assert parsed["card_tag"] == case["expected"]["card_tag"], case["id"]
         assert parsed["card_effect"] == case["expected"]["card_effect"], case["id"]
@@ -552,3 +562,166 @@ def test_capture_rules_decode_text_file_and_is_batch_text():
     assert is_batch_text("привет\nкак дела") is False
     assert is_batch_text("600 Подписка\n450р продукты") is True
     assert is_batch_text("кофе 180; автобус 62; аптека 335,99") is True
+
+
+async def test_unspecified_card_defaults_to_debit_across_capture_and_correction(
+    monkeypatch,
+):
+    today = date(2026, 12, 30)
+
+    async def fake_cards():
+        return [{"tag": "альфа", "creditor": "Альфа-Банк", "status": "active"}]
+
+    answers = iter([
+        '{"type":"расход","amount":450,"category":"Еда дома","account":"карта",'
+        '"comment":"Пятёрочка","needs_review":false}',
+        '{"type":"расход","amount":320,"category":"Еда вне дома","account":"карта",'
+        '"comment":"Кофейня","needs_review":false}',
+        '[{"type":"расход","amount":500,"category":"Еда дома","card_tag":"альфа",'
+        '"card_effect":"purchase","needs_review":false},'
+        '{"type":"расход","amount":200,"category":"Еда вне дома","account":"карта",'
+        '"comment":"Кофе","needs_review":false}]',
+        '{"type":"расход","amount":300,"category":"Здоровье","account":"нал",'
+        '"comment":"Аптека","needs_review":false}',
+        '{"type":"перевод","amount":1000,"transfer_direction":"self",'
+        '"comment":"Между счетами","needs_review":false}',
+        '{"amount":540,"account":"карта","needs_review":false}',
+        '{"amount":540,"account":"карта","needs_review":false}',
+    ])
+
+    async def fake_call(*_args, **_kwargs):
+        return next(answers)
+
+    monkeypatch.setattr(llm, "OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(llm, "_active_cards_for_prompt", fake_cards)
+    monkeypatch.setattr(llm, "_call", fake_call)
+
+    from_text = await llm.extract_from_text("оплата картой продукты 450", today)
+    assert from_text["account"] == "карта"
+    assert from_text["card_tag"] is None
+    assert from_text["card_effect"] is None
+    assert from_text["needs_review"] is False
+
+    from_image = await llm.extract_from_image(b"img", "image/jpeg", today)
+    assert from_image["account"] == "карта"
+    assert from_image["card_tag"] is None
+    assert from_image["card_effect"] is None
+    assert from_image["needs_review"] is False
+
+    batch = await llm.extract_many_from_text(
+        "продукты 500 #кредитка_альфа\nкофе 200 картой", today
+    )
+    assert len(batch) == 2
+    assert batch[0]["card_tag"] == "альфа"
+    assert batch[0]["card_effect"] == "purchase"
+    assert batch[0]["needs_review"] is False
+    assert batch[1]["card_tag"] is None
+    assert batch[1]["card_effect"] is None
+    assert batch[1]["account"] == "карта"
+    assert batch[1]["needs_review"] is False
+
+    cash = await llm.extract_from_text("наличные аптека 300", today)
+    assert cash["account"] == "нал"
+    assert cash["card_tag"] is None
+    assert cash["card_effect"] is None
+    assert cash["needs_review"] is False
+
+    transfer = await llm.extract_from_text("перевод себе 1000", today)
+    assert transfer["type"] == "перевод"
+    assert transfer["transfer_direction"] == "self"
+    assert transfer["account"] is None
+    assert transfer["card_tag"] is None
+    assert transfer["card_effect"] is None
+    assert transfer["needs_review"] is False
+
+    base_record = {
+        "op_date": today,
+        "type": "расход",
+        "amount": Decimal("450"),
+        "category": "Еда дома",
+        "comment": "Магазин",
+        "account": "карта",
+        "needs_review": False,
+    }
+    debit_fix = await llm.correct_operation(
+        base_record, "исправь сумму на 540, оплата картой", today
+    )
+    assert debit_fix["amount"] == Decimal("540")
+    assert debit_fix["account"] == "карта"
+    assert debit_fix["card_tag"] is None
+    assert debit_fix["needs_review"] is False
+
+    credit_fix = await llm.correct_operation(
+        base_record, "это была покупка кредиткой 540", today
+    )
+    assert credit_fix["card_tag"] is None
+    assert credit_fix["card_effect"] is None
+    assert credit_fix["needs_review"] is True
+
+
+def test_generic_card_preserves_independent_review_reasons():
+    today = date(2026, 12, 30)
+    cards = [{"tag": "альфа", "creditor": "Альфа-Банк"}]
+
+    marketplace = llm._validate_card_classification(
+        parse_llm_response(
+            '{"type":"расход","amount":1500,"category":"Прочее","account":"карта",'
+            '"comment":"Ozon","needs_review":true}',
+            today,
+        ),
+        cards,
+        "ozon картой 1500",
+    )
+    assert marketplace["needs_review"] is True
+
+    from finance_bot.config import LARGE_AMOUNT_REVIEW_THRESHOLD
+
+    large_amount = int(LARGE_AMOUNT_REVIEW_THRESHOLD) + 1
+    large = llm._validate_card_classification(
+        parse_llm_response(
+            f'{{"type":"расход","amount":{large_amount},"category":"Покупки и техника",'
+            '"account":"карта","needs_review":false}',
+            today,
+        ),
+        cards,
+        f"ноутбук картой {large_amount}",
+    )
+    assert large["needs_review"] is True
+
+    unknown_category = llm._validate_card_classification(
+        parse_llm_response(
+            '{"type":"расход","amount":500,"category":"Неизвестная",'
+            '"account":"карта","needs_review":false}',
+            today,
+        ),
+        cards,
+        "оплата картой 500",
+    )
+    assert unknown_category["needs_review"] is True
+
+    for credit_text in (
+        "оплата кредитной картой 500",
+        "покупка #кредитка_втб 500",
+        "credit card coffee 500",
+    ):
+        unresolved_credit = llm._validate_card_classification(
+            parse_llm_response(
+                '{"type":"расход","amount":500,"category":"Прочее",'
+                '"account":"карта","needs_review":false}',
+                today,
+            ),
+            cards,
+            credit_text,
+        )
+        assert unresolved_credit["needs_review"] is True, credit_text
+
+    loan_payment = llm._validate_card_classification(
+        parse_llm_response(
+            '{"type":"расход","amount":15000,"category":"Финансовые обязательства",'
+            '"account":"карта","comment":"Платёж по кредиту","needs_review":false}',
+            today,
+        ),
+        cards,
+        "платёж по кредиту картой 15000",
+    )
+    assert loan_payment["needs_review"] is False

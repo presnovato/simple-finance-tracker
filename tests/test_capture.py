@@ -1042,3 +1042,51 @@ async def test_pdf_overflow_sentinel_rejected_even_with_invalid_item(
     assert saved is False
     assert "больше 20 операций" in message.replies[-1]
     assert not await queries.list_operations()
+
+
+async def test_bot_text_capture_defaults_generic_card_to_debit_and_protects_credit(
+    sqlite_database, monkeypatch
+):
+    card = await queries.insert_debt(
+        creditor="Альфа-Банк", principal=Decimal("1000"), rate=None,
+        min_payment=None, priority=None, due_date=None,
+        kind="credit_card", card_tag="альфа",
+    )
+    answers = iter([
+        '{"type":"расход","amount":450,"category":"Еда дома","account":"карта",'
+        '"comment":"Магазин","needs_review":false}',
+        '{"type":"расход","amount":600,"category":"Прочее","account":"карта",'
+        '"comment":"Оплата","needs_review":false}',
+        '{"type":"расход","amount":300,"category":"Еда дома","account":"карта",'
+        '"card_tag":"альфа","card_effect":"purchase","needs_review":false}',
+    ])
+
+    async def fake_call(*_args, **_kwargs):
+        return next(answers)
+
+    monkeypatch.setattr(capture.manual, "handle_text", _noop)
+    monkeypatch.setattr(capture.debts, "try_handle_debt_message", _noop)
+    monkeypatch.setattr(capture.budget_service, "notify_after_new_expense", _noop)
+    monkeypatch.setattr(llm, "OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(llm, "_call", fake_call)
+
+    debit_msg = FakeMessage("оплата картой продукты 450")
+    debit_msg.message_id = 201
+    await capture.on_text(debit_msg)
+    assert "⚠️" not in debit_msg.replies[-1]
+
+    credit_unknown_msg = FakeMessage("оплата кредитной картой 600")
+    credit_unknown_msg.message_id = 202
+    await capture.on_text(credit_unknown_msg)
+    assert "⚠️" in credit_unknown_msg.replies[-1]
+
+    credit_active_msg = FakeMessage("в альфе продукты 300")
+    credit_active_msg.message_id = 203
+    await capture.on_text(credit_active_msg)
+    assert "Покупка 300" in credit_active_msg.replies[-1]
+
+    ops = {row["amount"]: row for row in await queries.list_operations()}
+    assert ops[Decimal("450")]["account"] == "карта"
+    assert ops[Decimal("450")]["needs_review"] is False
+    assert ops[Decimal("600")]["needs_review"] is True
+    assert (await queries.get_debt(card["id"]))["balance"] == Decimal("1300.00")

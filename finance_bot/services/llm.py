@@ -8,7 +8,6 @@ PNG/фото — data-URI base64 без плагина.
 import base64
 import json
 import logging
-import re
 from datetime import date
 
 import httpx
@@ -115,14 +114,20 @@ def _card_prompt(cards: list[dict] | None) -> str:
   card_effect = purchase для покупки и repayment для погашения.
 - Пользователь не обязан писать #кредитка_, категорию из списка и слово «погашение».
   Сопоставляй банк или тег.
+- Оплата картой без уточнения кредитной карты (просто «карта», «картой»,
+  «банковской картой», дебетовая карта) по умолчанию считается дебетовой:
+  card_tag и card_effect null; само по себе это не требует проверки
+  (needs_review=false).
 - Если покупка, сумма и активная кредитка однозначны, а предмет покупки
   не указан, выбери «Прочее». Само отсутствие предмета покупки не требует
   проверки (needs_review=false). Сохрани остальные правила проверки, включая
   маркетплейсы, налоги, неоднозначные и закрытые карты.
 - Слова даты (вчера, сегодня, явная дата) остаются в поле date.
-- Если неясно, какая это карта, оставь card_tag null и needs_review true.
-- Обычный расход наличными или без карты — не карта: card_tag и card_effect null.
-  Не считай картой слово «карта», если это наличные или дебетовый счёт."""
+- Если явно указана кредитная карта, но неясно какая (неизвестная, закрытая
+  или неоднозначная), оставь card_tag и card_effect null и needs_review true.
+- Обычный расход наличными, перевод или расход без карты — не оплата картой:
+  не превращай наличные и переводы в оплату картой, оставь card_tag и card_effect
+  null (кроме явного погашения активной кредитной карты)."""
 
 
 SYSTEM_PROMPT = """Ты помогаешь вести личный учёт финансов. Выполняй только заданный
@@ -243,6 +248,12 @@ CORRECT_PROMPT = """Ты правишь уже существующую запи
   отклонит код.
 - Иначе верни СТРОГО один JSON-объект той же структуры со ВСЕМИ полями
   (и изменёнными, и оставшимися как были), без пояснений.
+- Если в указании названа просто карта без уточнения кредитной карты, считай её
+  дебетовой (account="карта", card_tag=null, card_effect=null; само по себе это
+  не требует needs_review=true). Не превращай наличные и переводы в оплату
+  картой, если пользователь об этом не просил. Если явно указана непонятная
+  или неизвестная кредитная карта — оставь card_tag и card_effect null и
+  поставь needs_review=true.
 - Формат: date — YYYY-MM-DD, type — расход|доход|перевод, amount — число,
   category — строка или null, comment — строка или null,
   account — карта|нал|null, transfer_direction — in|out|self|null,
@@ -369,16 +380,28 @@ async def _active_cards_for_prompt() -> list[dict]:
 def _validate_card_classification(
     parsed: dict, cards: list[dict], card_context: str = ""
 ) -> dict:
-    """Only an active, exact card tag can authorize a credit-card effect."""
+    """Only an active, exact card tag can authorize a credit-card effect.
+
+    Unspecified card payments default to debit and do not require review on
+    their own; explicit credit-card mentions without a valid active card tag
+    still require review.
+    """
+    from finance_bot.core.credit_cards import (
+        CREDIT_CARD,
+        DEBIT_CARD,
+        normalize_card_tag,
+    )
+
     tag = parsed.get("card_tag")
     effect = parsed.get("card_effect")
-    mentions_card = re.search(r"\b(?:карт(?:а|ы|у|е|ой|ою|ами|ах)?|card)\b", card_context, re.I)
+    context = card_context or ""
+    comment = parsed.get("comment")
+    if isinstance(comment, str) and comment:
+        context = f"{context}\n{comment}" if context else comment
     if tag is None and effect is None:
-        if parsed.get("account") == "карта" or mentions_card:
+        if CREDIT_CARD.search(context):
             parsed["needs_review"] = True
         return parsed
-
-    from finance_bot.core.credit_cards import DEBIT_CARD, normalize_card_tag
 
     active_tags = set()
     for card in cards:
@@ -388,7 +411,7 @@ def _validate_card_classification(
                 active_tags.add(normalize_card_tag(str(raw_tag)))
             except ValueError:
                 continue
-    debit = DEBIT_CARD.search(card_context)
+    debit = DEBIT_CARD.search(context)
     if (
         parsed.get("needs_review") or debit or tag not in active_tags
         or effect not in {"purchase", "repayment"}
@@ -435,11 +458,15 @@ async def _extract_many(user_content, today: date) -> list[dict]:
             logger.exception("Мульти-разбор через %s не удался", model)
             continue
         responded = True
+        raw_items = parse_llm_response_many(raw, default_date=today)
+        batch_context = (
+            user_content
+            if isinstance(user_content, str) and len(raw_items) == 1
+            else ""
+        )
         parsed = [
-            _validate_card_classification(
-                operation, cards, user_content if isinstance(user_content, str) else ""
-            )
-            for operation in parse_llm_response_many(raw, default_date=today)
+            _validate_card_classification(operation, cards, batch_context)
+            for operation in raw_items
         ]
         if parsed:
             return parsed
