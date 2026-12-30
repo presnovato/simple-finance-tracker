@@ -234,7 +234,7 @@ async def test_unavailable_llm_alerts_openrouter_once_per_window(sqlite_database
 
 
 async def test_on_text_reports_llm_unavailable(sqlite_database, monkeypatch):
-    message = FakeMessage(text="такси 450")
+    message = FakeMessage(text="неизвестный запрос 450")
 
     async def handle_text(_message):
         return False
@@ -539,7 +539,7 @@ async def test_on_text_saves_when_parsed_card_is_skipped(sqlite_database, monkey
     monkeypatch.setattr(capture.credit_cards, "try_post_parsed_card", post, raising=False)
     monkeypatch.setattr(capture, "save_and_confirm", save)
 
-    await capture.on_text(FakeMessage("такси 80"))
+    await capture.on_text(FakeMessage("неизвестный запрос 80"))
 
     assert saved == ["бот-текст"]
 

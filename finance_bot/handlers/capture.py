@@ -30,6 +30,7 @@ from finance_bot.core.capture_rules import (
 from finance_bot.core.dates import (effective_today,
                                     resolve_relative_date,
                                     split_explicit_date_prefix)
+from finance_bot.core.local_batch import parse_local_batch, parse_local_single
 from finance_bot.core.parsing import parse_quick_amount, validate_operation_date
 from finance_bot.database import queries
 from finance_bot.database.connection import get_pool
@@ -768,6 +769,36 @@ def _has_card_tag(text: str | None) -> bool:
     return "#кредитка_" in folded
 
 
+async def _finish_text_parsed(
+    message: Message, parsed: dict, text: str, today, explicit_date,
+) -> None:
+    """Общая запись разобранной операции: локальный парсер и ИИ идут сюда."""
+    if parsed.get("intent") == "subscription":
+        if explicit_date is not None:
+            parsed["next_charge"] = explicit_date
+    else:
+        resolved_date = explicit_date or resolve_relative_date(text, today)
+        if resolved_date is not None:
+            parsed["date"], date_needs_review = validate_operation_date(
+                resolved_date, today
+            )
+            parsed["needs_review"] = (
+                bool(parsed.get("needs_review")) or date_needs_review
+            )
+    if await _try_post_parsed_card(message, parsed, "бот-текст") != "skip":
+        return
+    # Явный тег не должен обходить проверку неоднозначного разбора.
+    if (
+        not parsed.get("needs_review") and _has_card_tag(text)
+        and await credit_cards.try_handle_credit_card(message)
+    ):
+        return
+    if parsed.get("intent") == "subscription":
+        await save_subscription_and_confirm(message, parsed)
+        return
+    await save_and_confirm(message, parsed, source="бот-текст")
+
+
 @router.message(F.text)
 async def on_text(message: Message) -> None:
     # Любой текст снимает ожидание скриншота-списка после /list: режим
@@ -802,14 +833,16 @@ async def on_text(message: Message) -> None:
         )
         return
     batch = many_mode or is_batch_text(message.text)
-    if not llm.is_available():
-        if not batch and await credit_cards.try_handle_credit_card(message):
-            return
-        await message.reply(
-            "ИИ-захват не настроен. Для пошагового ввода без ИИ используй /manual."
-        )
-        return
     if batch:
+        local_items = parse_local_batch(message.text, today)
+        if local_items is not None:
+            await save_many_and_confirm(message, local_items, "бот-список")
+            return
+        if not llm.is_available():
+            await message.reply(
+                "ИИ-захват не настроен. Для пошагового ввода без ИИ используй /manual."
+            )
+            return
         try:
             items = await llm.extract_many_from_text(message.text, today)
         except llm.LLMUnavailable as error:
@@ -823,6 +856,19 @@ async def on_text(message: Message) -> None:
             and await debts.try_handle_debt_message(message, today):
         return
     explicit_date, text_for_llm = split_explicit_date_prefix(message.text, today)
+    local_parsed = parse_local_single(message.text, today)
+    if local_parsed is not None:
+        await _finish_text_parsed(
+            message, local_parsed, message.text, today, explicit_date
+        )
+        return
+    if not llm.is_available():
+        if await credit_cards.try_handle_credit_card(message):
+            return
+        await message.reply(
+            "ИИ-захват не настроен. Для пошагового ввода без ИИ используй /manual."
+        )
+        return
     try:
         parsed = await llm.extract_from_text(text_for_llm or message.text, today)
     except llm.LLMUnavailable as error:
@@ -830,28 +876,7 @@ async def on_text(message: Message) -> None:
             return
         await handle_llm_unavailable(message, error, source="бот-текст")
         return
-    if parsed.get("intent") == "subscription":
-        if explicit_date is not None:
-            parsed["next_charge"] = explicit_date
-    else:
-        resolved_date = explicit_date or resolve_relative_date(message.text, today)
-        if resolved_date is not None:
-            parsed["date"], date_needs_review = validate_operation_date(
-                resolved_date, today
-            )
-            parsed["needs_review"] = parsed["needs_review"] or date_needs_review
-    if await _try_post_parsed_card(message, parsed, "бот-текст") != "skip":
-        return
-    # Явный тег не должен обходить проверку неоднозначного разбора.
-    if (
-        not parsed.get("needs_review") and _has_card_tag(message.text)
-        and await credit_cards.try_handle_credit_card(message)
-    ):
-        return
-    if parsed.get("intent") == "subscription":
-        await save_subscription_and_confirm(message, parsed)
-        return
-    await save_and_confirm(message, parsed, source="бот-текст")
+    await _finish_text_parsed(message, parsed, message.text, today, explicit_date)
 
 
 @router.message()

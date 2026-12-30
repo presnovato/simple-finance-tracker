@@ -41,6 +41,7 @@ from finance_bot.core.dates import (
     resolve_relative_date,
     split_explicit_date_prefix,
 )
+from finance_bot.core.local_batch import parse_local_batch, parse_local_single
 from finance_bot.core.parsing import parse_quick_amount, validate_operation_date
 from finance_bot.core.subscriptions import format_subscription_amount
 from finance_bot.database import queries
@@ -521,6 +522,68 @@ async def _save_batch(
     return saved, None, messages
 
 
+async def _finish_capture_text(
+    parsed: dict,
+    *,
+    text: str,
+    raw_text: str,
+    key: str,
+    today: date,
+    bot,
+    chat_id: int,
+    message_id: int,
+    explicit_date,
+) -> dict:
+    """Общая запись текстовой операции: локальный парсер и ИИ идут сюда."""
+    if parsed.get("intent") == "subscription":
+        if explicit_date is not None:
+            parsed["next_charge"] = explicit_date
+        async with _transaction(get_pool()):
+            result = await save_subscription(parsed)
+            if result.get("saved"):
+                await queries.save_idempotent_response(
+                    f"subscription:capture:text:{key}", 200,
+                    {"fingerprint": _fingerprint({"text": raw_text}), "result": result},
+                )
+            return result
+    resolved_date = explicit_date or resolve_relative_date(text, today)
+    if resolved_date is not None:
+        parsed["date"], date_needs_review = validate_operation_date(
+            resolved_date, today
+        )
+        parsed["needs_review"] = (
+            bool(parsed.get("needs_review")) or date_needs_review
+        )
+    if (
+        not parsed.get("needs_review")
+        and not (
+            parsed.get("card_effect") in {"purchase", "repayment"} and _parsed_tag(parsed)
+        )
+        and "#кредитка_" in text.casefold().replace("ё", "е")
+    ):
+        card_result = await _card_command(text, key=key, bot=bot)
+        if card_result is not None:
+            return card_result
+    result = await _save_one(
+        parsed, source=TMA_SOURCE, chat_id=chat_id, message_id=message_id,
+        item_index=0, bot=bot, check_duplicate=True,
+    )
+    if result.get("status") == "unrecognized":
+        amount_text = format_unrecognized_amount(parsed)
+        result["message"] = (
+            "⚠️ Не разобрал уверенно.\n"
+            "Проверь сумму и категорию в ручной форме.\n"
+            f"Понял так: {amount_text} / {(parsed.get('type') if isinstance(parsed, dict) else None) or '?'}"
+        )
+        draft = {
+            key_: (str(value) if isinstance(value, (date, Decimal)) else value)
+            for key_, value in (parsed.items() if isinstance(parsed, dict) else ())
+        }
+        draft["amount"] = None
+        result["draft"] = draft
+    return result
+
+
 async def capture_text(
     text: str, *, key: str, bot=None, today: date | None = None
 ) -> dict:
@@ -529,6 +592,12 @@ async def capture_text(
     text = (text or "").strip()
     chat_id, message_id = source_ids("text:" + key)
     if is_batch_text(text) and not is_explicit_correction(text):
+        local_items = parse_local_batch(text, today)
+        if local_items is not None:
+            _, result = await _capture_items(
+                local_items, chat_id=chat_id, message_id=message_id, bot=bot,
+            )
+            return result
         if not llm.is_available():
             return {"status": "llm_unavailable", "saved": False,
                     "message": "ИИ-захват не настроен. Запиши операции вручную."}
@@ -560,58 +629,25 @@ async def capture_text(
     intent = await dispatch_text_intent(text, key=key, bot=bot, today=today)
     if intent is not None:
         return intent
+    explicit_date, text_for_llm = split_explicit_date_prefix(text, today)
+    local_parsed = parse_local_single(text, today)
+    if local_parsed is not None:
+        return await _finish_capture_text(
+            local_parsed, text=text, raw_text=raw_text, key=key, today=today,
+            bot=bot, chat_id=chat_id, message_id=message_id,
+            explicit_date=explicit_date,
+        )
     if not llm.is_available():
         return await _card_or_unavailable(text, key=key, bot=bot)
-    explicit_date, text_for_llm = split_explicit_date_prefix(text, today)
     try:
         parsed = await llm.extract_from_text(text_for_llm or text, today)
     except llm.LLMUnavailable as error:
         return await _card_or_unavailable(text, key=key, bot=bot, llm_error=error)
-    if parsed.get("intent") == "subscription":
-        if explicit_date is not None:
-            parsed["next_charge"] = explicit_date
-        async with _transaction(get_pool()):
-            result = await save_subscription(parsed)
-            if result.get("saved"):
-                await queries.save_idempotent_response(
-                    f"subscription:capture:text:{key}", 200,
-                    {"fingerprint": _fingerprint({"text": raw_text}), "result": result},
-                )
-            return result
-    resolved_date = explicit_date or resolve_relative_date(text, today)
-    if resolved_date is not None:
-        parsed["date"], date_needs_review = validate_operation_date(
-            resolved_date, today
-        )
-        parsed["needs_review"] = parsed.get("needs_review") or date_needs_review
-    if (
-        not parsed.get("needs_review")
-        and not (
-            parsed.get("card_effect") in {"purchase", "repayment"} and _parsed_tag(parsed)
-        )
-        and "#кредитка_" in text.casefold().replace("ё", "е")
-    ):
-        card_result = await _card_command(text, key=key, bot=bot)
-        if card_result is not None:
-            return card_result
-    result = await _save_one(
-        parsed, source=TMA_SOURCE, chat_id=chat_id, message_id=message_id,
-        item_index=0, bot=bot, check_duplicate=True,
+    return await _finish_capture_text(
+        parsed, text=text, raw_text=raw_text, key=key, today=today,
+        bot=bot, chat_id=chat_id, message_id=message_id,
+        explicit_date=explicit_date,
     )
-    if result.get("status") == "unrecognized":
-        amount_text = format_unrecognized_amount(parsed)
-        result["message"] = (
-            "⚠️ Не разобрал уверенно.\n"
-            "Проверь сумму и категорию в ручной форме.\n"
-            f"Понял так: {amount_text} / {(parsed.get('type') if isinstance(parsed, dict) else None) or '?'}"
-        )
-        draft = {
-            key_: (str(value) if isinstance(value, (date, Decimal)) else value)
-            for key_, value in (parsed.items() if isinstance(parsed, dict) else ())
-        }
-        draft["amount"] = None
-        result["draft"] = draft
-    return result
 
 
 async def _card_or_unavailable(

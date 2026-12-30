@@ -101,8 +101,8 @@ async def test_s32_chat_and_tma_text_capture_match_on_independent_fixtures(
     monkeypatch.setattr(connection, "DB_REQUIRE_PERSISTENT_DIR", False)
     await connection.init_pool()
     try:
-        first = FakeMessage(101, "такси 450")
-        second = FakeMessage(102, "такси 450")
+        first = FakeMessage(101, "неизвестный запрос 450")
+        second = FakeMessage(102, "неизвестный запрос 450")
         await capture.on_text(first)
         await capture.on_text(second)
         assert "Похоже на дубль" in second.replies[-1]
@@ -118,11 +118,11 @@ async def test_s32_chat_and_tma_text_capture_match_on_independent_fixtures(
         await client.start_server()
         try:
             first_result = await client.post(
-                "/api/capture/text", json={"text": "такси 450"},
+                "/api/capture/text", json={"text": "неизвестный запрос 450"},
                 headers={"Idempotency-Key": "parity-key-1"},
             )
             second_result = await client.post(
-                "/api/capture/text", json={"text": "такси 450"},
+                "/api/capture/text", json={"text": "неизвестный запрос 450"},
                 headers={"Idempotency-Key": "parity-key-2"},
             )
             first_payload = await first_result.json()

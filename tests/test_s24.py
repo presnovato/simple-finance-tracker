@@ -490,7 +490,7 @@ async def test_s24_ordinary_purchase_remains_new_capture(
 
     monkeypatch.setattr(llm, "is_available", lambda: True)
     monkeypatch.setattr(llm, "extract_from_text", fake_extract)
-    message = FakeMessage("такси 540", message_id=82)
+    message = FakeMessage("неизвестный запрос 540", message_id=82)
 
     await capture.on_text(message)
 

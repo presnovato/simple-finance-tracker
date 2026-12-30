@@ -436,7 +436,7 @@ async def test_s32_capture_text_is_idempotent_and_marks_duplicates(
     client = _client(bot=bot)
     await client.start_server()
     try:
-        no_key = await client.post("/api/capture/text", json={"text": "такси 450"})
+        no_key = await client.post("/api/capture/text", json={"text": "неизвестный запрос 450"})
         assert no_key.status == 400
         empty = await client.post(
             "/api/capture/text", json={"text": "   "},
@@ -447,7 +447,7 @@ async def test_s32_capture_text_is_idempotent_and_marks_duplicates(
 
         first = await client.post(
             "/api/capture/text",
-            json={"text": "такси 450"},
+            json={"text": "неизвестный запрос 450"},
             headers={"Idempotency-Key": "text-key-1"},
         )
         assert first.status == 200
@@ -459,14 +459,14 @@ async def test_s32_capture_text_is_idempotent_and_marks_duplicates(
         assert payload["operation"]["category"] == "Транспорт"
         op_id = payload["operation"]["id"]
         conflict = await client.post(
-            "/api/capture/text", json={"text": "такси 900"},
+            "/api/capture/text", json={"text": "неизвестный запрос 900"},
             headers={"Idempotency-Key": "text-key-1"},
         )
         assert conflict.status == 409
 
         retry = await client.post(
             "/api/capture/text",
-            json={"text": "такси 450"},
+            json={"text": "неизвестный запрос 450"},
             headers={"Idempotency-Key": "text-key-1"},
         )
         assert retry.status == 200
@@ -476,7 +476,7 @@ async def test_s32_capture_text_is_idempotent_and_marks_duplicates(
 
         second = await client.post(
             "/api/capture/text",
-            json={"text": "такси 450"},
+            json={"text": "неизвестный запрос 450"},
             headers={"Idempotency-Key": "text-key-2"},
         )
         second_payload = await second.json()
@@ -508,7 +508,7 @@ async def test_s32_capture_text_quick_amount_subscription_and_timeout_retry(
 
         unavailable = await client.post(
             "/api/capture/text",
-            json={"text": "такси 450"},
+            json={"text": "неизвестный запрос 450"},
             headers={"Idempotency-Key": "llm-down-1"},
         )
         unavailable_payload = await unavailable.json()
@@ -707,7 +707,7 @@ async def test_s32_capture_text_concurrent_same_key_creates_one_operation(
     try:
         headers = {"Idempotency-Key": "same-key-concurrent"}
         responses = await asyncio.gather(*[
-            client.post("/api/capture/text", json={"text": "обед 321"}, headers=headers)
+            client.post("/api/capture/text", json={"text": "неизвестный запрос 321"}, headers=headers)
             for _ in range(3)
         ])
         payloads = [await item.json() for item in responses]
@@ -740,12 +740,12 @@ async def test_s32_capture_text_retry_after_lost_response_does_not_duplicate(
     try:
         headers = {"Idempotency-Key": "lost-response-key"}
         first = await client.post(
-            "/api/capture/text", json={"text": "продукты 250"}, headers=headers
+            "/api/capture/text", json={"text": "неизвестный запрос 250"}, headers=headers
         )
         assert first.status == 500
         assert len(await queries.list_operations()) == 1
         retry = await client.post(
-            "/api/capture/text", json={"text": "продукты 250"}, headers=headers
+            "/api/capture/text", json={"text": "неизвестный запрос 250"}, headers=headers
         )
         assert retry.status == 200
         payload = await retry.json()
